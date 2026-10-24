@@ -1,0 +1,183 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Events, Screens } from '@wailsio/runtime'
+import * as ConfigService from '../bindings/vrm-companion/configservice'
+import * as LLMService from '../bindings/vrm-companion/llmservice'
+import * as WindowService from '../bindings/vrm-companion/windowservice'
+import { store } from './stores/app'
+import { VRMStage } from './three/VRMStage'
+import { setStage } from './three/current'
+import Toolbar from './ui/Toolbar.vue'
+import ChatBubble from './ui/ChatBubble.vue'
+import ChatPanel from './ui/ChatPanel.vue'
+import TranslateCard from './ui/TranslateCard.vue'
+
+const WIN_W = 400
+const WIN_H = 640
+
+const canvasEl = ref<HTMLCanvasElement | null>(null)
+let stage: VRMStage | null = null
+let removeMouse: (() => void) | null = null
+let loadedName = ''
+const unsubs: Array<() => void> = []
+
+let downX = 0
+let downY = 0
+let gazeSeen = false
+
+function onCanvasPointerDown(e: PointerEvent) {
+  downX = e.screenX
+  downY = e.screenY
+}
+
+function onCanvasPointerUp(e: PointerEvent) {
+  if (Math.hypot(e.screenX - downX, e.screenY - downY) < 5) {
+    stage?.react()
+  }
+}
+
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const bin = atob(b64)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return bytes.buffer
+}
+
+async function loadAvatar(name: string) {
+  if (!stage || !name) return
+  if (name === loadedName && stage.hasModel()) return
+  try {
+    const b64 = await ConfigService.ReadAvatarModel(name)
+    await stage.loadFromArrayBuffer(base64ToArrayBuffer(b64))
+    stage.setView(store.config.view)
+    loadedName = name
+    store.stageError = ''
+    store.hint = ''
+  } catch (e) {
+    store.stageError = e instanceof Error ? e.message : String(e)
+  }
+}
+
+watch(() => store.config.modelPath, (name) => {
+  if (name) void loadAvatar(name)
+})
+
+watch(() => store.config.view, (v) => {
+  stage?.setView(v)
+}, { deep: true })
+
+async function placeWindow(force = false) {
+  try {
+    if (!force) {
+      const [x, y] = await WindowService.GetPosition()
+      if (x !== 0 || y !== 0) return
+    }
+    const screen = await Screens.GetPrimary()
+    const wa = screen.WorkArea
+    const px = wa.X + Math.max(0, wa.Width - WIN_W - 24)
+    const py = wa.Y + Math.max(0, wa.Height - WIN_H - 24)
+    await WindowService.SetPosition(px, py)
+  } catch {
+    /* ignore */
+  }
+}
+
+async function refreshFromSettings() {
+  try {
+    store.config = await ConfigService.GetView()
+    store.gateway = await LLMService.GetState()
+    store.avatars = (await ConfigService.ListAvatarModels()) ?? []
+    store.hasAvatar = store.avatars.length > 0
+  } catch {
+    /* ignore */
+  }
+}
+
+async function bootstrap() {
+  try {
+    store.config = await ConfigService.GetView()
+    store.gateway = await LLMService.GetState()
+    store.avatars = (await ConfigService.ListAvatarModels()) ?? []
+    store.hasAvatar = store.avatars.length > 0
+    store.ui.clickThrough = await WindowService.IsClickThrough().catch(() => false)
+    if (!store.config.modelPath && store.avatars.length > 0) {
+      await ConfigService.SaveSelectedModel(store.avatars[0])
+      store.config = await ConfigService.GetView()
+    }
+    if (store.config.modelPath) {
+      await loadAvatar(store.config.modelPath)
+    } else {
+      store.hint = '把 .vrm 模型放入 models 目录（设置 → 模型 → 目录），刷新后即可加载'
+    }
+  } catch (e) {
+    store.stageError = e instanceof Error ? e.message : String(e)
+  }
+  store.ready = true
+}
+
+onMounted(() => {
+  if (canvasEl.value) {
+    stage = new VRMStage(canvasEl.value)
+    setStage(stage)
+    stage.start()
+  }
+
+  const onMove = (e: MouseEvent) => {
+    if (gazeSeen) return
+    const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2
+    const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2
+    stage?.setLookAt(nx, ny)
+  }
+  window.addEventListener('mousemove', onMove)
+  removeMouse = () => window.removeEventListener('mousemove', onMove)
+
+  unsubs.push(Events.On('ui:open-chat', () => (store.ui.chatOpen = true)))
+  unsubs.push(Events.On('config:changed', () => void refreshFromSettings()))
+  unsubs.push(Events.On('ui:settings-closed', () => (store.ui.settingsOpen = false)))
+  unsubs.push(Events.On('ui:channel-changed', (ev) => {
+    if (ev.data) store.gateway = ev.data as typeof store.gateway
+  }))
+  unsubs.push(Events.On('voice:state', (ev) => {
+    const on = !!ev.data
+    store.ui.speaking = on
+    stage?.setSpeaking(on)
+  }))
+  unsubs.push(Events.On('ui:click-through-changed', (ev) => {
+    store.ui.clickThrough = !!ev.data
+  }))
+  unsubs.push(Events.On('gaze:move', (ev) => {
+    const d = ev.data as { nx?: number; ny?: number } | null
+    if (!d || typeof d.nx !== 'number' || typeof d.ny !== 'number') return
+    gazeSeen = true
+    stage?.setLookAt(d.nx, d.ny)
+  }))
+  unsubs.push(Events.On('ui:reset-position', () => void placeWindow(true)))
+
+  void placeWindow()
+  void bootstrap()
+})
+
+onBeforeUnmount(() => {
+  for (const off of unsubs) off()
+  removeMouse?.()
+  stage?.destroy()
+  setStage(null)
+})
+</script>
+
+<template>
+  <div class="app">
+    <canvas
+      ref="canvasEl"
+      class="stage"
+      @pointerdown="onCanvasPointerDown"
+      @pointerup="onCanvasPointerUp"
+    />
+    <div v-if="store.hint && !store.stageError" class="toast" @pointerdown.stop>{{ store.hint }}</div>
+    <div v-if="store.stageError" class="toast error" @pointerdown.stop>{{ store.stageError }}</div>
+    <ChatBubble />
+    <Toolbar />
+    <TranslateCard />
+    <ChatPanel />
+  </div>
+</template>

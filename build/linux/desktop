@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=My Product
+Comment=A vrm-companion application
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/vrm-companion.exe %u
+Terminal=false
+Type=Application
+Icon=vrm-companion.exe
+Categories=Utility;
+StartupWMClass=vrm-companion.exe
+
+ 

@@ -1,0 +1,72 @@
+import { reactive } from 'vue'
+import type { ChatMessageView } from '../types'
+import type { GatewayState } from '../../bindings/vrm-companion/llm/models'
+import type { ProviderConfig, VoiceSettings, TranslateSettings } from '../../bindings/vrm-companion/settings/models'
+import type { AppConfigView } from '../../bindings/vrm-companion/models'
+
+export const store = reactive({
+  ready: false,
+  stageError: '',
+  hint: '',
+  ui: {
+    chatOpen: false,
+    settingsOpen: false,
+    translateOpen: false,
+    translateMode: false,
+    clickThrough: false,
+    busy: false,
+    speaking: false,
+  },
+  chat: {
+    messages: [] as ChatMessageView[],
+    draft: '',
+  },
+  translate: {
+    active: false,
+    streaming: false,
+    source: '',
+    result: '',
+    target: '',
+    error: '',
+  },
+  gateway: {
+    activeProvider: '',
+    activeKind: '',
+    offlineOnly: false,
+    providers: [] as ProviderConfig[],
+    fallbackProvider: '',
+  } as GatewayState,
+  config: {
+    modelPath: '',
+    view: { scale: 1, yaw: 0, pitch: 0 },
+    voice: {
+      ttsEnabled: false,
+      volume: 80,
+      provider: 'sapi',
+      sapi: { voiceName: '' },
+      openai: { baseUrl: 'https://api.openai.com', apiKey: '', model: 'tts-1', voice: 'alloy' },
+      voicevox: { url: 'http://127.0.0.1:50021', styleId: 0, styleName: '' },
+    } as VoiceSettings,
+    translate: { targetLang: 'zh', autoSpeak: false } as TranslateSettings,
+  } as AppConfigView,
+  avatars: [] as string[],
+  hasAvatar: false,
+})
+
+let seq = 1
+export function nextMessageId(): number {
+  return seq++
+}
+
+export function pushMessage(msg: Omit<ChatMessageView, 'id'>): ChatMessageView {
+  const full: ChatMessageView = { id: nextMessageId(), ...msg }
+  store.chat.messages.push(full)
+  return full
+}
+
+export function lastAssistant(): ChatMessageView | undefined {
+  for (let i = store.chat.messages.length - 1; i >= 0; i--) {
+    if (store.chat.messages[i].role === 'assistant') return store.chat.messages[i]
+  }
+  return undefined
+}
