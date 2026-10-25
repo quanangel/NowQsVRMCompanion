@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type ProviderConfig struct {
@@ -27,9 +28,47 @@ type Config struct {
 	Window    WindowConfig      `json:"window"`
 	ModelPath string            `json:"modelPath"`
 	View      ViewSettings      `json:"view"`
+	Idle      IdleSettings      `json:"idle"`
+	Shortcuts ShortcutSettings  `json:"shortcuts"`
 	LLM       LLMSettings       `json:"llm"`
 	Voice     VoiceSettings     `json:"voice"`
 	Translate TranslateSettings `json:"translate"`
+}
+
+// ShortcutSettings 全局快捷键（空字符串=禁用该动作）。
+type ShortcutSettings struct {
+	Enabled            bool   `json:"enabled"`
+	ToggleVisible      string `json:"toggleVisible"`
+	OpenChat           string `json:"openChat"`
+	OpenSettings       string `json:"openSettings"`
+	ToggleClickThrough string `json:"toggleClickThrough"`
+	VoiceInput         string `json:"voiceInput"`
+}
+
+func (s *ShortcutSettings) Normalize() {
+	s.ToggleVisible = strings.TrimSpace(s.ToggleVisible)
+	s.OpenChat = strings.TrimSpace(s.OpenChat)
+	s.OpenSettings = strings.TrimSpace(s.OpenSettings)
+	s.ToggleClickThrough = strings.TrimSpace(s.ToggleClickThrough)
+	s.VoiceInput = strings.TrimSpace(s.VoiceInput)
+}
+
+// IdleSettings 控制长时间无操作时的打盹行为。
+type IdleSettings struct {
+	NapEnabled      bool `json:"napEnabled"`
+	NapAfterMinutes int  `json:"napAfterMinutes"`
+}
+
+func (v *IdleSettings) Normalize() {
+	if v.NapAfterMinutes <= 0 {
+		v.NapAfterMinutes = 5
+	}
+	if v.NapAfterMinutes < 1 {
+		v.NapAfterMinutes = 1
+	}
+	if v.NapAfterMinutes > 60 {
+		v.NapAfterMinutes = 60
+	}
 }
 
 // ViewSettings 控制模型的显示大小与观察角度。
@@ -71,12 +110,18 @@ type LLMSettings struct {
 }
 
 type VoiceSettings struct {
-	TTSEnabled bool          `json:"ttsEnabled"`
-	Provider   string        `json:"provider"` // sapi | openai | voicevox
-	Volume     int           `json:"volume"`   // 0-100
-	SAPI       SAPIVoice     `json:"sapi"`
-	OpenAI     OpenAIVoice   `json:"openai"`
-	Voicevox   VoicevoxVoice `json:"voicevox"`
+	TTSEnabled        bool          `json:"ttsEnabled"`
+	Provider          string        `json:"provider"`          // sapi | openai | voicevox
+	Volume            int           `json:"volume"`            // 0-100
+	ASRRecognizer     string        `json:"asrRecognizer"`     // SAPI 识别引擎 ID，空=默认
+	ASRAutoSpeakReply bool          `json:"asrAutoSpeakReply"` // 语音输入触发的回复强制朗读
+	ASRProvider       string        `json:"asrProvider"`       // sapi | openai
+	ASRCloudProvider  string        `json:"asrCloudProvider"`  // 复用云端 provider ID
+	ASRModel          string        `json:"asrModel"`          // whisper-1 / SenseVoiceSmall
+	ASRLanguage       string        `json:"asrLanguage"`       // auto | zh | yue | en ...
+	SAPI              SAPIVoice     `json:"sapi"`
+	OpenAI            OpenAIVoice   `json:"openai"`
+	Voicevox          VoicevoxVoice `json:"voicevox"`
 }
 
 type SAPIVoice struct {
@@ -128,6 +173,18 @@ func (v *VoiceSettings) Normalize() {
 	if v.Voicevox.URL == "" {
 		v.Voicevox.URL = "http://127.0.0.1:50021"
 	}
+	if v.ASRProvider == "" {
+		v.ASRProvider = "sapi"
+	}
+	if v.ASRCloudProvider == "" {
+		v.ASRCloudProvider = "openai"
+	}
+	if v.ASRModel == "" {
+		v.ASRModel = "whisper-1"
+	}
+	if v.ASRLanguage == "" {
+		v.ASRLanguage = "auto"
+	}
 	if v.Volume < 0 {
 		v.Volume = 0
 	}
@@ -167,6 +224,18 @@ func Default() *Config {
 			Yaw:   0,
 			Pitch: 0,
 		},
+		Idle: IdleSettings{
+			NapEnabled:      true,
+			NapAfterMinutes: 5,
+		},
+		Shortcuts: ShortcutSettings{
+			Enabled:            true,
+			ToggleVisible:      "Ctrl+Alt+H",
+			OpenChat:           "Ctrl+Alt+C",
+			OpenSettings:       "Ctrl+Alt+S",
+			ToggleClickThrough: "Ctrl+Alt+T",
+			VoiceInput:         "Ctrl+Alt+V",
+		},
 		LLM: LLMSettings{
 			ActiveProvider:   "ollama",
 			FallbackProvider: "openai",
@@ -190,10 +259,15 @@ func Default() *Config {
 			},
 		},
 		Voice: VoiceSettings{
-			TTSEnabled: false,
-			Provider:   "sapi",
-			Volume:     80,
-			SAPI:       SAPIVoice{},
+			TTSEnabled:        false,
+			Provider:          "sapi",
+			Volume:            80,
+			ASRAutoSpeakReply: true,
+			ASRProvider:       "sapi",
+			ASRCloudProvider:  "openai",
+			ASRModel:          "whisper-1",
+			ASRLanguage:       "auto",
+			SAPI:              SAPIVoice{},
 			OpenAI: OpenAIVoice{
 				BaseURL: "https://api.openai.com",
 				Model:   "tts-1",
@@ -225,6 +299,8 @@ func Load() (*Config, error) {
 	}
 	cfg.Voice.Normalize()
 	cfg.View.Normalize()
+	cfg.Idle.Normalize()
+	cfg.Shortcuts.Normalize()
 	return cfg, nil
 }
 

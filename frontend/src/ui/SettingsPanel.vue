@@ -6,8 +6,11 @@ import * as ConfigService from '../../bindings/vrm-companion/configservice'
 import * as LLMService from '../../bindings/vrm-companion/llmservice'
 import * as VoiceService from '../../bindings/vrm-companion/voiceservice'
 import * as WindowService from '../../bindings/vrm-companion/windowservice'
+import * as ShortcutService from '../../bindings/vrm-companion/shortcutservice'
+import * as AsrService from '../../bindings/vrm-companion/asrservice'
+import { startRecording, stopRecording } from '../voice/recorder'
 import type { ProviderConfig } from '../../bindings/vrm-companion/settings/models'
-import type { VoiceInfo, VoicevoxStyleInfo } from '../../bindings/vrm-companion/models'
+import type { VoiceInfo, VoicevoxStyleInfo, AsrRecognizer } from '../../bindings/vrm-companion/models'
 import { speak } from '../voice/tts'
 import { langLabel } from '../translate/translator'
 
@@ -18,6 +21,7 @@ const note = ref('')
 const modelSuggestions = ref<string[]>([])
 const voices = ref<VoiceInfo[]>([])
 const voicevoxStyles = ref<VoicevoxStyleInfo[]>([])
+const recognizers = ref<AsrRecognizer[]>([])
 const apiKeyInput = ref('')
 
 watch(
@@ -25,6 +29,7 @@ watch(
   (open) => {
     if (!open) return
     if (voices.value.length === 0) void loadVoices()
+    if (recognizers.value.length === 0) void loadRecognizers()
     if (store.config.voice.provider === 'voicevox') void loadVoicevoxStyles()
   },
   { immediate: true },
@@ -63,6 +68,50 @@ async function loadVoicevoxStyles() {
     voicevoxStyles.value = (await VoiceService.ListVoicevoxStyles()) ?? []
   } catch {
     voicevoxStyles.value = []
+  }
+}
+
+async function loadRecognizers(force = false) {
+  try {
+    recognizers.value = (await AsrService.ListRecognizers(force)) ?? []
+  } catch {
+    recognizers.value = []
+  }
+}
+
+function asrLabel(r: AsrRecognizer): string {
+  return `${r.name} (${r.culture})`
+}
+
+async function testAsr() {
+  busy.value = true
+  try {
+    if (store.config.voice.asrProvider === 'openai') {
+      const session = await startRecording(10000)
+      flash('录音中…（5 秒）')
+      await new Promise((r) => window.setTimeout(r, 5000))
+      stopRecording()
+      const rec = await session.done
+      if (!rec) {
+        flash('未录到声音')
+        return
+      }
+      const text = await AsrService.TranscribeCloud({
+        audioBase64: rec.base64,
+        mimeType: rec.mime,
+        providerId: store.config.voice.asrCloudProvider,
+        model: store.config.voice.asrModel,
+        language: store.config.voice.asrLanguage,
+      })
+      flash(text.trim() ? `识别：${text}` : '未识别到语音')
+      return
+    }
+    const text = await AsrService.Listen(8)
+    flash(text.trim() ? `识别：${text}` : '未识别到语音')
+  } catch (e) {
+    flash(`识别失败：${e}`)
+  } finally {
+    busy.value = false
   }
 }
 
@@ -253,6 +302,64 @@ async function resetView() {
   await saveView()
 }
 
+async function saveIdle() {
+  await ConfigService.SaveIdle(JSON.parse(JSON.stringify(store.config.idle)))
+  const view = await ConfigService.GetView()
+  store.config.idle = view.idle
+  notifyChanged()
+}
+
+function previewNap() {
+  void Events.Emit('companion:nap-preview', {})
+}
+
+const shortcutLabels: Record<string, string> = {
+  toggleVisible: '显示/隐藏',
+  openChat: '打开对话',
+  openSettings: '打开设置',
+  toggleClickThrough: '点击穿透',
+  voiceInput: '语音输入',
+}
+
+function reportShortcutStatuses(statuses: Awaited<ReturnType<typeof ShortcutService.SaveShortcuts>>) {
+  const list = statuses ?? []
+  const failed = list.filter((s) => !s.ok)
+  if (failed.length > 0) {
+    flash(`部分失败：${failed.map((s) => `${shortcutLabels[s.action] ?? s.action}（${s.error}）`).join('；')}`)
+  } else {
+    flash(list.length > 0 ? `已应用 ${list.length} 个快捷键` : '快捷键已停用')
+  }
+}
+
+async function saveShortcuts() {
+  busy.value = true
+  try {
+    const payload = JSON.parse(JSON.stringify(store.config.shortcuts))
+    const statuses = await ShortcutService.SaveShortcuts(payload)
+    const view = await ConfigService.GetView()
+    store.config.shortcuts = view.shortcuts
+    reportShortcutStatuses(statuses)
+  } catch (e) {
+    flash(`保存失败：${e}`)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function resetShortcuts() {
+  busy.value = true
+  try {
+    const statuses = await ShortcutService.ResetShortcuts()
+    const view = await ConfigService.GetView()
+    store.config.shortcuts = view.shortcuts
+    reportShortcutStatuses(statuses)
+  } catch (e) {
+    flash(`重置失败：${e}`)
+  } finally {
+    busy.value = false
+  }
+}
+
 async function pickAvatarFile() {
   await ConfigService.OpenModelsDir()
   flash('把 .vrm 文件放入目录后，点击刷新列表')
@@ -327,6 +434,97 @@ async function pickAvatarFile() {
           <div class="row">
             <button class="mini-btn" :disabled="busy" @click="resetView">重置视角</button>
             <span class="hint">大小 100% = 自动全身取景</span>
+          </div>
+        </section>
+
+        <section class="sec">
+          <h3>待机</h3>
+          <div class="row">
+            <label class="check">
+              <input
+                type="checkbox"
+                v-model="store.config.idle.napEnabled"
+                @change="saveIdle"
+              /> 空闲时打盹
+            </label>
+            <button class="mini-btn" :disabled="busy" @click="previewNap">预览打盹</button>
+          </div>
+          <div class="field">
+            <label>空闲 {{ store.config.idle.napAfterMinutes }} 分</label>
+            <input
+              type="range"
+              min="1"
+              max="30"
+              step="1"
+              v-model.number="store.config.idle.napAfterMinutes"
+              @change="saveIdle"
+            />
+          </div>
+          <div class="hint">超过设定时间无键鼠操作 → 低头闭眼打盹；一动就醒</div>
+        </section>
+
+        <section class="sec">
+          <h3>快捷键</h3>
+          <div class="row">
+            <label class="check">
+              <input
+                type="checkbox"
+                v-model="store.config.shortcuts.enabled"
+                @change="saveShortcuts"
+              /> 启用全局快捷键
+            </label>
+            <button class="mini-btn primary" :disabled="busy" @click="saveShortcuts">保存并应用</button>
+            <button class="mini-btn" :disabled="busy" @click="resetShortcuts">重置默认</button>
+          </div>
+          <template v-if="store.config.shortcuts.enabled">
+            <div class="field">
+              <label>显隐</label>
+              <input
+                v-model="store.config.shortcuts.toggleVisible"
+                :disabled="busy"
+                placeholder="Ctrl+Alt+H"
+                @change="saveShortcuts"
+              />
+            </div>
+            <div class="field">
+              <label>对话</label>
+              <input
+                v-model="store.config.shortcuts.openChat"
+                :disabled="busy"
+                placeholder="Ctrl+Alt+C"
+                @change="saveShortcuts"
+              />
+            </div>
+            <div class="field">
+              <label>设置</label>
+              <input
+                v-model="store.config.shortcuts.openSettings"
+                :disabled="busy"
+                placeholder="Ctrl+Alt+S"
+                @change="saveShortcuts"
+              />
+            </div>
+            <div class="field">
+              <label>穿透</label>
+              <input
+                v-model="store.config.shortcuts.toggleClickThrough"
+                :disabled="busy"
+                placeholder="Ctrl+Alt+T"
+                @change="saveShortcuts"
+              />
+            </div>
+            <div class="field">
+              <label>语音</label>
+              <input
+                v-model="store.config.shortcuts.voiceInput"
+                :disabled="busy"
+                placeholder="Ctrl+Alt+M"
+                @change="saveShortcuts"
+              />
+            </div>
+          </template>
+          <div class="hint">
+            格式：Ctrl+Alt+H / Ctrl+Shift+F1；留空不绑定；被其他程序占用会提示失败
           </div>
         </section>
 
@@ -429,6 +627,7 @@ async function pickAvatarFile() {
             <div v-if="!voices.length" class="hint">
               未检测到语音包，可到 Windows 设置 → 时间和语言 → 语音 安装
             </div>
+            <div class="hint">方言/粤语：安装 Windows「香港粤语」语音包后，上方会出现 zh-HK 语音可选</div>
           </template>
 
           <template v-else-if="store.config.voice.provider === 'openai'">
@@ -536,6 +735,84 @@ async function pickAvatarFile() {
               @change="saveVoice"
             />
           </div>
+        </section>
+
+        <section class="sec">
+          <h3>语音输入（ASR）</h3>
+          <div class="field">
+            <label>方式</label>
+            <select v-model="store.config.voice.asrProvider" :disabled="busy" @change="saveVoice">
+              <option value="sapi">本地 SAPI（离线）</option>
+              <option value="openai">云端 Whisper（支持粤语等方言）</option>
+            </select>
+          </div>
+
+          <template v-if="store.config.voice.asrProvider === 'sapi'">
+            <div class="field">
+              <label>引擎</label>
+              <select
+                v-model="store.config.voice.asrRecognizer"
+                :disabled="busy || !recognizers.length"
+                @change="saveVoice"
+              >
+                <option value="">系统默认</option>
+                <option v-for="r in recognizers" :key="r.id" :value="r.id">{{ asrLabel(r) }}</option>
+              </select>
+              <button class="mini-btn" :disabled="busy" @click="loadRecognizers(true)">刷新</button>
+            </div>
+            <div v-if="!recognizers.length" class="hint">
+              未检测到识别引擎，可在 Windows 设置 → 时间和语言 → 语音 安装
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="field">
+              <label>提供商</label>
+              <select v-model="store.config.voice.asrCloudProvider" :disabled="busy" @change="saveVoice">
+                <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name }}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>模型</label>
+              <input
+                v-model="store.config.voice.asrModel"
+                :disabled="busy"
+                list="asr-model-list"
+                @change="saveVoice"
+              />
+              <datalist id="asr-model-list">
+                <option value="whisper-1" />
+                <option value="FunAudioLLM/SenseVoiceSmall" />
+                <option value="gpt-4o-mini-transcribe" />
+              </datalist>
+            </div>
+            <div class="field">
+              <label>语言</label>
+              <select v-model="store.config.voice.asrLanguage" :disabled="busy" @change="saveVoice">
+                <option value="auto">自动检测（含方言）</option>
+                <option value="yue">粤语（yue，部分服务）</option>
+                <option value="zh">中文（zh）</option>
+                <option value="en">English（en）</option>
+                <option value="ja">日本語（ja）</option>
+                <option value="ko">한국어（ko）</option>
+              </select>
+            </div>
+            <div class="hint">
+              云端识别需要所选 Provider 配置 API Key；粤语建议「自动检测」或 SenseVoice 模型
+            </div>
+          </template>
+
+          <div class="row">
+            <label class="check">
+              <input
+                type="checkbox"
+                v-model="store.config.voice.asrAutoSpeakReply"
+                @change="saveVoice"
+              /> 语音输入后朗读回复
+            </label>
+            <button class="mini-btn" :disabled="busy" @click="testAsr">录音测试</button>
+          </div>
+          <div class="hint">聊天框点「话」开始录音，说完自动识别并发送（最长 60 秒）</div>
         </section>
 
         <section class="sec">

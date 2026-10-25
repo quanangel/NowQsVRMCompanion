@@ -4,9 +4,11 @@ import { Events, Screens } from '@wailsio/runtime'
 import * as ConfigService from '../bindings/vrm-companion/configservice'
 import * as LLMService from '../bindings/vrm-companion/llmservice'
 import * as WindowService from '../bindings/vrm-companion/windowservice'
+import * as ShortcutService from '../bindings/vrm-companion/shortcutservice'
 import { store } from './stores/app'
 import { VRMStage } from './three/VRMStage'
 import { setStage } from './three/current'
+import { toggleVoiceInput } from './voice/voiceInput'
 import Toolbar from './ui/Toolbar.vue'
 import ChatBubble from './ui/ChatBubble.vue'
 import ChatPanel from './ui/ChatPanel.vue'
@@ -100,6 +102,15 @@ async function bootstrap() {
     store.avatars = (await ConfigService.ListAvatarModels()) ?? []
     store.hasAvatar = store.avatars.length > 0
     store.ui.clickThrough = await WindowService.IsClickThrough().catch(() => false)
+    try {
+      const statuses = (await ShortcutService.LastShortcutStatuses()) ?? []
+      const failed = statuses.filter((s) => !s.ok)
+      if (failed.length > 0) {
+        store.hint = `快捷键被占用：${failed.map((s) => `${s.accelerator}`).join('、')}（可在 设置 → 快捷键 修改）`
+      }
+    } catch {
+      /* ignore */
+    }
     if (!store.config.modelPath && store.avatars.length > 0) {
       await ConfigService.SaveSelectedModel(store.avatars[0])
       store.config = await ConfigService.GetView()
@@ -141,6 +152,30 @@ onMounted(() => {
     const on = !!ev.data
     store.ui.speaking = on
     stage?.setSpeaking(on)
+    if (on && store.ui.napping) {
+      store.ui.napping = false
+      stage?.wake()
+    }
+  }))
+  unsubs.push(Events.On('companion:idle', (ev) => {
+    const d = ev.data as { napping?: boolean } | null
+    const napping = !!d?.napping
+    store.ui.napping = napping
+    if (napping) {
+      stage?.startNap()
+    } else {
+      stage?.wake()
+    }
+  }))
+  unsubs.push(Events.On('companion:nap-preview', () => {
+    store.ui.napping = true
+    stage?.startNap()
+    window.setTimeout(() => {
+      if (store.ui.napping) {
+        store.ui.napping = false
+        stage?.wake()
+      }
+    }, 9000)
   }))
   unsubs.push(Events.On('ui:click-through-changed', (ev) => {
     store.ui.clickThrough = !!ev.data
@@ -151,9 +186,13 @@ onMounted(() => {
     gazeSeen = true
     stage?.setLookAt(d.nx, d.ny)
   }))
+  unsubs.push(Events.On('ui:voice-input', () => {
+    store.ui.chatOpen = true
+    void toggleVoiceInput()
+  }))
   unsubs.push(Events.On('ui:reset-position', () => void placeWindow(true)))
 
-  void placeWindow()
+void placeWindow()
   void bootstrap()
 })
 
@@ -173,6 +212,7 @@ onBeforeUnmount(() => {
       @pointerdown="onCanvasPointerDown"
       @pointerup="onCanvasPointerUp"
     />
+    <div v-if="store.ui.napping" class="zzz" aria-hidden="true">Z z z</div>
     <div v-if="store.hint && !store.stageError" class="toast" @pointerdown.stop>{{ store.hint }}</div>
     <div v-if="store.stageError" class="toast error" @pointerdown.stop>{{ store.stageError }}</div>
     <ChatBubble />

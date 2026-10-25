@@ -26,6 +26,14 @@ func startCmd(cmd *exec.Cmd) (processHandle, error) {
 	return &cmdHandle{cmd: cmd}, nil
 }
 
+func asrRecognizersCmd() *exec.Cmd {
+	return exec.Command("sh", "-c", `true`)
+}
+
+func asrListenCmd(recognizerID string, seconds int) *exec.Cmd {
+	return exec.Command("sh", "-c", `echo "ASR is only supported on Windows"`)
+}
+
 type cmdHandle struct {
 	cmd *exec.Cmd
 }

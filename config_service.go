@@ -15,6 +15,8 @@ import (
 type AppConfigView struct {
 	ModelPath string                     `json:"modelPath"`
 	View      settings.ViewSettings      `json:"view"`
+	Idle      settings.IdleSettings      `json:"idle"`
+	Shortcuts settings.ShortcutSettings  `json:"shortcuts"`
 	Voice     settings.VoiceSettings     `json:"voice"`
 	Translate settings.TranslateSettings `json:"translate"`
 }
@@ -38,6 +40,8 @@ func (s *ConfigService) GetView() AppConfigView {
 	return AppConfigView{
 		ModelPath: s.cfg.ModelPath,
 		View:      s.cfg.View,
+		Idle:      s.cfg.Idle,
+		Shortcuts: s.cfg.Shortcuts,
 		Voice:     voice,
 		Translate: s.cfg.Translate,
 	}
@@ -46,6 +50,12 @@ func (s *ConfigService) GetView() AppConfigView {
 func (s *ConfigService) SaveView(vs settings.ViewSettings) {
 	vs.Normalize()
 	s.cfg.View = vs
+	s.save()
+}
+
+func (s *ConfigService) SaveIdle(is settings.IdleSettings) {
+	is.Normalize()
+	s.cfg.Idle = is
 	s.save()
 }
 
@@ -104,6 +114,7 @@ func (s *ConfigService) ModelsDir() string {
 func (s *ConfigService) SaveVoice(vs settings.VoiceSettings) {
 	vs.Normalize()
 	vs.SAPI.VoiceName = strings.TrimSpace(vs.SAPI.VoiceName)
+	vs.ASRRecognizer = strings.TrimSpace(vs.ASRRecognizer)
 	vs.OpenAI.BaseURL = strings.TrimSpace(vs.OpenAI.BaseURL)
 	vs.OpenAI.Model = strings.TrimSpace(vs.OpenAI.Model)
 	vs.OpenAI.Voice = strings.TrimSpace(vs.OpenAI.Voice)

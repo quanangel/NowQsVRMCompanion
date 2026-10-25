@@ -19,7 +19,7 @@ function toHistory(): Message[] {
   return out
 }
 
-export async function sendUserMessage(raw: string): Promise<void> {
+export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): Promise<void> {
   const text = raw.trim()
   if (!text || store.ui.busy) return
   store.chat.draft = ''
@@ -71,7 +71,10 @@ export async function sendUserMessage(raw: string): Promise<void> {
     if (!msg.text.trim()) {
       msg.text = msg.error ? '（连接失败）' : '……'
     }
-    if (store.config.voice.ttsEnabled) {
+    const wantSpeak = opts?.voice
+      ? store.config.voice.asrAutoSpeakReply
+      : store.config.voice.ttsEnabled
+    if (wantSpeak) {
       store.ui.speaking = true
       speak(msg.text)
         .catch(() => undefined)

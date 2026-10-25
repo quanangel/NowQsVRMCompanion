@@ -56,6 +56,37 @@ func startCmd(cmd *exec.Cmd) (processHandle, error) {
 	return &cmdHandle{cmd: cmd}, nil
 }
 
+// asrRecognizersCmd 枚举已安装的语音识别引擎。
+func asrRecognizersCmd() *exec.Cmd {
+	script := `Add-Type -AssemblyName System.Speech; ` +
+		`[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ` +
+		`[System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers() | ForEach-Object { ` +
+		`$_.Name + '|' + $_.Culture + '|' + $_.Id }`
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	return cmd
+}
+
+// asrListenCmd 录音并做一次听写识别，识别文本写到 stdout（UTF-8）。
+func asrListenCmd(recognizerID string, seconds int) *exec.Cmd {
+	ctor := "New-Object System.Speech.Recognition.SpeechRecognitionEngine"
+	if strings.TrimSpace(recognizerID) != "" {
+		ctor += " '" + psQuote(recognizerID) + "'"
+	}
+	script := fmt.Sprintf(
+		`Add-Type -AssemblyName System.Speech; `+
+			`[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; `+
+			`$r = %s; `+
+			`$r.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar)); `+
+			`$r.SetInputToDefaultAudioDevice(); `+
+			`try { $res = $r.Recognize([TimeSpan]::FromSeconds(%d)) } finally { $r.Dispose() }; `+
+			`if ($res) { [Console]::Out.Write($res.Text) }`,
+		ctor, seconds)
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	return cmd
+}
+
 type cmdHandle struct {
 	cmd *exec.Cmd
 }

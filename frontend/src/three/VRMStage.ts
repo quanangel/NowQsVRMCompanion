@@ -131,8 +131,31 @@ export class VRMStage {
     this.motion?.play('wave')
   }
 
+  /** 空闲打盹：低头闭眼慢呼吸。 */
+  startNap() {
+    if (!this.vrm) return
+    this.idle?.setSleeping(true)
+    this.expr?.setEmotion('relaxed')
+  }
+
+  /** 醒来：睁眼、抬头、点头打招呼。 */
+  wake() {
+    if (!this.vrm) return
+    this.idle?.setSleeping(false)
+    this.expr?.setEmotion('happy')
+    this.motion?.play('nod')
+  }
+
+  isNapping(): boolean {
+    return this.idle?.isSleeping() ?? false
+  }
+
   /** 点击模型时的回应：开心表情 + 点头。 */
   react() {
+    if (this.isNapping()) {
+      this.wake()
+      return
+    }
     this.expr?.setEmotion('happy')
     this.motion?.play('nod')
   }

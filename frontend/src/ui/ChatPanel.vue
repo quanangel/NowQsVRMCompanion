@@ -2,6 +2,7 @@
 import { nextTick, ref, watch } from 'vue'
 import { store } from '../stores/app'
 import { sendUserMessage } from '../agent/core'
+import { toggleVoiceInput } from '../voice/voiceInput'
 
 const listEl = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLTextAreaElement | null>(null)
@@ -74,6 +75,14 @@ function providerLabel(m: { kind?: string; provider?: string }): string {
       </div>
 
       <div class="chat-input-row">
+        <button
+          class="mode-btn"
+          :class="{ on: store.ui.listening }"
+          :title="store.ui.listening ? '正在聆听…点击取消' : '语音输入（最长 60 秒）'"
+          @click="toggleVoiceInput"
+        >
+          {{ store.ui.listening ? '听' : '话' }}
+        </button>
         <button
           class="mode-btn"
           :class="{ on: store.ui.translateMode }"

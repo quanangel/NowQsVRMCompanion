@@ -44,6 +44,10 @@ export function ReadAvatarModel(name: string): $CancellablePromise<string> {
     return $Call.ByID(1115037531, name);
 }
 
+export function SaveIdle(is: settings$0.IdleSettings): $CancellablePromise<void> {
+    return $Call.ByID(1945556760, is);
+}
+
 export function SaveSelectedModel(name: string): $CancellablePromise<void> {
     return $Call.ByID(1379287988, name);
 }

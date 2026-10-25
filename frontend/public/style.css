@@ -609,6 +609,27 @@ select option {
   accent-color: #7aa2ff;
 }
 
+/* ---------- 打盹提示 ---------- */
+
+.zzz {
+  position: absolute;
+  top: 12%;
+  left: 58%;
+  font-size: 14px;
+  letter-spacing: 4px;
+  color: rgba(186, 205, 255, 0.75);
+  text-shadow: 0 0 10px rgba(120, 160, 255, 0.35);
+  pointer-events: none;
+  animation: zzz-breathe 2.8s ease-in-out infinite;
+  --wails-draggable: no-drag;
+  z-index: 12;
+}
+
+@keyframes zzz-breathe {
+  0%, 100% { opacity: 0.3; transform: translateY(0) scale(0.96); }
+  50% { opacity: 0.9; transform: translateY(-5px) scale(1.04); }
+}
+
 /* ---------- 提示条 ---------- */
 
 .toast {

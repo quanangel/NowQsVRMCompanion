@@ -47,6 +47,8 @@ func main() {
 	winSvc := &WindowService{}
 	voiceSvc := &VoiceService{cfg: cfg}
 	cfgSvc := NewConfigService(cfg, saveCfg, modelsDir)
+	shortcutSvc := NewShortcutService(winSvc, cfg, saveCfg)
+	asrSvc := NewAsrService(cfg, gateway)
 
 	app := application.New(application.Options{
 		Name:        "vrm-companion",
@@ -56,6 +58,8 @@ func main() {
 			application.NewService(winSvc),
 			application.NewService(voiceSvc),
 			application.NewService(cfgSvc),
+			application.NewService(shortcutSvc),
+			application.NewService(asrSvc),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -64,6 +68,7 @@ func main() {
 	appRef = app
 	winSvc.app = app
 	voiceSvc.app = app
+	shortcutSvc.app = app
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:                       "companion",
@@ -161,6 +166,8 @@ func main() {
 	})
 
 	startGazeLoop(app, win)
+	startIdleLoop(app, cfg)
+	shortcutSvc.ApplyShortcuts()
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

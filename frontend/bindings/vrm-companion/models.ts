@@ -8,8 +8,40 @@ import * as settings$0 from "./settings/models.js";
 export interface AppConfigView {
     "modelPath": string;
     "view": settings$0.ViewSettings;
+    "idle": settings$0.IdleSettings;
+    "shortcuts": settings$0.ShortcutSettings;
     "voice": settings$0.VoiceSettings;
     "translate": settings$0.TranslateSettings;
+}
+
+/**
+ * AsrRecognizer 描述一个可用的语音识别引擎。
+ */
+export interface AsrRecognizer {
+    "name": string;
+    "culture": string;
+    "id": string;
+}
+
+/**
+ * ShortcutStatus 描述一个快捷键的注册结果。
+ */
+export interface ShortcutStatus {
+    "action": string;
+    "accelerator": string;
+    "ok": boolean;
+    "error": string;
+}
+
+/**
+ * TranscribeRequest 云端识别的请求体（音频由 WebView 端录音）。
+ */
+export interface TranscribeRequest {
+    "audioBase64": string;
+    "mimeType": string;
+    "providerId": string;
+    "model": string;
+    "language": string;
 }
 
 /**

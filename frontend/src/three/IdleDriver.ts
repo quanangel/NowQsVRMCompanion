@@ -36,6 +36,7 @@ export class IdleDriver {
   private lookY = 0
   private headYaw = 0
   private headPitch = 0
+  private sleeping = false
 
   constructor(
     private readonly vrm: VRM,
@@ -67,7 +68,25 @@ export class IdleDriver {
     this.lookY = Math.max(-1, Math.min(1, ny))
   }
 
+  /** 打盹模式：低头、闭眼、慢呼吸、周期性“惊醒”点头。 */
+  setSleeping(on: boolean) {
+    if (this.sleeping === on) return
+    this.sleeping = on
+    if (!on) {
+      const em = this.vrm.expressionManager
+      if (em && 'blink' in em.expressionMap) em.setValue('blink', 0)
+    }
+  }
+
+  isSleeping(): boolean {
+    return this.sleeping
+  }
+
   update(dt: number, t: number) {
+    if (this.sleeping) {
+      this.updateSleep(dt, t)
+      return
+    }
     this.updateBlink(dt)
 
     if (this.chest) {
@@ -101,6 +120,44 @@ export class IdleDriver {
         this.head.rotation.y = this.headBase.y + this.headYaw * 0.45
         this.head.rotation.x = this.headBase.x + this.headPitch * 0.5
       }
+    }
+  }
+
+  private updateSleep(dt: number, t: number) {
+    const k = 1 - Math.exp(-dt * 3)
+
+    if (this.chest) {
+      this.chest.rotation.x = this.chestBase.x + Math.sin(t * 0.9) * 0.034
+      this.chest.rotation.z = this.chestBase.z
+    }
+    if (this.spine) this.spine.rotation.z = this.spineBase.z
+    if (this.hips) this.hips.rotation.z = this.hipsBase.z + Math.sin(t * 0.22) * 0.008
+
+    const cycle = 14
+    const phase = t % cycle
+    let lift = 0
+    if (phase > cycle - 0.9) {
+      lift = Math.sin(((phase - (cycle - 0.9)) / 0.9) * Math.PI) * 0.24
+    }
+
+    const droopPitch = 0.30 + Math.sin(t * 0.25) * 0.02 - lift
+    const swayYaw = Math.sin(t * 0.16) * 0.045
+    this.headPitch += (droopPitch - this.headPitch) * k
+    this.headYaw += (swayYaw - this.headYaw) * k
+
+    if (this.neck) {
+      this.neck.rotation.y = this.neckBase.y + this.headYaw * 0.55
+      this.neck.rotation.x = this.neckBase.x + this.headPitch * 0.5
+    }
+    if (this.head) {
+      this.head.rotation.y = this.headBase.y + this.headYaw * 0.45
+      this.head.rotation.x = this.headBase.x + this.headPitch * 0.55
+    }
+
+    const em = this.vrm.expressionManager
+    if (em && 'blink' in em.expressionMap) {
+      const closed = 0.72 + 0.2 * Math.max(0, Math.sin(t * 0.6))
+      em.setValue('blink', Math.min(1, closed))
     }
   }
 

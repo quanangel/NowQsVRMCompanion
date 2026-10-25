@@ -3,7 +3,7 @@ import { store } from '../stores/app'
 import * as WindowService from '../../bindings/vrm-companion/windowservice'
 
 const items = [
-  { key: 'chat', label: '聊', title: '对话', action: () => (store.ui.chatOpen = !store.ui.chatOpen) },
+  { key: 'chat', label: '聊', title: '对话 / 语音输入', action: () => (store.ui.chatOpen = !store.ui.chatOpen) },
   { key: 'translate', label: '译', title: '翻译模式', action: () => (store.ui.translateMode = !store.ui.translateMode) },
   {
     key: 'settings',
