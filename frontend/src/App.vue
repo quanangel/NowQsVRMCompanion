@@ -6,13 +6,11 @@ import * as LLMService from '../bindings/vrm-companion/llmservice'
 import * as WindowService from '../bindings/vrm-companion/windowservice'
 import * as ShortcutService from '../bindings/vrm-companion/shortcutservice'
 import { store } from './stores/app'
+import { pushMessage } from './stores/app'
 import { VRMStage } from './three/VRMStage'
 import { setStage } from './three/current'
-import { toggleVoiceInput } from './voice/voiceInput'
 import Toolbar from './ui/Toolbar.vue'
 import ChatBubble from './ui/ChatBubble.vue'
-import ChatPanel from './ui/ChatPanel.vue'
-import TranslateCard from './ui/TranslateCard.vue'
 
 const WIN_W = 400
 const WIN_H = 640
@@ -142,7 +140,17 @@ onMounted(() => {
   window.addEventListener('mousemove', onMove)
   removeMouse = () => window.removeEventListener('mousemove', onMove)
 
-  unsubs.push(Events.On('ui:open-chat', () => (store.ui.chatOpen = true)))
+  unsubs.push(Events.On('ui:panel', (ev) => {
+    const d = ev.data as { name?: string; open?: boolean } | null
+    if (!d?.name) return
+    if (d.name === 'chat') store.ui.chatOpen = !!d.open
+    if (d.name === 'translate') store.ui.translateOpen = !!d.open
+  }))
+  unsubs.push(Events.On('ui:chat-reply', (ev) => {
+    const d = ev.data as { text?: string; kind?: string; provider?: string } | null
+    if (!d?.text) return
+    pushMessage({ role: 'assistant', text: d.text, kind: d.kind, provider: d.provider })
+  }))
   unsubs.push(Events.On('config:changed', () => void refreshFromSettings()))
   unsubs.push(Events.On('ui:settings-closed', () => (store.ui.settingsOpen = false)))
   unsubs.push(Events.On('ui:channel-changed', (ev) => {
@@ -187,8 +195,8 @@ onMounted(() => {
     stage?.setLookAt(d.nx, d.ny)
   }))
   unsubs.push(Events.On('ui:voice-input', () => {
-    store.ui.chatOpen = true
-    void toggleVoiceInput()
+    void WindowService.ShowChat()
+    void Events.Emit('chat:voice-input', {})
   }))
   unsubs.push(Events.On('ui:reset-position', () => void placeWindow(true)))
 
@@ -217,7 +225,5 @@ onBeforeUnmount(() => {
     <div v-if="store.stageError" class="toast error" @pointerdown.stop>{{ store.stageError }}</div>
     <ChatBubble />
     <Toolbar />
-    <TranslateCard />
-    <ChatPanel />
   </div>
 </template>

@@ -252,6 +252,22 @@ select option {
   --wails-draggable: no-drag;
 }
 
+/* 独立对话/翻译窗口：标题栏可拖动窗口，内容区不拖动 */
+.chat-header {
+  --wails-draggable: drag;
+  cursor: grab;
+}
+
+.chat-header:active {
+  cursor: grabbing;
+}
+
+.chat-header .icon-btn,
+.chat-header .tr-actions,
+.chat-header .chat-status {
+  --wails-draggable: no-drag;
+}
+
 .chat-title {
   font-weight: 600;
   flex: 1;
@@ -398,32 +414,34 @@ select option {
   cursor: default;
 }
 
-/* ---------- 翻译卡片 ---------- */
+/* ---------- 独立面板窗口 ---------- */
 
-.translate-card {
+.panel-window {
+  position: fixed;
+  inset: 0;
+  --wails-draggable: drag;
+}
+
+.chat-panel.standalone {
   position: absolute;
-  top: 86px;
-  left: 10px;
-  right: 10px;
-  background: rgba(16, 19, 29, 0.85);
-  border: 1px solid rgba(255, 190, 120, 0.35);
-  border-radius: 14px;
-  backdrop-filter: blur(18px);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
-  overflow: hidden;
-  --wails-draggable: no-drag;
-  z-index: 24;
+  inset: 10px;
+  max-height: none;
+  z-index: 1;
 }
 
-.tr-title {
-  flex: 1;
-  font-weight: 600;
-  color: #ffe3bd;
+/* ---------- 翻译面板 ---------- */
+
+.translate-panel {
+  border-color: rgba(255, 190, 120, 0.28);
 }
 
-.tr-streaming {
+.translate-panel .chat-status {
+  background: rgba(255, 190, 120, 0.2);
   color: #ffd9ad;
-  animation: blink-cursor 1s steps(1) infinite;
+}
+
+.translate-list {
+  gap: 6px;
 }
 
 .tr-actions {
@@ -447,6 +465,11 @@ select option {
   white-space: pre-wrap;
   word-break: break-word;
   user-select: text;
+}
+
+.translate-panel .tr-result {
+  font-size: 14px;
+  color: #f2f5ff;
 }
 
 .tr-result.empty {

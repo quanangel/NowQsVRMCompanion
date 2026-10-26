@@ -67,6 +67,7 @@ func main() {
 	})
 	appRef = app
 	winSvc.app = app
+	winSvc.cfg = cfg
 	voiceSvc.app = app
 	shortcutSvc.app = app
 
@@ -109,6 +110,44 @@ func main() {
 	})
 	winSvc.settingsWin = settingsWin
 
+	panelWindows := application.WindowsWindow{
+		HiddenOnTaskbar:                   true,
+		DisableFramelessWindowDecorations: true,
+		WindowDidMoveDebounceMS:           400,
+	}
+	chatWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:                       "chat",
+		Title:                      "对话 · VRM Companion",
+		Width:                      420,
+		Height:                     520,
+		MinWidth:                   320,
+		MinHeight:                  320,
+		Frameless:                  true,
+		AlwaysOnTop:                true,
+		DefaultContextMenuDisabled: true,
+		BackgroundType:             application.BackgroundTypeTransparent,
+		Hidden:                     true,
+		Windows:                    panelWindows,
+		URL:                        "/?window=chat",
+	})
+	translateWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:                       "translate",
+		Title:                      "翻译 · VRM Companion",
+		Width:                      440,
+		Height:                     480,
+		MinWidth:                   320,
+		MinHeight:                  300,
+		Frameless:                  true,
+		AlwaysOnTop:                true,
+		DefaultContextMenuDisabled: true,
+		BackgroundType:             application.BackgroundTypeTransparent,
+		Hidden:                     true,
+		Windows:                    panelWindows,
+		URL:                        "/?window=translate",
+	})
+	winSvc.chatWin = chatWin
+	winSvc.translateWin = translateWin
+
 	if cfg.Window.X != 0 || cfg.Window.Y != 0 {
 		win.SetPosition(cfg.Window.X, cfg.Window.Y)
 	}
@@ -125,8 +164,7 @@ func main() {
 		winSvc.ToggleVisible()
 	})
 	trayMenu.Add("打开对话").OnClick(func(ctx *application.Context) {
-		win.Show()
-		app.Event.Emit("ui:open-chat")
+		winSvc.ShowChat()
 	})
 	trayMenu.Add("打开设置").OnClick(func(ctx *application.Context) {
 		winSvc.ShowSettings()

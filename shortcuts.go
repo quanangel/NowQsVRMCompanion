@@ -114,11 +114,11 @@ func (s *ShortcutService) apply() []ShortcutStatus {
 	}))
 
 	register("openChat", sc.OpenChat, s.guard("openChat", func() {
-		if s.win.win != nil {
-			s.win.win.Show()
-			s.win.win.Focus()
-		}
-		s.app.Event.Emit("ui:open-chat", struct{}{})
+		s.win.ToggleChat()
+	}))
+
+	register("openTranslate", sc.OpenTranslate, s.guard("openTranslate", func() {
+		s.win.ToggleTranslate()
 	}))
 
 	register("openSettings", sc.OpenSettings, s.guard("openSettings", func() {

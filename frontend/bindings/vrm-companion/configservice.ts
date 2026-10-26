@@ -56,6 +56,10 @@ export function SaveTranslate(targetLang: string, autoSpeak: boolean): $Cancella
     return $Call.ByID(3471322140, targetLang, autoSpeak);
 }
 
+export function SaveUI(ui: settings$0.UISettings): $CancellablePromise<void> {
+    return $Call.ByID(18427896, ui);
+}
+
 export function SaveView(vs: settings$0.ViewSettings): $CancellablePromise<void> {
     return $Call.ByID(4265239727, vs);
 }

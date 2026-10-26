@@ -8,6 +8,7 @@ export type {
     SAPIVoice,
     ShortcutSettings,
     TranslateSettings,
+    UISettings,
     ViewSettings,
     VoiceSettings,
     VoicevoxVoice

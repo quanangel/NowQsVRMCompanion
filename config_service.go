@@ -17,6 +17,7 @@ type AppConfigView struct {
 	View      settings.ViewSettings      `json:"view"`
 	Idle      settings.IdleSettings      `json:"idle"`
 	Shortcuts settings.ShortcutSettings  `json:"shortcuts"`
+	UI        settings.UISettings        `json:"ui"`
 	Voice     settings.VoiceSettings     `json:"voice"`
 	Translate settings.TranslateSettings `json:"translate"`
 }
@@ -42,9 +43,15 @@ func (s *ConfigService) GetView() AppConfigView {
 		View:      s.cfg.View,
 		Idle:      s.cfg.Idle,
 		Shortcuts: s.cfg.Shortcuts,
+		UI:        s.cfg.UI,
 		Voice:     voice,
 		Translate: s.cfg.Translate,
 	}
+}
+
+func (s *ConfigService) SaveUI(ui settings.UISettings) {
+	s.cfg.UI = ui
+	s.save()
 }
 
 func (s *ConfigService) SaveView(vs settings.ViewSettings) {

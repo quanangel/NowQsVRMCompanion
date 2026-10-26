@@ -10,6 +10,7 @@ export interface AppConfigView {
     "view": settings$0.ViewSettings;
     "idle": settings$0.IdleSettings;
     "shortcuts": settings$0.ShortcutSettings;
+    "ui": settings$0.UISettings;
     "voice": settings$0.VoiceSettings;
     "translate": settings$0.TranslateSettings;
 }

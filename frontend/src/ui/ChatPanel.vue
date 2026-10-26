@@ -3,6 +3,17 @@ import { nextTick, ref, watch } from 'vue'
 import { store } from '../stores/app'
 import { sendUserMessage } from '../agent/core'
 import { toggleVoiceInput } from '../voice/voiceInput'
+import * as WindowService from '../../bindings/vrm-companion/windowservice'
+
+const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
+
+async function closePanel() {
+  if (props.standalone) {
+    await WindowService.HideChat()
+  } else {
+    store.ui.chatOpen = false
+  }
+}
 
 const listEl = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLTextAreaElement | null>(null)
@@ -41,13 +52,13 @@ function providerLabel(m: { kind?: string; provider?: string }): string {
 
 <template>
   <Transition name="panel">
-    <div v-if="store.ui.chatOpen" class="chat-panel" @pointerdown.stop>
+    <div v-if="props.standalone || store.ui.chatOpen" class="chat-panel" :class="{ standalone: props.standalone }" @pointerdown.stop>
       <div class="chat-header">
         <span class="chat-title">对话</span>
         <span class="chat-status" :class="store.gateway.activeKind">
           {{ store.gateway.offlineOnly ? '离线' : (store.gateway.activeKind === 'cloud' ? '云端' : '本地') }}
         </span>
-        <button class="icon-btn" title="关闭面板" @click="store.ui.chatOpen = false">×</button>
+        <button class="icon-btn" title="关闭" @click="closePanel">×</button>
       </div>
 
       <div ref="listEl" class="chat-list">
@@ -83,20 +94,12 @@ function providerLabel(m: { kind?: string; provider?: string }): string {
         >
           {{ store.ui.listening ? '听' : '话' }}
         </button>
-        <button
-          class="mode-btn"
-          :class="{ on: store.ui.translateMode }"
-          :title="store.ui.translateMode ? '当前：翻译（点击切回对话）' : '当前：对话（点击切换到翻译）'"
-          @click="store.ui.translateMode = !store.ui.translateMode"
-        >
-          {{ store.ui.translateMode ? '译' : '聊' }}
-        </button>
         <textarea
           ref="inputEl"
           v-model="store.chat.draft"
           class="chat-input"
           rows="1"
-          placeholder="说点什么…（Enter 发送，/tr 翻译）"
+          placeholder="说点什么…（Enter 发送）"
           :disabled="store.ui.busy"
           @keydown="onKeydown"
         />

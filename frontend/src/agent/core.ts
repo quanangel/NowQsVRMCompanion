@@ -4,8 +4,9 @@ import { parseStream } from './protocol'
 import { chat, subscribeDeltas } from './llmClient'
 import { getStage } from '../three/current'
 import { speak } from '../voice/tts'
-import { translateText } from '../translate/translator'
 import type { Message } from '../../bindings/vrm-companion/llm/models'
+import { Events } from '@wailsio/runtime'
+import * as WindowService from '../../bindings/vrm-companion/windowservice'
 
 const HISTORY_LIMIT = 20
 
@@ -25,11 +26,11 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
   store.chat.draft = ''
 
   if (text === '/tr' || text.startsWith('/tr ')) {
-    await translateText(text.slice(3).trim())
-    return
-  }
-  if (store.ui.translateMode) {
-    await translateText(text)
+    const payload = text.slice(3).trim()
+    if (payload) {
+      await WindowService.ShowTranslate()
+      void Events.Emit('translate:request', { text: payload })
+    }
     return
   }
 
@@ -71,6 +72,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
     if (!msg.text.trim()) {
       msg.text = msg.error ? '（连接失败）' : '……'
     }
+    void Events.Emit('ui:chat-reply', { text: msg.text, kind: msg.kind, provider: msg.provider })
     const wantSpeak = opts?.voice
       ? store.config.voice.asrAutoSpeakReply
       : store.config.voice.ttsEnabled

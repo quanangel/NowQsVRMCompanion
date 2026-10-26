@@ -12,7 +12,6 @@ export const store = reactive({
     chatOpen: false,
     settingsOpen: false,
     translateOpen: false,
-    translateMode: false,
     clickThrough: false,
     busy: false,
     speaking: false,
@@ -30,6 +29,7 @@ export const store = reactive({
     result: '',
     target: '',
     error: '',
+    draft: '',
   },
   gateway: {
     activeProvider: '',
@@ -42,14 +42,16 @@ export const store = reactive({
     modelPath: '',
     view: { scale: 1, yaw: 0, pitch: 0 },
     idle: { napEnabled: true, napAfterMinutes: 5 },
-    shortcuts: {
+shortcuts: {
       enabled: true,
       toggleVisible: 'Ctrl+Alt+H',
       openChat: 'Ctrl+Alt+C',
+      openTranslate: 'Ctrl+Alt+F',
       openSettings: 'Ctrl+Alt+S',
       toggleClickThrough: 'Ctrl+Alt+T',
-      voiceInput: 'Ctrl+Alt+M',
+      voiceInput: 'Ctrl+Alt+V',
     },
+    ui: { openAtCursor: true },
     voice: {
       ttsEnabled: false,
       volume: 80,

@@ -309,6 +309,13 @@ async function saveIdle() {
   notifyChanged()
 }
 
+async function saveUI() {
+  await ConfigService.SaveUI(JSON.parse(JSON.stringify(store.config.ui)))
+  const view = await ConfigService.GetView()
+  store.config.ui = view.ui
+  notifyChanged()
+}
+
 function previewNap() {
   void Events.Emit('companion:nap-preview', {})
 }
@@ -316,6 +323,7 @@ function previewNap() {
 const shortcutLabels: Record<string, string> = {
   toggleVisible: '显示/隐藏',
   openChat: '打开对话',
+  openTranslate: '打开翻译',
   openSettings: '打开设置',
   toggleClickThrough: '点击穿透',
   voiceInput: '语音输入',
@@ -464,6 +472,20 @@ async function pickAvatarFile() {
         </section>
 
         <section class="sec">
+          <h3>界面</h3>
+          <div class="row">
+            <label class="check">
+              <input
+                type="checkbox"
+                v-model="store.config.ui.openAtCursor"
+                @change="saveUI"
+              /> 对话/翻译窗口在鼠标位置打开
+            </label>
+          </div>
+          <div class="hint">两个窗口均可拖动、调整大小，内容自适应布局</div>
+        </section>
+
+        <section class="sec">
           <h3>快捷键</h3>
           <div class="row">
             <label class="check">
@@ -492,6 +514,15 @@ async function pickAvatarFile() {
                 v-model="store.config.shortcuts.openChat"
                 :disabled="busy"
                 placeholder="Ctrl+Alt+C"
+                @change="saveShortcuts"
+              />
+            </div>
+            <div class="field">
+              <label>翻译</label>
+              <input
+                v-model="store.config.shortcuts.openTranslate"
+                :disabled="busy"
+                placeholder="Ctrl+Alt+F"
                 @change="saveShortcuts"
               />
             </div>

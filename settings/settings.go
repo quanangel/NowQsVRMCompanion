@@ -30,9 +30,15 @@ type Config struct {
 	View      ViewSettings      `json:"view"`
 	Idle      IdleSettings      `json:"idle"`
 	Shortcuts ShortcutSettings  `json:"shortcuts"`
+	UI        UISettings        `json:"ui"`
 	LLM       LLMSettings       `json:"llm"`
 	Voice     VoiceSettings     `json:"voice"`
 	Translate TranslateSettings `json:"translate"`
+}
+
+// UISettings 面板窗口行为。
+type UISettings struct {
+	OpenAtCursor bool `json:"openAtCursor"` // 打开对话/翻译窗口时定位到鼠标位置
 }
 
 // ShortcutSettings 全局快捷键（空字符串=禁用该动作）。
@@ -40,6 +46,7 @@ type ShortcutSettings struct {
 	Enabled            bool   `json:"enabled"`
 	ToggleVisible      string `json:"toggleVisible"`
 	OpenChat           string `json:"openChat"`
+	OpenTranslate      string `json:"openTranslate"`
 	OpenSettings       string `json:"openSettings"`
 	ToggleClickThrough string `json:"toggleClickThrough"`
 	VoiceInput         string `json:"voiceInput"`
@@ -48,6 +55,7 @@ type ShortcutSettings struct {
 func (s *ShortcutSettings) Normalize() {
 	s.ToggleVisible = strings.TrimSpace(s.ToggleVisible)
 	s.OpenChat = strings.TrimSpace(s.OpenChat)
+	s.OpenTranslate = strings.TrimSpace(s.OpenTranslate)
 	s.OpenSettings = strings.TrimSpace(s.OpenSettings)
 	s.ToggleClickThrough = strings.TrimSpace(s.ToggleClickThrough)
 	s.VoiceInput = strings.TrimSpace(s.VoiceInput)
@@ -232,10 +240,12 @@ func Default() *Config {
 			Enabled:            true,
 			ToggleVisible:      "Ctrl+Alt+H",
 			OpenChat:           "Ctrl+Alt+C",
+			OpenTranslate:      "Ctrl+Alt+F",
 			OpenSettings:       "Ctrl+Alt+S",
 			ToggleClickThrough: "Ctrl+Alt+T",
 			VoiceInput:         "Ctrl+Alt+V",
 		},
+		UI: UISettings{OpenAtCursor: true},
 		LLM: LLMSettings{
 			ActiveProvider:   "ollama",
 			FallbackProvider: "openai",

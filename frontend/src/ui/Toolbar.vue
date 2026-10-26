@@ -3,8 +3,14 @@ import { store } from '../stores/app'
 import * as WindowService from '../../bindings/vrm-companion/windowservice'
 
 const items = [
-  { key: 'chat', label: '聊', title: '对话 / 语音输入', action: () => (store.ui.chatOpen = !store.ui.chatOpen) },
-  { key: 'translate', label: '译', title: '翻译模式', action: () => (store.ui.translateMode = !store.ui.translateMode) },
+  {
+    key: 'chat',
+    label: '聊',
+    title: '对话窗口',
+    action: () => {
+      void WindowService.ToggleChat()
+    },
+  },
   {
     key: 'settings',
     label: '设',
@@ -35,7 +41,6 @@ const items = [
       class="tool-btn"
       :class="{
         active: (item.key === 'chat' && store.ui.chatOpen)
-          || (item.key === 'translate' && store.ui.translateMode)
           || (item.key === 'settings' && store.ui.settingsOpen)
           || (item.key === 'click' && store.ui.clickThrough),
       }"

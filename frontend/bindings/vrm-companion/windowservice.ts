@@ -22,8 +22,16 @@ export function Hide(): $CancellablePromise<void> {
     return $Call.ByID(1021148441);
 }
 
+export function HideChat(): $CancellablePromise<void> {
+    return $Call.ByID(939090279);
+}
+
 export function HideSettings(): $CancellablePromise<void> {
     return $Call.ByID(981189636);
+}
+
+export function HideTranslate(): $CancellablePromise<void> {
+    return $Call.ByID(1834568041);
 }
 
 export function IsClickThrough(): $CancellablePromise<boolean> {
@@ -43,14 +51,36 @@ export function Show(): $CancellablePromise<void> {
 }
 
 /**
+ * ShowChat 打开对话窗口（可选定位到鼠标位置）。
+ */
+export function ShowChat(): $CancellablePromise<void> {
+    return $Call.ByID(696458062);
+}
+
+/**
  * ShowSettings 打开独立的设置窗口（不影响主窗口/角色位置）。
  */
 export function ShowSettings(): $CancellablePromise<void> {
     return $Call.ByID(4122899541);
 }
 
+/**
+ * ShowTranslate 打开翻译窗口（可选定位到鼠标位置）。
+ */
+export function ShowTranslate(): $CancellablePromise<void> {
+    return $Call.ByID(2762938478);
+}
+
+export function ToggleChat(): $CancellablePromise<void> {
+    return $Call.ByID(3669225695);
+}
+
 export function ToggleSettings(): $CancellablePromise<void> {
     return $Call.ByID(3252349420);
+}
+
+export function ToggleTranslate(): $CancellablePromise<void> {
+    return $Call.ByID(2554323873);
 }
 
 export function ToggleVisible(): $CancellablePromise<void> {

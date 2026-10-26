@@ -47,9 +47,12 @@ func (s *LLMService) SaveProvider(pc settings.ProviderConfig) error {
 
 // WindowService 管理桌面窗口行为。
 type WindowService struct {
-	app         *application.App
-	win         *application.WebviewWindow
-	settingsWin *application.WebviewWindow
+	app          *application.App
+	cfg          *settings.Config
+	win          *application.WebviewWindow
+	settingsWin  *application.WebviewWindow
+	chatWin      *application.WebviewWindow
+	translateWin *application.WebviewWindow
 }
 
 func (s *WindowService) SetClickThrough(on bool) {
@@ -132,6 +135,110 @@ func (s *WindowService) ToggleSettings() {
 		s.settingsWin.Show()
 		s.settingsWin.Focus()
 	}
+}
+
+// ShowChat 打开对话窗口（可选定位到鼠标位置）。
+func (s *WindowService) ShowChat() { s.showPanel(s.chatWin, "chat") }
+
+func (s *WindowService) HideChat() {
+	if s.chatWin != nil {
+		s.chatWin.Hide()
+	}
+	s.emitPanel("chat", false)
+}
+
+func (s *WindowService) ToggleChat() {
+	if s.chatWin == nil {
+		return
+	}
+	if s.chatWin.IsVisible() {
+		s.HideChat()
+	} else {
+		s.showPanel(s.chatWin, "chat")
+	}
+}
+
+// ShowTranslate 打开翻译窗口（可选定位到鼠标位置）。
+func (s *WindowService) ShowTranslate() { s.showPanel(s.translateWin, "translate") }
+
+func (s *WindowService) HideTranslate() {
+	if s.translateWin != nil {
+		s.translateWin.Hide()
+	}
+	s.emitPanel("translate", false)
+}
+
+func (s *WindowService) ToggleTranslate() {
+	if s.translateWin == nil {
+		return
+	}
+	if s.translateWin.IsVisible() {
+		s.HideTranslate()
+	} else {
+		s.showPanel(s.translateWin, "translate")
+	}
+}
+
+type PanelState struct {
+	Name string `json:"name"`
+	Open bool   `json:"open"`
+}
+
+func (s *WindowService) emitPanel(name string, open bool) {
+	if s.app != nil {
+		s.app.Event.Emit("ui:panel", PanelState{Name: name, Open: open})
+	}
+}
+
+func (s *WindowService) showPanel(w *application.WebviewWindow, name string) {
+	if w == nil {
+		return
+	}
+	if s.cfg != nil && s.cfg.UI.OpenAtCursor {
+		s.placeNearCursor(w)
+	}
+	w.Show()
+	w.Focus()
+	s.emitPanel(name, true)
+}
+
+// placeNearCursor 把窗口移到鼠标附近（以窗口中心对准光标并限制在工作区内）。
+func (s *WindowService) placeNearCursor(w *application.WebviewWindow) {
+	cx, cy, ok := cursorPos()
+	if !ok {
+		return
+	}
+	wW, wH := w.Size()
+	if wW <= 0 || wH <= 0 {
+		return
+	}
+
+	scale := 1.0
+	waX, waY, waW, waH := 0, 0, 0, 0
+	if sc, err := w.GetScreen(); err == nil && sc != nil {
+		if sc.ScaleFactor > 0 {
+			scale = float64(sc.ScaleFactor)
+		}
+		waX, waY, waW, waH = sc.WorkArea.X, sc.WorkArea.Y, sc.WorkArea.Width, sc.WorkArea.Height
+	}
+
+	x := int(float64(cx)/scale) - wW/2
+	y := int(float64(cy)/scale) - wH/2
+	if waW > 0 && waH > 0 {
+		if x < waX {
+			x = waX
+		}
+		if y < waY {
+			y = waY
+		}
+		if x+wW > waX+waW {
+			x = waX + waW - wW
+		}
+		if y+wH > waY+waH {
+			y = waY + waH - wH
+		}
+	}
+	w.SetPosition(x, y)
 }
 
 // VoiceInfo 描述一个已安装的 SAPI 语音。

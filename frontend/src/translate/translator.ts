@@ -26,6 +26,7 @@ export async function translateText(text: string): Promise<void> {
   if (!source || store.ui.busy) return
 
   store.ui.translateOpen = true
+  store.ui.chatOpen = false
   const target = targetLabel(source)
   Object.assign(store.translate, {
     active: true,
@@ -34,6 +35,7 @@ export async function translateText(text: string): Promise<void> {
     result: '',
     target,
     error: '',
+    draft: '',
   })
 
   store.ui.busy = true

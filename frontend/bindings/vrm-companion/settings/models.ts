@@ -51,6 +51,7 @@ export interface ShortcutSettings {
     "enabled": boolean;
     "toggleVisible": string;
     "openChat": string;
+    "openTranslate": string;
     "openSettings": string;
     "toggleClickThrough": string;
     "voiceInput": string;
@@ -62,6 +63,16 @@ export interface TranslateSettings {
      */
     "targetLang": string;
     "autoSpeak": boolean;
+}
+
+/**
+ * UISettings 面板窗口行为。
+ */
+export interface UISettings {
+    /**
+     * 打开对话/翻译窗口时定位到鼠标位置
+     */
+    "openAtCursor": boolean;
 }
 
 /**
