@@ -31,9 +31,89 @@ type Config struct {
 	Idle      IdleSettings      `json:"idle"`
 	Shortcuts ShortcutSettings  `json:"shortcuts"`
 	UI        UISettings        `json:"ui"`
+	Plugins   PluginSettings    `json:"plugins"`
+	Autostart bool              `json:"autostart"`
 	LLM       LLMSettings       `json:"llm"`
 	Voice     VoiceSettings     `json:"voice"`
 	Translate TranslateSettings `json:"translate"`
+}
+
+// PluginSettings 插件的启用状态与配置值（默认全部启用，禁用项列入 Disabled）。
+type PluginSettings struct {
+	Disabled     []string                     `json:"disabled"`
+	Config       map[string]map[string]string `json:"config"`
+	ToolsEnabled bool                         `json:"toolsEnabled"`
+	// Toolbar 记录哪些插件允许显示在主界面按钮组（默认不显示）。
+	Toolbar map[string]bool `json:"toolbar"`
+	// Shortcuts 记录插件专属全局快捷键（空=不绑定）。
+	Shortcuts map[string]string `json:"shortcuts"`
+}
+
+func (p *PluginSettings) IsDisabled(id string) bool {
+	for _, v := range p.Disabled {
+		if v == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *PluginSettings) SetDisabled(id string, disabled bool) {
+	out := make([]string, 0, len(p.Disabled)+1)
+	for _, v := range p.Disabled {
+		if v != id {
+			out = append(out, v)
+		}
+	}
+	if disabled {
+		out = append(out, id)
+	}
+	p.Disabled = out
+}
+
+func (p *PluginSettings) Values(id string) map[string]string {
+	if p.Config == nil {
+		return nil
+	}
+	return p.Config[id]
+}
+
+func (p *PluginSettings) SetValues(id string, values map[string]string) {
+	if p.Config == nil {
+		p.Config = map[string]map[string]string{}
+	}
+	p.Config[id] = values
+}
+
+func (p *PluginSettings) ShowInToolbar(id string) bool {
+	return p.Toolbar[id]
+}
+
+func (p *PluginSettings) SetShowInToolbar(id string, show bool) {
+	if p.Toolbar == nil {
+		p.Toolbar = map[string]bool{}
+	}
+	if show {
+		p.Toolbar[id] = true
+	} else {
+		delete(p.Toolbar, id)
+	}
+}
+
+func (p *PluginSettings) Shortcut(id string) string {
+	return strings.TrimSpace(p.Shortcuts[id])
+}
+
+func (p *PluginSettings) SetShortcut(id, accelerator string) {
+	if p.Shortcuts == nil {
+		p.Shortcuts = map[string]string{}
+	}
+	accelerator = strings.TrimSpace(accelerator)
+	if accelerator == "" {
+		delete(p.Shortcuts, id)
+		return
+	}
+	p.Shortcuts[id] = accelerator
 }
 
 // UISettings 面板窗口行为。
@@ -50,6 +130,8 @@ type ShortcutSettings struct {
 	OpenSettings       string `json:"openSettings"`
 	ToggleClickThrough string `json:"toggleClickThrough"`
 	VoiceInput         string `json:"voiceInput"`
+	Palette            string `json:"palette"`
+	TranslateClipboard string `json:"translateClipboard"`
 }
 
 func (s *ShortcutSettings) Normalize() {
@@ -59,6 +141,8 @@ func (s *ShortcutSettings) Normalize() {
 	s.OpenSettings = strings.TrimSpace(s.OpenSettings)
 	s.ToggleClickThrough = strings.TrimSpace(s.ToggleClickThrough)
 	s.VoiceInput = strings.TrimSpace(s.VoiceInput)
+	s.Palette = strings.TrimSpace(s.Palette)
+	s.TranslateClipboard = strings.TrimSpace(s.TranslateClipboard)
 }
 
 // IdleSettings 控制长时间无操作时的打盹行为。
@@ -121,6 +205,7 @@ type VoiceSettings struct {
 	TTSEnabled        bool          `json:"ttsEnabled"`
 	Provider          string        `json:"provider"`          // sapi | openai | voicevox
 	Volume            int           `json:"volume"`            // 0-100
+	Rate              float64       `json:"rate"`              // 语速倍率 0.5-2.0
 	ASRRecognizer     string        `json:"asrRecognizer"`     // SAPI 识别引擎 ID，空=默认
 	ASRAutoSpeakReply bool          `json:"asrAutoSpeakReply"` // 语音输入触发的回复强制朗读
 	ASRProvider       string        `json:"asrProvider"`       // sapi | openai
@@ -168,6 +253,15 @@ func (v *VoiceSettings) UnmarshalJSON(data []byte) error {
 func (v *VoiceSettings) Normalize() {
 	if v.Provider == "" {
 		v.Provider = "sapi"
+	}
+	if v.Rate <= 0 {
+		v.Rate = 1
+	}
+	if v.Rate < 0.5 {
+		v.Rate = 0.5
+	}
+	if v.Rate > 2 {
+		v.Rate = 2
 	}
 	if v.OpenAI.BaseURL == "" {
 		v.OpenAI.BaseURL = "https://api.openai.com"
@@ -244,6 +338,8 @@ func Default() *Config {
 			OpenSettings:       "Ctrl+Alt+S",
 			ToggleClickThrough: "Ctrl+Alt+T",
 			VoiceInput:         "Ctrl+Alt+V",
+			Palette:            "Ctrl+Shift+Space",
+			TranslateClipboard: "Ctrl+Alt+X",
 		},
 		UI: UISettings{OpenAtCursor: true},
 		LLM: LLMSettings{
@@ -272,6 +368,7 @@ func Default() *Config {
 			TTSEnabled:        false,
 			Provider:          "sapi",
 			Volume:            80,
+			Rate:              1,
 			ASRAutoSpeakReply: true,
 			ASRProvider:       "sapi",
 			ASRCloudProvider:  "openai",

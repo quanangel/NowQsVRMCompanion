@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "com.example.template",
+  "name": "插件模板",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "description": "复制此目录并修改，作为新插件的起点",
+  "author": "your-name",
+  "entry": { "command": "node", "args": ["plugin.js"] },
+  "permissions": ["chat.append"],
+  "contributes": {
+    "commands": [
+      { "name": "greet", "usage": "/greet 名字", "description": "用配置的问候语打招呼" }
+    ],
+    "events": ["chat.before_send", "chat.reply", "app.startup"],
+    "ui": {
+      "toolbar": [
+        { "label": "招", "title": "打招呼", "command": "greet" },
+        { "label": "板", "title": "模板面板", "panel": true }
+      ],
+      "panel": {
+        "title": "插件模板面板",
+        "entry": "ui/index.html",
+        "width": 380,
+        "height": 360
+      }
+    }
+  },
+  "config": {
+    "greeting": { "type": "string", "label": "问候语", "default": "你好", "description": "命令/面板中使用的前缀" },
+    "autoSpeak": { "type": "bool", "label": "自动朗读", "default": "false" }
+  }
+}

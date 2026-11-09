@@ -5,5 +5,7 @@ export type {
     ChatRequest,
     GatewayState,
     Message,
-    ModelInfo
+    ModelInfo,
+    ToolDef,
+    ToolExecutor
 } from "./models.js";

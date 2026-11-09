@@ -6,6 +6,7 @@ export interface ChatMessageView {
   provider?: string
   kind?: string
   error?: string
+  ts?: number
 }
 
 export interface DeltaEvent {

@@ -10,6 +10,10 @@
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 export function Center(): $CancellablePromise<void> {
     return $Call.ByID(3361375856);
 }
@@ -24,6 +28,18 @@ export function Hide(): $CancellablePromise<void> {
 
 export function HideChat(): $CancellablePromise<void> {
     return $Call.ByID(939090279);
+}
+
+export function HidePalette(): $CancellablePromise<void> {
+    return $Call.ByID(659956164);
+}
+
+export function HidePluginPanel(id: string): $CancellablePromise<void> {
+    return $Call.ByID(4092973132, id);
+}
+
+export function HidePluginSettings(id: string): $CancellablePromise<void> {
+    return $Call.ByID(4166814427, id);
 }
 
 export function HideSettings(): $CancellablePromise<void> {
@@ -58,6 +74,27 @@ export function ShowChat(): $CancellablePromise<void> {
 }
 
 /**
+ * ShowPalette 打开命令面板（鼠标所在屏幕居中）。
+ */
+export function ShowPalette(): $CancellablePromise<void> {
+    return $Call.ByID(98586951);
+}
+
+/**
+ * ShowPluginPanel 打开/聚焦插件 UI 面板窗口（沙箱 iframe 承载插件页面）。
+ */
+export function ShowPluginPanel(p: $models.PluginPanelInfo | null): $CancellablePromise<void> {
+    return $Call.ByID(3078655427, p);
+}
+
+/**
+ * ShowPluginSettings 打开单个插件的独立设置窗口（懒创建，每个插件一个）。
+ */
+export function ShowPluginSettings(id: string, title: string): $CancellablePromise<void> {
+    return $Call.ByID(3333340758, id, title);
+}
+
+/**
  * ShowSettings 打开独立的设置窗口（不影响主窗口/角色位置）。
  */
 export function ShowSettings(): $CancellablePromise<void> {
@@ -73,6 +110,10 @@ export function ShowTranslate(): $CancellablePromise<void> {
 
 export function ToggleChat(): $CancellablePromise<void> {
     return $Call.ByID(3669225695);
+}
+
+export function TogglePalette(): $CancellablePromise<void> {
+    return $Call.ByID(2779510476);
 }
 
 export function ToggleSettings(): $CancellablePromise<void> {

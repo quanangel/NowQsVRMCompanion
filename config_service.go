@@ -54,6 +54,21 @@ func (s *ConfigService) SaveUI(ui settings.UISettings) {
 	s.save()
 }
 
+// IsAutostart 返回注册表启动项当前状态。
+func (s *ConfigService) IsAutostart() bool {
+	return isAutostartEnabled()
+}
+
+// SetAutostart 启用/禁用开机自启（HKCU Run）。
+func (s *ConfigService) SetAutostart(on bool) error {
+	if err := setAutostart(on); err != nil {
+		return fmt.Errorf("设置开机自启失败: %w", err)
+	}
+	s.cfg.Autostart = on
+	s.save()
+	return nil
+}
+
 func (s *ConfigService) SaveView(vs settings.ViewSettings) {
 	vs.Normalize()
 	s.cfg.View = vs

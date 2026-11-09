@@ -41,3 +41,30 @@ func TestVoiceNewSchema(t *testing.T) {
 		t.Fatalf("unexpected: %+v", vs)
 	}
 }
+
+func TestPluginToolbarAndShortcutSettings(t *testing.T) {
+	var p PluginSettings
+	if p.ShowInToolbar("demo.echo") {
+		t.Fatal("toolbar should default to hidden")
+	}
+	p.SetShowInToolbar("demo.echo", true)
+	if !p.ShowInToolbar("demo.echo") {
+		t.Fatal("toolbar should be shown after enabling")
+	}
+	p.SetShowInToolbar("demo.echo", false)
+	if p.ShowInToolbar("demo.echo") {
+		t.Fatal("toolbar should be hidden after disabling")
+	}
+
+	if p.Shortcut("demo.echo") != "" {
+		t.Fatal("shortcut should default to empty")
+	}
+	p.SetShortcut("demo.echo", "  Ctrl+Alt+9  ")
+	if got := p.Shortcut("demo.echo"); got != "Ctrl+Alt+9" {
+		t.Fatalf("shortcut not trimmed: %q", got)
+	}
+	p.SetShortcut("demo.echo", "  ")
+	if p.Shortcut("demo.echo") != "" {
+		t.Fatal("blank shortcut should clear binding")
+	}
+}

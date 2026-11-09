@@ -1,20 +1,34 @@
 import type { ExpressionCtrl } from './ExpressionCtrl'
 
+export type MouthShape = 'aa' | 'ih' | 'ou' | 'ee' | 'oh'
+
 /**
- * MVP 口型：TTS 播放期间用复合正弦驱动嘴部开合（音量驱动留待后续音频分析），
- * 开合带平滑过渡，说话结束自然闭嘴。
+ * 口型：由播放端频段能量映射到多个元音形态（aa/ih/ou/ee/oh），
+ * 每个形态独立平滑过渡，静音时自然闭嘴。
  */
 export class LipSync {
-  private mouth = 0
+  private current: Record<string, number> = {}
+  private target: Record<string, number> = {}
 
   constructor(private readonly expr: ExpressionCtrl) {}
 
-  update(t: number, dt: number, speaking: boolean) {
-    const target = speaking
-      ? 0.15 + 0.42 * Math.abs(Math.sin(t * 7.3) * Math.sin(t * 2.6 + 1.3))
-      : 0
-    this.mouth += (target - this.mouth) * (1 - Math.exp(-dt * 18))
-    if (this.mouth < 0.001) this.mouth = 0
-    this.expr.setMouth(this.mouth)
+  setShapes(shapes: Partial<Record<MouthShape, number>>) {
+    this.target = {}
+    for (const [key, value] of Object.entries(shapes)) {
+      const v = Number(value)
+      if (!Number.isFinite(v) || v <= 0) continue
+      this.target[key] = Math.min(1, v)
+    }
+  }
+
+  update(dt: number) {
+    const k = 1 - Math.exp(-dt * 22)
+    const keys = new Set([...Object.keys(this.current), ...Object.keys(this.target)])
+    for (const key of keys) {
+      const t = this.target[key] ?? 0
+      const c = this.current[key] ?? 0
+      this.current[key] = Math.abs(t - c) < 0.002 ? t : c + (t - c) * k
+    }
+    this.expr.setMouthShapes(this.current)
   }
 }

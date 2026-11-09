@@ -9,7 +9,7 @@ export class ExpressionCtrl {
   private targets: Record<string, number> = {}
   private currents: Record<string, number> = {}
   private decayTimer = 0
-  private mouth = 0
+  private shapes: Record<string, number> = {}
 
   constructor(private readonly vrm: VRM) {}
 
@@ -30,7 +30,17 @@ export class ExpressionCtrl {
   }
 
   setMouth(value: number) {
-    this.mouth = Math.max(0, Math.min(1, value))
+    this.setMouthShapes({ aa: value })
+  }
+
+  /** 写入多口型权重（aa/ih/ou/ee/oh），模型没有的形态自动忽略。 */
+  setMouthShapes(shapes: Record<string, number>) {
+    this.shapes = {}
+    for (const [name, value] of Object.entries(shapes)) {
+      if (!this.has(name)) continue
+      const v = Math.max(0, Math.min(1, Number(value) || 0))
+      if (v > 0) this.shapes[name] = v
+    }
   }
 
   update(dt: number) {
@@ -57,7 +67,9 @@ export class ExpressionCtrl {
     }
 
     if (this.has('aa')) {
-      em.setValue('aa', this.mouth)
+      for (const [name, value] of Object.entries(this.shapes)) {
+        em.setValue(name, value)
+      }
     }
   }
 }

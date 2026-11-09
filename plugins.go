@@ -1,0 +1,1182 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"vrm-companion/llm"
+	"vrm-companion/secrets"
+	"vrm-companion/settings"
+)
+
+// ---------- 对外模型 ----------
+
+type PluginCommand struct {
+	Name        string `json:"name"`
+	Usage       string `json:"usage"`
+	Description string `json:"description"`
+}
+
+type PluginInfo struct {
+	ID            string                   `json:"id"`
+	Name          string                   `json:"name"`
+	Version       string                   `json:"version"`
+	Description   string                   `json:"description"`
+	Enabled       bool                     `json:"enabled"`
+	ShowInToolbar bool                     `json:"showInToolbar"`
+	Shortcut      string                   `json:"shortcut"`
+	Commands      []PluginCommand          `json:"commands"`
+	Toolbar       []PluginToolbarItem      `json:"toolbar"`
+	Panel         *PluginPanelInfo         `json:"panel"`
+	ConfigFields  []PluginConfigFieldEntry `json:"configFields"`
+	Config        map[string]string        `json:"config"`
+	Error         string                   `json:"error"`
+}
+
+// PluginCommandEntry 供命令面板/Agent 使用的扁平化命令。
+type PluginCommandEntry struct {
+	PluginID    string `json:"pluginId"`
+	PluginName  string `json:"pluginName"`
+	Name        string `json:"name"`
+	Usage       string `json:"usage"`
+	Description string `json:"description"`
+}
+
+// PluginToolbarItem 插件声明的工具栏按钮。
+type PluginToolbarItem struct {
+	PluginID string `json:"pluginId"`
+	Label    string `json:"label"`
+	Title    string `json:"title"`
+	Command  string `json:"command"`
+	Panel    bool   `json:"panel"`
+}
+
+// pluginShortcutTarget 用于向 ShortcutService 描述插件快捷键。
+type pluginShortcutTarget struct {
+	ID          string
+	Label       string
+	Accelerator string
+}
+
+// PluginPanelInfo 插件声明的 UI 面板。
+type PluginPanelInfo struct {
+	PluginID string `json:"pluginId"`
+	Title    string `json:"title"`
+	Entry    string `json:"entry"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+}
+
+// PluginConfigFieldEntry 插件配置项（由 manifest.config 生成）。
+type PluginConfigFieldEntry struct {
+	Key         string   `json:"key"`
+	Type        string   `json:"type"`
+	Label       string   `json:"label"`
+	Description string   `json:"description"`
+	Default     string   `json:"default"`
+	Secret      bool     `json:"secret"`
+	Options     []string `json:"options"`
+}
+
+type PluginResult struct {
+	Text  string `json:"text"`
+	Speak bool   `json:"speak"`
+}
+
+// ---------- 清单与运行时 ----------
+
+type pluginConfigField struct {
+	Type        string   `json:"type"`
+	Label       string   `json:"label"`
+	Description string   `json:"description"`
+	Default     string   `json:"default"`
+	Secret      bool     `json:"secret"`
+	Options     []string `json:"options"`
+}
+
+type pluginManifest struct {
+	SchemaVersion int    `json:"schemaVersion"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Version       string `json:"version"`
+	APIVersion    string `json:"apiVersion"`
+	Description   string `json:"description"`
+	Entry         struct {
+		Command string   `json:"command"`
+		Args    []string `json:"args"`
+	} `json:"entry"`
+	Permissions []string                     `json:"permissions"`
+	Config      map[string]pluginConfigField `json:"config"`
+	Contributes struct {
+		Commands []PluginCommand `json:"commands"`
+		Events   []string        `json:"events"`
+		UI       struct {
+			Toolbar []struct {
+				Label   string `json:"label"`
+				Title   string `json:"title"`
+				Command string `json:"command"`
+				Panel   bool   `json:"panel"`
+			} `json:"toolbar"`
+			Panel *struct {
+				Title  string `json:"title"`
+				Entry  string `json:"entry"`
+				Width  int    `json:"width"`
+				Height int    `json:"height"`
+			} `json:"panel"`
+		} `json:"ui"`
+	} `json:"contributes"`
+}
+
+type rpcRequest struct {
+	ID     int64  `json:"id"`
+	Method string `json:"method"`
+	Params any    `json:"params,omitempty"`
+}
+
+type rpcResponse struct {
+	ID     int64           `json:"id"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  string          `json:"error,omitempty"`
+}
+
+type pluginRuntime struct {
+	dir      string
+	manifest *pluginManifest
+
+	mu      sync.Mutex
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	job     processJob
+	alive   bool
+	nextID  int64
+	pending map[int64]chan rpcResponse
+	stderr  bytes.Buffer
+	lastUse time.Time
+	config  map[string]string
+}
+
+type loadedPlugin struct {
+	info     PluginInfo
+	manifest *pluginManifest
+	dir      string
+	rt       *pluginRuntime
+}
+
+// pluginPrimaryAction 是插件在主界面/快捷键上的默认动作。
+type pluginPrimaryAction struct {
+	Panel   bool
+	Command string
+}
+
+// primaryAction 按工具栏第一条声明决定默认动作；没有声明时退回面板或首个命令。
+func (pl *loadedPlugin) primaryAction() pluginPrimaryAction {
+	if len(pl.info.Toolbar) > 0 {
+		first := pl.info.Toolbar[0]
+		if first.Panel && pl.info.Panel != nil {
+			return pluginPrimaryAction{Panel: true}
+		}
+		if cmd := strings.TrimSpace(first.Command); cmd != "" {
+			return pluginPrimaryAction{Command: cmd}
+		}
+	}
+	if pl.info.Panel != nil {
+		return pluginPrimaryAction{Panel: true}
+	}
+	if len(pl.info.Commands) > 0 {
+		return pluginPrimaryAction{Command: pl.info.Commands[0].Name}
+	}
+	return pluginPrimaryAction{}
+}
+
+// primaryButtonLabel 取插件第一个工具栏按钮的文字，缺省用插件名首字。
+func (pl *loadedPlugin) primaryButtonLabel() string {
+	if len(pl.info.Toolbar) > 0 {
+		if label := strings.TrimSpace(pl.info.Toolbar[0].Label); label != "" {
+			return label
+		}
+	}
+	runes := []rune(strings.TrimSpace(pl.info.Name))
+	if len(runes) > 0 {
+		return string(runes[0])
+	}
+	return "插"
+}
+
+// PluginService 负责插件发现、按需启动、命令调用与状态持久化。
+type PluginService struct {
+	app  *application.App
+	win  *WindowService
+	cfg  *settings.Config
+	save func()
+	dir  string
+
+	shortcuts *ShortcutService
+
+	mu      sync.Mutex
+	plugins map[string]*loadedPlugin
+	order   []string
+}
+
+func NewPluginService(app *application.App, cfg *settings.Config, save func(), dir string) *PluginService {
+	s := &PluginService{
+		app:     app,
+		cfg:     cfg,
+		save:    save,
+		dir:     dir,
+		plugins: map[string]*loadedPlugin{},
+	}
+	s.discover()
+	go s.reapLoop()
+	return s
+}
+
+// discover 扫描插件目录（锁内调用）。
+func (s *PluginService) discover() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.discoverLocked()
+}
+
+func (s *PluginService) discoverLocked() {
+	// 停止已有运行时
+	for _, pl := range s.plugins {
+		if pl.rt != nil {
+			pl.rt.stop()
+		}
+	}
+	s.plugins = map[string]*loadedPlugin{}
+	s.order = nil
+
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Printf("[plugin] 读取插件目录失败: %v", err)
+		}
+		return
+	}
+
+	seenCommands := map[string]string{}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		pluginDir := filepath.Join(s.dir, entry.Name())
+		data, err := os.ReadFile(filepath.Join(pluginDir, "manifest.json"))
+		if err != nil {
+			continue
+		}
+		var m pluginManifest
+		if err := json.Unmarshal(data, &m); err != nil {
+			log.Printf("[plugin] %s manifest 解析失败: %v", entry.Name(), err)
+			continue
+		}
+		info := PluginInfo{
+			ID:            m.ID,
+			Name:          m.Name,
+			Version:       m.Version,
+			Description:   m.Description,
+			Enabled:       !s.cfg.Plugins.IsDisabled(m.ID),
+			ShowInToolbar: s.cfg.Plugins.ShowInToolbar(m.ID),
+			Shortcut:      s.cfg.Plugins.Shortcut(m.ID),
+			Commands:      m.Contributes.Commands,
+		}
+		if info.ID == "" || m.Entry.Command == "" || m.APIVersion == "" || m.APIVersion != "1" {
+			info.Error = "清单缺少 id/entry.command/apiVersion，或 apiVersion 不受支持"
+			if info.ID == "" {
+				info.ID = entry.Name()
+			}
+		}
+		for _, cmd := range info.Commands {
+			if other, ok := seenCommands[cmd.Name]; ok {
+				info.Error = fmt.Sprintf("命令 %s 与插件 %s 冲突", cmd.Name, other)
+				break
+			}
+			seenCommands[cmd.Name] = info.ID
+		}
+
+		for _, tb := range m.Contributes.UI.Toolbar {
+			cmdName := strings.TrimSpace(tb.Command)
+			if cmdName == "" && !tb.Panel {
+				continue
+			}
+			title := tb.Title
+			if title == "" {
+				title = tb.Label
+			}
+			info.Toolbar = append(info.Toolbar, PluginToolbarItem{
+				PluginID: info.ID,
+				Label:    tb.Label,
+				Title:    title,
+				Command:  cmdName,
+				Panel:    tb.Panel,
+			})
+		}
+
+		if m.Contributes.UI.Panel != nil {
+			p := m.Contributes.UI.Panel
+			entry := strings.TrimSpace(p.Entry)
+			if entry == "" {
+				entry = "ui/index.html"
+			}
+			w, h := p.Width, p.Height
+			if w < 260 {
+				w = 420
+			}
+			if h < 260 {
+				h = 520
+			}
+			title := p.Title
+			if title == "" {
+				title = info.Name
+			}
+			info.Panel = &PluginPanelInfo{
+				PluginID: info.ID,
+				Title:    title,
+				Entry:    entry,
+				Width:    w,
+				Height:   h,
+			}
+		}
+
+		saved := s.cfg.Plugins.Values(info.ID)
+		keys := make([]string, 0, len(m.Config))
+		for k := range m.Config {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		info.Config = map[string]string{}
+		for _, k := range keys {
+			f := m.Config[k]
+			info.ConfigFields = append(info.ConfigFields, PluginConfigFieldEntry{
+				Key:         k,
+				Type:        f.Type,
+				Label:       f.Label,
+				Description: f.Description,
+				Default:     f.Default,
+				Secret:      f.Secret,
+				Options:     f.Options,
+			})
+			v := ""
+			if saved != nil {
+				v = saved[k]
+			}
+			if v == "" {
+				v = f.Default
+			}
+			if f.Secret && v != "" {
+				v = "encrypted"
+			}
+			info.Config[k] = v
+		}
+
+		s.plugins[info.ID] = &loadedPlugin{info: info, manifest: &m, dir: pluginDir}
+		s.order = append(s.order, info.ID)
+	}
+	sort.Strings(s.order)
+}
+
+// ListPlugins 返回插件列表（含启用状态与错误信息）。
+func (s *PluginService) ListPlugins() []PluginInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]PluginInfo, 0, len(s.order))
+	for _, id := range s.order {
+		pl := s.plugins[id]
+		info := pl.info
+		info.Enabled = !s.cfg.Plugins.IsDisabled(id) && info.Error == ""
+		info.ShowInToolbar = s.cfg.Plugins.ShowInToolbar(id)
+		info.Shortcut = s.cfg.Plugins.Shortcut(id)
+		out = append(out, info)
+	}
+	return out
+}
+
+// SetEnabled 启用/禁用插件（禁用时停止其进程）。
+func (s *PluginService) SetEnabled(id string, enabled bool) error {
+	s.mu.Lock()
+	pl, ok := s.plugins[id]
+	if !ok {
+		s.mu.Unlock()
+		return fmt.Errorf("插件不存在: %s", id)
+	}
+	if !enabled && pl.rt != nil {
+		pl.rt.stop()
+	}
+	s.cfg.Plugins.SetDisabled(id, !enabled)
+	s.mu.Unlock()
+
+	s.save()
+	s.emitChanged()
+	if s.shortcuts != nil {
+		s.shortcuts.ApplyShortcuts()
+	}
+	return nil
+}
+
+// SetPluginUI 保存插件的主界面按钮组显示开关和专属快捷键。
+func (s *PluginService) SetPluginUI(id string, showInToolbar bool, shortcut string) ([]ShortcutStatus, error) {
+	s.mu.Lock()
+	pl, ok := s.plugins[id]
+	if !ok {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("插件不存在: %s", id)
+	}
+	if showInToolbar && len(pl.info.Toolbar) == 0 {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("插件 %s 未声明工具栏按钮", id)
+	}
+	shortcut = strings.TrimSpace(shortcut)
+	s.cfg.Plugins.SetShowInToolbar(id, showInToolbar)
+	s.cfg.Plugins.SetShortcut(id, shortcut)
+	pl.info.ShowInToolbar = showInToolbar
+	pl.info.Shortcut = shortcut
+	s.mu.Unlock()
+
+	s.save()
+	s.emitChanged()
+	if s.shortcuts != nil {
+		return s.shortcuts.ApplyShortcuts(), nil
+	}
+	return nil, nil
+}
+
+// runPrimaryAction 执行插件的默认动作：有面板则打开面板，否则执行首个命令。
+// 供全局快捷键调用。
+func (s *PluginService) runPrimaryAction(id string) {
+	s.mu.Lock()
+	pl, ok := s.plugins[id]
+	if !ok || pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) {
+		s.mu.Unlock()
+		return
+	}
+	action := pl.primaryAction()
+	s.mu.Unlock()
+
+	if action.Panel {
+		if err := s.OpenPanel(id); err != nil && s.app != nil {
+			s.app.Event.Emit("ui:plugin-toast", map[string]any{"text": "打开插件面板失败：" + err.Error()})
+		}
+		return
+	}
+	if action.Command == "" {
+		return
+	}
+
+	res, err := s.InvokeCommand(action.Command, "")
+	if s.app != nil {
+		if err != nil {
+			s.app.Event.Emit("ui:plugin-toast", map[string]any{"text": "插件命令失败：" + err.Error()})
+			return
+		}
+		text := strings.TrimSpace(res.Text)
+		if text != "" {
+			s.app.Event.Emit("ui:chat-reply", map[string]any{"text": text})
+			s.app.Event.Emit("chat:append", map[string]any{"text": text, "speak": res.Speak})
+		}
+	}
+}
+
+// shortcutTargets 返回已启用插件配置的全局快捷键。
+func (s *PluginService) shortcutTargets() []pluginShortcutTarget {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]pluginShortcutTarget, 0)
+	for _, id := range s.order {
+		pl := s.plugins[id]
+		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) {
+			continue
+		}
+		accel := s.cfg.Plugins.Shortcut(id)
+		if accel == "" {
+			continue
+		}
+		out = append(out, pluginShortcutTarget{ID: id, Label: pl.info.Name, Accelerator: accel})
+	}
+	return out
+}
+
+// Reload 重新扫描插件目录。
+func (s *PluginService) Reload() []PluginInfo {
+	s.discover()
+	s.emitChanged()
+	if s.shortcuts != nil {
+		s.shortcuts.ApplyShortcuts()
+	}
+	return s.ListPlugins()
+}
+
+func (s *PluginService) OpenPluginsDir() error {
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+		return err
+	}
+	return openPath(s.dir)
+}
+
+// GetCommands 返回所有启用插件的命令（扁平）。
+func (s *PluginService) GetCommands() []PluginCommandEntry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]PluginCommandEntry, 0)
+	for _, id := range s.order {
+		pl := s.plugins[id]
+		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) {
+			continue
+		}
+		for _, cmd := range pl.info.Commands {
+			out = append(out, PluginCommandEntry{
+				PluginID:    id,
+				PluginName:  pl.info.Name,
+				Name:        cmd.Name,
+				Usage:       cmd.Usage,
+				Description: cmd.Description,
+			})
+		}
+	}
+	return out
+}
+
+// InvokeCommand 执行插件命令（按需启动进程）。
+func (s *PluginService) InvokeCommand(command string, args string) (PluginResult, error) {
+	name := strings.TrimPrefix(strings.TrimSpace(command), "/")
+	if name == "" {
+		return PluginResult{}, fmt.Errorf("命令不能为空")
+	}
+
+	s.mu.Lock()
+	var target *loadedPlugin
+	var cmdInfo PluginCommand
+	for _, id := range s.order {
+		pl := s.plugins[id]
+		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) {
+			continue
+		}
+		for _, c := range pl.info.Commands {
+			if strings.EqualFold(c.Name, name) {
+				target = pl
+				cmdInfo = c
+				break
+			}
+		}
+		if target != nil {
+			break
+		}
+	}
+	s.mu.Unlock()
+
+	if target == nil {
+		return PluginResult{}, fmt.Errorf("未知命令：/%s（插件未启用或不存在）", name)
+	}
+
+	if err := s.ensureRunning(target); err != nil {
+		return PluginResult{}, err
+	}
+
+	raw, err := target.rt.call("command.invoke", map[string]any{
+		"name": cmdInfo.Name,
+		"args": map[string]any{"text": args, "raw": args},
+	}, 30*time.Second)
+	if err != nil {
+		return PluginResult{}, err
+	}
+
+	var out PluginResult
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &out); err != nil {
+			out.Text = strings.TrimSpace(string(raw))
+		}
+	}
+	return out, nil
+}
+
+// GetToolbarItems 返回启用且被用户允许显示在主界面按钮组的插件按钮。
+// 每个插件最多返回 1 个按钮（取第一条 toolbar 声明），避免同一插件占用多个位置。
+func (s *PluginService) GetToolbarItems() []PluginToolbarItem {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]PluginToolbarItem, 0)
+	for _, id := range s.order {
+		pl := s.plugins[id]
+		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) || !s.cfg.Plugins.ShowInToolbar(id) {
+			continue
+		}
+		if len(pl.info.Toolbar) == 0 {
+			continue
+		}
+		first := pl.info.Toolbar[0]
+		item := PluginToolbarItem{
+			PluginID: id,
+			Label:    pl.primaryButtonLabel(),
+			Title:    strings.TrimSpace(first.Title),
+			Command:  first.Command,
+			Panel:    first.Panel,
+		}
+		if item.Title == "" {
+			if first.Panel && pl.info.Panel != nil {
+				item.Title = "打开 " + pl.info.Panel.Title
+			} else {
+				item.Title = pl.info.Name
+			}
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// SavePluginConfig 保存插件配置（secret 字段用 DPAPI 加密，留空保持原值）。
+func (s *PluginService) SavePluginConfig(id string, values map[string]string) error {
+	s.mu.Lock()
+	pl, ok := s.plugins[id]
+	if !ok {
+		s.mu.Unlock()
+		return fmt.Errorf("插件不存在: %s", id)
+	}
+	old := s.cfg.Plugins.Values(id)
+	next := map[string]string{}
+	for key, f := range pl.manifest.Config {
+		v := strings.TrimSpace(values[key])
+		if f.Secret {
+			if v == "" || v == "encrypted" {
+				if old != nil {
+					next[key] = old[key]
+				}
+				continue
+			}
+			enc, err := secrets.Encrypt(v)
+			if err != nil {
+				s.mu.Unlock()
+				return fmt.Errorf("加密配置失败: %w", err)
+			}
+			next[key] = enc
+			continue
+		}
+		next[key] = v
+	}
+	s.cfg.Plugins.SetValues(id, next)
+	if pl.rt != nil {
+		pl.rt.stop()
+	}
+	s.mu.Unlock()
+
+	s.save()
+	s.emitChanged()
+	return nil
+}
+
+// decryptConfig 解密插件 secret 配置，供 initialize 传入。
+func (s *PluginService) decryptConfig(m *pluginManifest) map[string]string {
+	saved := s.cfg.Plugins.Values(m.ID)
+	out := map[string]string{}
+	for key, f := range m.Config {
+		v := ""
+		if saved != nil {
+			v = saved[key]
+		}
+		if v == "" {
+			v = f.Default
+		}
+		if f.Secret && v != "" && v != "encrypted" {
+			if plain, err := secrets.Decrypt(v); err == nil {
+				v = plain
+			} else {
+				v = ""
+			}
+		}
+		out[key] = v
+	}
+	return out
+}
+
+func (s *PluginService) hasEvent(id, name string) bool {
+	pl, ok := s.plugins[id]
+	if !ok || pl.manifest == nil {
+		return false
+	}
+	for _, e := range pl.manifest.Contributes.Events {
+		if e == name {
+			return true
+		}
+	}
+	return false
+}
+
+// ToolsEnabled 是否允许插件命令作为 LLM 工具。
+func (s *PluginService) ToolsEnabled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.Plugins.ToolsEnabled
+}
+
+// SetToolsEnabled 切换工具调用（非流式）。
+func (s *PluginService) SetToolsEnabled(on bool) {
+	s.mu.Lock()
+	s.cfg.Plugins.ToolsEnabled = on
+	s.mu.Unlock()
+	s.save()
+	s.emitChanged()
+}
+
+// ToolBridge 生成插件命令对应的工具定义与执行器。
+func (s *PluginService) ToolBridge() ([]llm.ToolDef, llm.ToolExecutor) {
+	s.mu.Lock()
+	if !s.cfg.Plugins.ToolsEnabled {
+		s.mu.Unlock()
+		return nil, nil
+	}
+	tools := make([]llm.ToolDef, 0)
+	for _, id := range s.order {
+		pl := s.plugins[id]
+		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) {
+			continue
+		}
+		for _, cmd := range pl.info.Commands {
+			desc := cmd.Description
+			if desc == "" {
+				desc = cmd.Usage
+			}
+			tools = append(tools, llm.ToolDef{
+				Name:        cmd.Name,
+				Description: desc,
+				Parameters:  json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"命令参数或要处理的内容"}},"required":["text"]}`),
+			})
+		}
+	}
+	s.mu.Unlock()
+
+	if len(tools) == 0 {
+		return nil, nil
+	}
+
+	exec := func(name string, args json.RawMessage) (string, error) {
+		text := ""
+		var bag map[string]any
+		if err := json.Unmarshal(args, &bag); err == nil {
+			if v, ok := bag["text"].(string); ok {
+				text = v
+			} else if b, err := json.Marshal(bag); err == nil {
+				text = string(b)
+			}
+		}
+		res, err := s.InvokeCommand(name, text)
+		if err != nil {
+			return "", err
+		}
+		return res.Text, nil
+	}
+	return tools, exec
+}
+
+// BeforeSend 依次调用订阅 chat.before_send 的插件（单个 300ms 超时），返回可能被改写的文本。
+func (s *PluginService) BeforeSend(text string) (string, error) {
+	current := text
+	s.mu.Lock()
+	ids := make([]string, 0)
+	for _, id := range s.order {
+		pl := s.plugins[id]
+		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) || !s.hasEvent(id, "chat.before_send") {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	s.mu.Unlock()
+
+	for _, id := range ids {
+		s.mu.Lock()
+		pl := s.plugins[id]
+		s.mu.Unlock()
+		if pl == nil {
+			continue
+		}
+		if err := s.ensureRunning(pl); err != nil {
+			log.Printf("[plugin] before_send 启动失败 %s: %v", id, err)
+			continue
+		}
+		raw, err := pl.rt.call("event", map[string]any{
+			"name":    "chat.before_send",
+			"payload": map[string]any{"text": current},
+		}, 300*time.Millisecond)
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		var res struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(raw, &res) == nil && strings.TrimSpace(res.Text) != "" {
+			current = res.Text
+		}
+	}
+	return current, nil
+}
+
+// DispatchEvent 向正在运行且订阅了该事件的插件广播（异步，2s 超时）。
+func (s *PluginService) DispatchEvent(name string, payload map[string]any) {
+	s.mu.Lock()
+	targets := make([]*pluginRuntime, 0)
+	for _, id := range s.order {
+		pl := s.plugins[id]
+		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) || !s.hasEvent(id, name) {
+			continue
+		}
+		if pl.rt != nil && pl.rt.isAlive() {
+			targets = append(targets, pl.rt)
+		}
+	}
+	s.mu.Unlock()
+
+	for _, rt := range targets {
+		go func(rt *pluginRuntime) {
+			_, _ = rt.call("event", map[string]any{"name": name, "payload": payload}, 2*time.Second)
+		}(rt)
+	}
+}
+
+// DispatchStartup 启动订阅了 app.startup 的插件并发送启动事件。
+func (s *PluginService) DispatchStartup() {
+	s.mu.Lock()
+	items := make([]*loadedPlugin, 0)
+	for _, id := range s.order {
+		pl := s.plugins[id]
+		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) || !s.hasEvent(id, "app.startup") {
+			continue
+		}
+		items = append(items, pl)
+	}
+	s.mu.Unlock()
+
+	for _, pl := range items {
+		if err := s.ensureRunning(pl); err != nil {
+			log.Printf("[plugin] 启动失败 %s: %v", pl.info.ID, err)
+			continue
+		}
+		go func(pl *loadedPlugin) {
+			_, _ = pl.rt.call("event", map[string]any{
+				"name":    "app.startup",
+				"payload": map[string]any{"version": "0.30"},
+			}, 2*time.Second)
+		}(pl)
+	}
+}
+
+// ReadPanelHTML 返回插件面板页面内容（供沙箱 iframe 的 srcdoc 使用，单文件 HTML）。
+func (s *PluginService) ReadPanelHTML(id string) (string, error) {
+	s.mu.Lock()
+	pl, ok := s.plugins[id]
+	var entry string
+	disabled := false
+	if ok {
+		disabled = s.cfg.Plugins.IsDisabled(id) || pl.info.Error != ""
+		if pl.info.Panel != nil {
+			entry = pl.info.Panel.Entry
+		}
+	}
+	var dir string
+	if ok {
+		dir = pl.dir
+	}
+	s.mu.Unlock()
+
+	if !ok {
+		return "", fmt.Errorf("插件不存在: %s", id)
+	}
+	if disabled {
+		return "", fmt.Errorf("插件已禁用或有错误")
+	}
+	if entry == "" {
+		return "", fmt.Errorf("插件未声明 UI 面板")
+	}
+
+	rel := path.Clean("/" + strings.TrimPrefix(entry, "/"))
+	rel = strings.TrimPrefix(rel, "/")
+	if rel == "" || strings.Contains(rel, "..") {
+		return "", fmt.Errorf("面板入口路径非法")
+	}
+	target := filepath.Join(dir, filepath.FromSlash(rel))
+	if !strings.HasPrefix(filepath.Clean(target), filepath.Clean(dir)+string(os.PathSeparator)) {
+		return "", fmt.Errorf("面板入口路径非法")
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		return "", fmt.Errorf("读取面板页面失败: %w", err)
+	}
+	if len(data) > 4<<20 {
+		return "", fmt.Errorf("面板页面过大（>4MB）")
+	}
+	return string(data), nil
+}
+
+// OpenPanel 打开插件声明的 UI 面板。
+func (s *PluginService) OpenPanel(id string) error {
+	s.mu.Lock()
+	pl, ok := s.plugins[id]
+	var panel *PluginPanelInfo
+	disabled := false
+	if ok {
+		panel = pl.info.Panel
+		disabled = s.cfg.Plugins.IsDisabled(id) || pl.info.Error != ""
+	}
+	s.mu.Unlock()
+
+	if !ok {
+		return fmt.Errorf("插件不存在: %s", id)
+	}
+	if disabled {
+		return fmt.Errorf("插件已禁用或有错误")
+	}
+	if panel == nil {
+		return fmt.Errorf("插件未声明 UI 面板（manifest.contributes.ui.panel）")
+	}
+	if s.win == nil {
+		return fmt.Errorf("窗口服务不可用")
+	}
+	s.win.ShowPluginPanel(panel)
+	return nil
+}
+
+// StopAll 停止全部插件进程（应用退出时调用）。
+func (s *PluginService) StopAll() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, pl := range s.plugins {
+		if pl.rt != nil {
+			pl.rt.stop()
+		}
+	}
+}
+
+func (s *PluginService) ensureRunning(pl *loadedPlugin) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if pl.rt == nil {
+		pl.rt = &pluginRuntime{dir: pl.dir, manifest: pl.manifest}
+	}
+	pl.rt.config = s.decryptConfig(pl.manifest)
+	return pl.rt.ensure()
+}
+
+func (s *PluginService) emitChanged() {
+	if s.app != nil {
+		s.app.Event.Emit("plugins:changed", struct{}{})
+	}
+}
+
+// reapLoop 空闲 5 分钟的插件进程自动回收（按需激活）。
+func (s *PluginService) reapLoop() {
+	ticker := time.NewTicker(60 * time.Second)
+	defer ticker.Stop()
+	for range ticker.C {
+		s.mu.Lock()
+		for _, pl := range s.plugins {
+			if pl.rt == nil {
+				continue
+			}
+			pl.rt.mu.Lock()
+			idle := pl.rt.alive && time.Since(pl.rt.lastUse) > 5*time.Minute
+			pl.rt.mu.Unlock()
+			if idle {
+				pl.rt.stop()
+			}
+		}
+		s.mu.Unlock()
+	}
+}
+
+// ---------- 运行时 ----------
+
+func (r *pluginRuntime) ensure() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.alive {
+		return nil
+	}
+
+	cmd := exec.Command(r.manifest.Entry.Command, r.manifest.Entry.Args...)
+	cmd.Dir = r.dir
+	cmd.Env = append(os.Environ(),
+		"VRC_PLUGIN_ID="+r.manifest.ID,
+		"VRC_PLUGIN_DIR="+r.dir,
+	)
+	cmd.SysProcAttr = pluginSysProcAttr()
+	cmd.Stderr = &r.stderr
+
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("启动插件失败: %w", err)
+	}
+
+	job := newProcessJob()
+	_ = job.assign(cmd.Process)
+
+	r.cmd = cmd
+	r.stdin = stdin
+	r.job = job
+	r.pending = map[int64]chan rpcResponse{}
+	r.alive = true
+	r.lastUse = time.Now()
+
+	go r.readLoop(stdout)
+
+	// 握手
+	if _, err := r.callLocked("initialize", map[string]any{
+		"apiVersion":  "1",
+		"pluginId":    r.manifest.ID,
+		"permissions": r.manifest.Permissions,
+		"dir":         r.dir,
+		"config":      r.config,
+	}, 5*time.Second); err != nil {
+		r.stopLocked()
+		detail := strings.TrimSpace(r.stderr.String())
+		if len(detail) > 400 {
+			detail = detail[:400]
+		}
+		return fmt.Errorf("插件初始化失败: %w %s", err, detail)
+	}
+	log.Printf("[plugin] %s 已启动", r.manifest.ID)
+	return nil
+}
+
+func (r *pluginRuntime) readLoop(stdout io.Reader) {
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var resp rpcResponse
+		if err := json.Unmarshal(line, &resp); err != nil {
+			show := len(line)
+			if show > 120 {
+				show = 120
+			}
+			log.Printf("[plugin] 非协议输出被忽略: %s", string(line[:show]))
+			continue
+		}
+		r.mu.Lock()
+		ch, ok := r.pending[resp.ID]
+		if ok {
+			delete(r.pending, resp.ID)
+		}
+		r.mu.Unlock()
+		if ok {
+			select {
+			case ch <- resp:
+			default:
+			}
+		}
+	}
+
+	r.mu.Lock()
+	r.alive = false
+	for id, ch := range r.pending {
+		select {
+		case ch <- rpcResponse{ID: id, Error: "插件进程已退出"}:
+		default:
+		}
+	}
+	r.pending = map[int64]chan rpcResponse{}
+	r.mu.Unlock()
+}
+
+func (r *pluginRuntime) call(method string, params any, timeout time.Duration) (json.RawMessage, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.callLocked(method, params, timeout)
+}
+
+func (r *pluginRuntime) callLocked(method string, params any, timeout time.Duration) (json.RawMessage, error) {
+	if !r.alive {
+		return nil, errors.New("插件未运行")
+	}
+	r.nextID++
+	id := r.nextID
+	ch := make(chan rpcResponse, 1)
+	r.pending[id] = ch
+
+	line, err := json.Marshal(rpcRequest{ID: id, Method: method, Params: params})
+	if err != nil {
+		delete(r.pending, id)
+		return nil, err
+	}
+	if _, err := r.stdin.Write(append(line, '\n')); err != nil {
+		delete(r.pending, id)
+		return nil, err
+	}
+	r.lastUse = time.Now()
+	r.mu.Unlock()
+	defer r.mu.Lock()
+
+	select {
+	case resp := <-ch:
+		if resp.Error != "" {
+			return nil, errors.New(resp.Error)
+		}
+		return resp.Result, nil
+	case <-time.After(timeout):
+		delete(r.pending, id)
+		return nil, fmt.Errorf("插件响应超时（%s）", method)
+	}
+}
+
+func (r *pluginRuntime) stop() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stopLocked()
+}
+
+func (r *pluginRuntime) isAlive() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.alive
+}
+
+func (r *pluginRuntime) stopLocked() {
+	if !r.alive && r.cmd == nil {
+		return
+	}
+	r.alive = false
+	if r.stdin != nil {
+		_ = r.stdin.Close()
+	}
+	if r.job.empty() {
+		if r.cmd != nil && r.cmd.Process != nil {
+			_ = r.cmd.Process.Kill()
+		}
+	} else {
+		r.job.close() // KILL_ON_JOB_CLOSE：连同子进程一起结束
+	}
+	if r.cmd != nil {
+		done := make(chan struct{})
+		go func(c *exec.Cmd) {
+			_ = c.Wait()
+			close(done)
+		}(r.cmd)
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+		}
+	}
+	r.cmd = nil
+	r.stdin = nil
+	r.pending = nil
+}

@@ -7,6 +7,8 @@ import { speak } from '../voice/tts'
 import type { Message } from '../../bindings/vrm-companion/llm/models'
 import { Events } from '@wailsio/runtime'
 import * as WindowService from '../../bindings/vrm-companion/windowservice'
+import * as PluginService from '../../bindings/vrm-companion/pluginservice'
+import { saveHistory } from '../history'
 
 const HISTORY_LIMIT = 20
 
@@ -34,10 +36,39 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
     return
   }
 
+  if (text.startsWith('/')) {
+    const name = text.slice(1).split(/\s+/)[0] ?? ''
+    const args = text.slice(1 + name.length).trim()
+    try {
+      const res = await PluginService.InvokeCommand(name, args)
+      const out = (res?.text ?? '').trim() || '（插件无输出）'
+      pushMessage({ role: 'assistant', text: out })
+      void Events.Emit('ui:chat-reply', { text: out })
+      if (res?.speak || store.config.voice.ttsEnabled) {
+        void speak(out)
+      }
+      void saveHistory()
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      pushMessage({ role: 'assistant', text: `插件命令失败：${msg}`, error: msg })
+    }
+    return
+  }
+
+  const history = toHistory()
   pushMessage({ role: 'user', text })
   const msg = pushMessage({ role: 'assistant', text: '', streaming: true })
 
   store.ui.busy = true
+
+  let outgoing = text
+  try {
+    const revised = await PluginService.BeforeSend(text)
+    if (revised && revised.trim()) outgoing = revised
+  } catch {
+    /* 插件钩子失败不阻塞对话 */
+  }
+
   let buffer = ''
   let appliedMotions = 0
 
@@ -62,7 +93,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
   })
 
   try {
-    await chat([{ role: 'system', content: PERSONA }, ...toHistory(), { role: 'user', content: text }])
+    await chat([{ role: 'system', content: PERSONA }, ...history, { role: 'user', content: outgoing }])
   } catch (e) {
     msg.error = e instanceof Error ? e.message : String(e)
   } finally {
@@ -73,6 +104,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
       msg.text = msg.error ? '（连接失败）' : '……'
     }
     void Events.Emit('ui:chat-reply', { text: msg.text, kind: msg.kind, provider: msg.provider })
+    void saveHistory()
     const wantSpeak = opts?.voice
       ? store.config.voice.asrAutoSpeakReply
       : store.config.voice.ttsEnabled

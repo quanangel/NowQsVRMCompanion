@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -36,6 +37,15 @@ func main() {
 		log.Printf("创建模型目录失败: %v", err)
 	}
 
+	if cfg.Autostart {
+		_ = setAutostart(true) // 刷新启动项里的可执行文件路径
+	}
+
+	pluginsDir := filepath.Join(settings.ConfigDir(), "plugins")
+	if err := os.MkdirAll(pluginsDir, 0o755); err != nil {
+		log.Printf("创建插件目录失败: %v", err)
+	}
+
 	var appRef *application.App
 	gateway := llm.NewGateway(&cfg.LLM, saveCfg, func(name string, data any) {
 		if appRef != nil {
@@ -49,6 +59,13 @@ func main() {
 	cfgSvc := NewConfigService(cfg, saveCfg, modelsDir)
 	shortcutSvc := NewShortcutService(winSvc, cfg, saveCfg)
 	asrSvc := NewAsrService(cfg, gateway)
+	pluginSvc := NewPluginService(nil, cfg, saveCfg, pluginsDir)
+	pluginSvc.win = winSvc
+	pluginSvc.shortcuts = shortcutSvc
+	shortcutSvc.plugins = pluginSvc
+	historySvc := NewHistoryService(settings.ConfigDir())
+	clipboardSvc := &ClipboardService{}
+	searchSvc := NewSearchService()
 
 	app := application.New(application.Options{
 		Name:        "vrm-companion",
@@ -60,6 +77,10 @@ func main() {
 			application.NewService(cfgSvc),
 			application.NewService(shortcutSvc),
 			application.NewService(asrSvc),
+			application.NewService(pluginSvc),
+			application.NewService(historySvc),
+			application.NewService(clipboardSvc),
+			application.NewService(searchSvc),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -70,6 +91,17 @@ func main() {
 	winSvc.cfg = cfg
 	voiceSvc.app = app
 	shortcutSvc.app = app
+	pluginSvc.app = app
+	llmSvc.plugins = pluginSvc
+	gateway.SetHook(pluginSvc.DispatchEvent)
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		pluginSvc.DispatchStartup()
+	}()
+	go func() {
+		time.Sleep(3 * time.Second)
+		searchSvc.Warmup()
+	}()
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:                       "companion",
@@ -90,64 +122,6 @@ func main() {
 	})
 	winSvc.win = win
 
-	settingsWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:                       "settings",
-		Title:                      "设置 · VRM Companion",
-		Width:                      420,
-		Height:                     620,
-		Frameless:                  true,
-		AlwaysOnTop:                true,
-		DisableResize:              true,
-		DefaultContextMenuDisabled: true,
-		BackgroundType:             application.BackgroundTypeTransparent,
-		Hidden:                     true,
-		Windows: application.WindowsWindow{
-			HiddenOnTaskbar:                   true,
-			DisableFramelessWindowDecorations: true,
-			WindowDidMoveDebounceMS:           400,
-		},
-		URL: "/?window=settings",
-	})
-	winSvc.settingsWin = settingsWin
-
-	panelWindows := application.WindowsWindow{
-		HiddenOnTaskbar:                   true,
-		DisableFramelessWindowDecorations: true,
-		WindowDidMoveDebounceMS:           400,
-	}
-	chatWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:                       "chat",
-		Title:                      "对话 · VRM Companion",
-		Width:                      420,
-		Height:                     520,
-		MinWidth:                   320,
-		MinHeight:                  320,
-		Frameless:                  true,
-		AlwaysOnTop:                true,
-		DefaultContextMenuDisabled: true,
-		BackgroundType:             application.BackgroundTypeTransparent,
-		Hidden:                     true,
-		Windows:                    panelWindows,
-		URL:                        "/?window=chat",
-	})
-	translateWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:                       "translate",
-		Title:                      "翻译 · VRM Companion",
-		Width:                      440,
-		Height:                     480,
-		MinWidth:                   320,
-		MinHeight:                  300,
-		Frameless:                  true,
-		AlwaysOnTop:                true,
-		DefaultContextMenuDisabled: true,
-		BackgroundType:             application.BackgroundTypeTransparent,
-		Hidden:                     true,
-		Windows:                    panelWindows,
-		URL:                        "/?window=translate",
-	})
-	winSvc.chatWin = chatWin
-	winSvc.translateWin = translateWin
-
 	if cfg.Window.X != 0 || cfg.Window.Y != 0 {
 		win.SetPosition(cfg.Window.X, cfg.Window.Y)
 	}
@@ -165,6 +139,9 @@ func main() {
 	})
 	trayMenu.Add("打开对话").OnClick(func(ctx *application.Context) {
 		winSvc.ShowChat()
+	})
+	trayMenu.Add("命令面板").OnClick(func(ctx *application.Context) {
+		winSvc.ShowPalette()
 	})
 	trayMenu.Add("打开设置").OnClick(func(ctx *application.Context) {
 		winSvc.ShowSettings()
@@ -210,4 +187,5 @@ func main() {
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+	pluginSvc.StopAll()
 }

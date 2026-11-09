@@ -39,6 +39,11 @@ tasks:
     cmds:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
 
+  package:portable:
+    summary: 打包便携版 zip（bin/vrm-companion.exe → dist/VRMCompanion-portable.zip）
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-portable.ps1
+
   install:msix:tools:
     summary: Installs tools required for Windows MSIX packaging
     cmds:

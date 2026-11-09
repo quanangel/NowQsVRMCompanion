@@ -1,6 +1,10 @@
 package llm
 
-import "vrm-companion/settings"
+import (
+	"encoding/json"
+
+	"vrm-companion/settings"
+)
 
 type Message struct {
 	Role    string `json:"role"`
@@ -25,6 +29,25 @@ type Delta struct {
 type ChatRequest struct {
 	Messages []Message `json:"messages"`
 	Model    string    `json:"model,omitempty"`
+}
+
+// ToolDef 提供给模型的工具定义（JSON Schema 参数）。
+type ToolDef struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters"`
+}
+
+// ToolCall 模型请求执行的一次工具调用。
+type ToolCall struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"` // JSON 对象字符串
+}
+
+// ChatResult 非流式结果。
+type ChatResult struct {
+	Content   string     `json:"content"`
+	ToolCalls []ToolCall `json:"toolCalls"`
 }
 
 type GatewayState struct {

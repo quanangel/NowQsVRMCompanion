@@ -23,6 +23,7 @@ type ShortcutStatus struct {
 type ShortcutService struct {
 	app        *application.App
 	win        *WindowService
+	plugins    *PluginService
 	cfg        *settings.Config
 	save       func()
 	mu         sync.Mutex
@@ -139,6 +140,24 @@ func (s *ShortcutService) apply() []ShortcutStatus {
 		}
 		s.app.Event.Emit("ui:voice-input", struct{}{})
 	}))
+
+	register("palette", sc.Palette, s.guard("palette", func() {
+		s.win.TogglePalette()
+	}))
+
+	register("translateClipboard", sc.TranslateClipboard, s.guard("translateClipboard", func() {
+		s.app.Event.Emit("ui:translate-clipboard", struct{}{})
+	}))
+
+	// 插件专属快捷键：有面板打开面板，否则执行首个命令。
+	if s.plugins != nil {
+		for _, t := range s.plugins.shortcutTargets() {
+			target := t
+			register("plugin:"+target.ID, target.Accelerator, s.guard("plugin:"+target.ID, func() {
+				go s.plugins.runPrimaryAction(target.ID)
+			}))
+		}
+	}
 
 	if len(out) > 0 {
 		failures := make([]string, 0)

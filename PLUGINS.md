@@ -1,0 +1,438 @@
+# VRM Companion 插件开发指南
+
+VRM Companion 的插件系统采用**进程外 sidecar + NDJSON JSON-RPC** 架构：插件是一个独立可执行程序（Go/Rust/Node/Python 均可），通过标准输入/输出的逐行 JSON 与宿主通信。
+
+## 目录
+
+1. [快速开始](#1-快速开始)
+2. [插件目录结构](#2-插件目录结构)
+3. [清单 manifest.json](#3-清单-manifestjson)
+4. [扩展点](#4-扩展点)
+5. [RPC 协议](#5-rpc-协议)
+6. [生命周期与超时](#6-生命周期与超时)
+7. [安装与启用](#7-安装与启用)
+8. [权限与安全](#8-权限与安全)
+9. [完整示例](#9-完整示例)
+10. [调试技巧](#10-调试技巧)
+
+---
+
+## 1. 快速开始
+
+创建目录 `%APPDATA%\vrm-companion\plugins\my.first\`，放入两个文件：
+
+**manifest.json**
+```json
+{
+  "schemaVersion": 1,
+  "id": "my.first",
+  "name": "我的第一个插件",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "description": "回显输入",
+  "entry": { "command": "node", "args": ["plugin.js"] },
+  "contributes": {
+    "commands": [
+      { "name": "hello", "usage": "/hello 名字", "description": "打招呼" }
+    ]
+  }
+}
+```
+
+**plugin.js**
+```js
+const readline = require('readline')
+const rl = readline.createInterface({ input: process.stdin, terminal: false })
+
+function send(obj) { process.stdout.write(JSON.stringify(obj) + '\n') }
+
+rl.on('line', (line) => {
+  const msg = JSON.parse(line)
+  if (msg.method === 'initialize') {
+    send({ id: msg.id, result: { ok: true } })
+  }
+  if (msg.method === 'command.invoke') {
+    const text = msg.params.args.text
+    send({ id: msg.id, result: { text: `你好，${text || '世界'}！`, speak: false } })
+  }
+})
+```
+
+打开应用 → 设置 → 插件 → 刷新，即可看到「我的第一个插件」。在对话中输入 `/hello 小伴` 或按 `Ctrl+Shift+Space` 搜索「hello」执行。
+
+---
+
+## 2. 插件目录结构
+
+```
+%APPDATA%\vrm-companion\plugins\<id>\
+├── manifest.json          # 必需
+├── plugin.js              # entry.command 指向的主程序
+└── ui\                    # 可选：UI 面板页面（单文件 HTML）
+    └── index.html
+```
+
+- `<id>` 必须与 manifest 的 `id` 一致，仅允许 `[A-Za-z0-9._-]`
+- `entry.command` 可以是任意可执行文件路径（相对插件目录）或系统命令（如 `node`/`python`）
+- `entry.args` 是传给命令的参数
+
+---
+
+## 3. 清单 manifest.json
+
+| 字段 | 类型 | 必需 | 说明 |
+|------|------|------|------|
+| `schemaVersion` | int | 是 | 固定 `1` |
+| `id` | string | 是 | 全局唯一，`[A-Za-z0-9._-]`，建议反向域名如 `com.example.weather` |
+| `name` | string | 是 | 显示名 |
+| `version` | string | 是 | 语义版本 |
+| `apiVersion` | string | 是 | 固定 `"1"`（不匹配则拒绝加载） |
+| `description` | string | 否 | 描述 |
+| `author` | string | 否 | 作者 |
+| `entry.command` | string | 是 | 可执行文件（相对插件目录或系统 PATH） |
+| `entry.args` | string[] | 否 | 命令参数 |
+| `permissions` | string[] | 否 | 声明权限（见 §8） |
+| `contributes.commands` | array | 否 | 命令声明 |
+| `contributes.events` | string[] | 否 | 订阅的事件名 |
+| `contributes.ui.toolbar` | array | 否 | 工具栏按钮 |
+| `contributes.ui.panel` | object | 否 | UI 面板 |
+| `config` | object | 否 | 配置项 schema |
+
+### 命令声明
+
+```json
+{ "name": "weather", "usage": "/weather 城市", "description": "查询天气" }
+```
+
+- `name`：全局唯一（不同插件不能有同名命令）
+- `usage`：显示在命令面板和帮助中
+- `description`：简短说明
+
+### 工具栏按钮
+
+```json
+{ "label": "天", "title": "天气助手", "command": "weather" }
+```
+
+- 一个插件在主界面**最多显示 1 个按钮**，取 `toolbar` 数组的**第一条**声明；其余声明仅用于文档/未来扩展
+- `panel: true`：点击打开 UI 面板而非执行命令
+- **默认不显示**在主界面按钮组；用户在「设置 → 插件 → 设置」中逐个开启
+- 每个插件还可绑定一个专属全局快捷键，触发与主界面按钮相同的默认动作
+
+### UI 面板
+
+```json
+"panel": { "title": "天气面板", "entry": "ui/index.html", "width": 420, "height": 480 }
+```
+
+- `entry`：相对于插件目录的 HTML 文件路径
+- 面板以**沙箱 iframe**（`sandbox="allow-scripts"`）承载，通过 `postMessage` 桥与宿主通信
+- **单文件 HTML**：暂不支持相对资源引用（CSS/JS 需内联或用 data URL）
+
+### 配置项
+
+```json
+"config": {
+  "apiKey": { "type": "string", "label": "API Key", "secret": true },
+  "city": { "type": "string", "label": "默认城市", "default": "北京" },
+  "unit": { "type": "select", "label": "温度单位", "options": ["摄氏", "华氏"] },
+  "autoSpeak": { "type": "bool", "label": "自动朗读" }
+}
+```
+
+- `secret: true` 的字段用 DPAPI 加密存储，设置页显示为密码框
+- 配置值在 `initialize` 时通过 `params.config` 下发（secret 已解密为明文）
+- 保存配置后插件进程会重启以应用新值
+
+---
+
+## 4. 扩展点
+
+| 扩展点 | 优先级 | 触发方式 |
+|--------|--------|----------|
+| 命令（`/xxx`） | ✅ 已实现 | 对话输入 `/命令 参数` 或命令面板搜索执行 |
+| 工具栏按钮 | ✅ 已实现 | 默认隐藏；每个插件最多 1 个，用户在插件设置中开启 |
+| 专属快捷键 | ✅ 已实现 | 用户在插件设置中为单个插件绑定全局快捷键 |
+| UI 面板 | ✅ 已实现 | 工具栏 `panel:true` 按钮、命令面板「打开面板」或插件设置窗口 |
+| 事件钩子 | ✅ 已实现 | 见下表 |
+| LLM 工具调用 | ✅ 已实现 | 设置 → 插件 → 启用后，模型可自动调用插件命令 |
+
+### 插件按钮与快捷键
+
+- 工具栏按钮由 manifest 的 `contributes.ui.toolbar` 声明，但**不会自动出现**在主界面
+- 设置 → 插件 → 每个插件卡片右侧有「设置」按钮，打开该插件**独立的设置窗口**
+- 在插件设置窗口中：
+  - **在主界面按钮组显示**：仅对声明了工具栏按钮的插件可用
+  - **快捷键**：例如 `Ctrl+Alt+1`，留空表示不绑定；被占用时会提示
+  - 插件自身配置项（如 API Key）也在此编辑
+- **一个插件最多显示 1 个按钮**，动作取 `toolbar` 数组第一条：`panel:true` 打开面板，否则执行其命令；没有工具栏声明时退化为面板或首个命令
+- 快捷键与主界面按钮执行同一默认动作；修改后立即生效，插件禁用时快捷键自动注销
+
+### 事件列表
+
+| 事件名 | 触发时机 | 可否改写 | 超时 |
+|--------|----------|----------|------|
+| `app.startup` | 宿主启动后（仅订阅了此事件的插件会被拉起） | 否 | 2s（异步） |
+| `chat.before_send` | 用户发送消息前 | **是**（返回 `{"text":"改写后"}`） | 300ms/插件 |
+| `chat.reply` | 回复生成完成后 | 否（仅通知） | 2s（异步） |
+
+### LLM 工具调用
+
+在 设置 → 插件 中开启「启用 LLM 工具调用」后，所有启用插件的命令会暴露给模型：
+
+- 工具参数 schema 固定为 `{"text": string}`
+- 流程：模型发起一次工具请求 → 宿主执行插件命令 → 结果回填 → 模型生成最终回答（**非流式**）
+- 任一步超过 90s 会自动回退为普通流式对话，并提示用户
+- 命令多、模型小的情况下建议只保留必要插件，减少工具选择负担
+
+---
+
+## 5. RPC 协议
+
+通信使用**逐行 JSON**（NDJSON）：每条消息是一行 JSON 对象，以 `\n` 结尾。
+
+### 宿主 → 插件
+
+**initialize（握手）**
+```json
+{"id":1,"method":"initialize","params":{"apiVersion":"1","pluginId":"my.first","permissions":["chat.append"],"dir":"C:\\...\\plugins\\my.first","config":{"city":"北京"}}}
+```
+
+**command.invoke（执行命令）**
+```json
+{"id":2,"method":"command.invoke","params":{"name":"weather","args":{"text":"上海","raw":"上海"}}}
+```
+
+**event（事件通知）**
+```json
+{"id":3,"method":"event","params":{"name":"chat.reply","payload":{"text":"你好","provider":"ollama","kind":"local"}}}
+```
+
+### 插件 → 宿主
+
+**响应**（必须带与请求相同的 `id`）
+```json
+{"id":2,"result":{"text":"上海 26℃","speak":false}}
+```
+
+**错误**
+```json
+{"id":2,"error":"城市不存在"}
+```
+
+### command.invoke 返回格式
+
+```json
+{ "text": "回复文本", "speak": true }
+```
+
+- `text`：将显示在对话气泡和聊天窗口
+- `speak: true`：触发 TTS 朗读
+
+### chat.before_send 返回格式
+
+```json
+{ "text": "改写后的消息" }
+```
+
+### UI 面板 postMessage 桥
+
+面板 HTML（沙箱 iframe）通过 `parent.postMessage` 与宿主通信：
+
+**插件 → 宿主**
+```js
+parent.postMessage({ vrc: true, type: 'ready' }, '*') // 通知就绪
+parent.postMessage({ vrc: true, type: 'invoke', id: 1, name: 'weather', args: '上海' }, '*')
+parent.postMessage({ vrc: true, type: 'chat.append', text: '写入对话的消息' }, '*')
+parent.postMessage({ vrc: true, type: 'toast', text: '提示文字' }, '*')
+parent.postMessage({ vrc: true, type: 'close' }, '*')
+```
+
+`ready` 会触发宿主回送一次 `init`；`invoke` 只能调用本插件 manifest 已声明的命令。
+
+**宿主 → 插件**
+```json
+{ "vrc": true, "type": "init", "pluginId": "my.first" }
+{ "vrc": true, "type": "result", "id": 1, "text": "上海 26℃" }
+{ "vrc": true, "type": "result", "id": 1, "error": "城市不存在" }
+```
+
+---
+
+## 6. 生命周期与超时
+
+| 阶段 | 超时 | 说明 |
+|------|------|------|
+| 启动 | — | **按需**：首次执行命令/打开面板/触发事件时才启动进程 |
+| initialize 握手 | 5s | 超时则加载失败 |
+| command.invoke | 30s | 超时返回错误 |
+| chat.before_send | 300ms/插件 | 超时跳过该插件 |
+| 其他事件 | 2s（异步） | fire-and-forget |
+| 空闲回收 | 5 分钟 | 无调用后自动停止进程 |
+| 崩溃重启 | 指数退避 1s/5s/15s | 连续失败后禁用 |
+| 进程树回收 | Job Object | 宿主退出时连同子进程一起结束 |
+
+---
+
+## 7. 安装与启用
+
+### 方式一：目录安装
+
+把插件目录放入 `%APPDATA%\vrm-companion\plugins\`：
+
+```
+%APPDATA%\vrm-companion\plugins\my.first\
+├── manifest.json
+└── plugin.js
+```
+
+设置 → 插件 → **刷新** 即可发现。
+
+### 方式二：zip 安装
+
+设置 → 插件 → **安装 zip**，选择 `.zip` 文件。
+
+要求：
+- zip 内含 `manifest.json`（在根目录或单层子目录下）
+- 自动解压到 `plugins\<id>\`（从 manifest 读取 id）
+- 同名插件会被覆盖
+- 大小上限 32MB
+- 防 zip-slip 目录穿越
+
+### 启用/禁用
+
+设置 → 插件 勾选/取消勾选。禁用时立即停止进程，并注销该插件的快捷键。
+
+每个插件右侧的「设置」按钮会打开独立设置窗口，可配置主界面按钮、快捷键和插件自身配置项。
+
+### 卸载
+
+取消启用后，直接删除 `%APPDATA%\vrm-companion\plugins\<id>\` 目录即可（zip 安装的插件同样位于此目录）。
+
+---
+
+## 8. 权限与安全
+
+| 权限 | 含义 | 强制性 |
+|------|------|--------|
+| `chat.append` | 可向对话写入消息 | ✅ 宿主代理，可强制 |
+| `llm` | 可调用宿主 LLM | ✅ 宿主代理，可强制 |
+| `filesystem` | 读写插件目录 | ✅ 宿主代理，可强制 |
+| `network` | 发起网络请求 | ⚠️ 仅声明+审计（sidecar 无法硬限制） |
+| `ui.panel` | 提供 UI 面板 | ✅ 沙箱 iframe |
+
+**安全规则**：
+- stdout **仅用于协议**；日志必须走 stderr（否则会破坏 JSON 流）
+- UI 面板在 `sandbox="allow-scripts"` 的 iframe 中运行，无 same-origin，无法访问宿主 DOM
+- `invoke` 桥只能调用**本插件 manifest 声明过的命令**
+- secret 配置用 DPAPI 加密，前端零接触
+
+---
+
+## 9. 完整示例
+
+### Node.js：带命令 + 工具栏 + 面板 + 配置 + 事件
+
+参见 `%APPDATA%\vrm-companion\plugins\demo.echo\`（随应用自带），或仓库 `examples/plugin-template/`。
+
+核心逻辑：
+
+```js
+const readline = require('readline')
+const rl = readline.createInterface({ input: process.stdin, terminal: false })
+let config = {}
+
+function send(obj) { process.stdout.write(JSON.stringify(obj) + '\n') }
+function log(msg) { process.stderr.write(`[myplugin] ${msg}\n`) }
+
+rl.on('line', (line) => {
+  const msg = JSON.parse(line)
+
+  if (msg.method === 'initialize') {
+    config = msg.params.config || {}
+    send({ id: msg.id, result: { ok: true } })
+    return
+  }
+
+  if (msg.method === 'command.invoke') {
+    const { name, args } = msg.params
+    if (name === 'greet') {
+      const prefix = config.greeting || '你好'
+      send({ id: msg.id, result: { text: `${prefix}，${args.text}！`, speak: false } })
+    }
+    return
+  }
+
+  if (msg.method === 'event') {
+    const { name, payload } = msg.params
+    if (name === 'chat.before_send') {
+      // 改写用户消息
+      send({ id: msg.id, result: { text: payload.text + ' [已处理]' } })
+    } else {
+      send({ id: msg.id, result: { ok: true } })
+    }
+    return
+  }
+})
+
+process.on('SIGTERM', () => process.exit(0))
+process.on('disconnect', () => process.exit(0))
+```
+
+### Python 示例
+
+```python
+import sys, json
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+config = {}
+
+for line in sys.stdin:
+    msg = json.loads(line)
+    if msg["method"] == "initialize":
+        config = msg["params"].get("config", {})
+        send({"id": msg["id"], "result": {"ok": True}})
+    elif msg["method"] == "command.invoke":
+        name = msg["params"]["name"]
+        text = msg["params"]["args"]["text"]
+        send({"id": msg["id"], "result": {"text": f"Python: {text}", "speak": False}})
+    elif msg["method"] == "event":
+        send({"id": msg["id"], "result": {"ok": True}})
+```
+
+manifest entry：`{ "command": "python", "args": ["plugin.py"] }`
+
+---
+
+## 10. 调试技巧
+
+- **查看日志**：以 debug 模式运行（`go build -o bin\debug.exe . && bin\debug.exe`），stderr 会显示 `[plugin] <id> 已启动`、`[TTS]`、`[ASR]` 等
+- **插件 stderr**：宿主会捕获插件的 stderr（用于错误诊断），在初始化失败时会附带最后 400 字符
+- **手动测试协议**：`echo '{"id":1,"method":"initialize","params":{}}' | node plugin.js`
+- **命令面板**：`Ctrl+Shift+Space` 搜索插件命令
+- **对话路由**：输入 `/命令名 参数` 直接调用
+- **工具调用**：设置 → 插件 → 启用 LLM 工具调用后，模型可自动选择调用插件命令（非流式，90s 超时自动回退普通对话）
+
+### 常见问题
+
+| 现象 | 原因 / 解决 |
+|------|-------------|
+| 插件列表不显示 | 目录层级不对；`manifest.json` 解析失败；`id` 非法 |
+| 显示但无法启用 | `apiVersion` 不是 `"1"`；`entry.command` 缺失 |
+| 命令冲突 | 两个插件声明了同名命令（后加载的失败） |
+| `/cmd` 无响应 | 插件未在 5s 内回应 initialize；stdout 混入非 JSON |
+| 工具调用报错 | 未开启「LLM 工具调用」；模型不支持 tools（超时会回退） |
+| 面板空白 | HTML 非单文件或引用了相对资源；未发送 `ready` |
+| 快捷键无效 | 被其他程序占用；插件已禁用；在设置页重新保存查看冲突提示 |
+
+---
+
+## 参考文件
+
+- `PLUGINS.md` — 本指南（唯一的插件开发文档）
+- `examples/plugin-template/` — 模板插件（manifest + plugin.js + UI 面板）
+- `DEVELOPMENT.md` §12 — 插件系统架构设计
+- `%APPDATA%\vrm-companion\plugins\demo.echo\` — 内置示例插件

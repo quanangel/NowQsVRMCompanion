@@ -9,7 +9,10 @@ const (
 	KindCloud ProviderKind = "cloud"
 )
 
-// ChatProvider 是所有 LLM 服务（本地/云端）的统一抽象。
+// ToolProvider 可选接口：支持非流式工具调用的 Provider。
+type ToolProvider interface {
+	ChatOnce(ctx context.Context, req ChatRequest, tools []ToolDef) (ChatResult, error)
+}
 type ChatProvider interface {
 	ID() string
 	Kind() ProviderKind

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { store } from '../stores/app'
 import * as ConfigService from '../../bindings/vrm-companion/configservice'
@@ -8,11 +8,13 @@ import * as VoiceService from '../../bindings/vrm-companion/voiceservice'
 import * as WindowService from '../../bindings/vrm-companion/windowservice'
 import * as ShortcutService from '../../bindings/vrm-companion/shortcutservice'
 import * as AsrService from '../../bindings/vrm-companion/asrservice'
+import * as PluginService from '../../bindings/vrm-companion/pluginservice'
 import { startRecording, stopRecording } from '../voice/recorder'
 import type { ProviderConfig } from '../../bindings/vrm-companion/settings/models'
-import type { VoiceInfo, VoicevoxStyleInfo, AsrRecognizer } from '../../bindings/vrm-companion/models'
+import type { VoiceInfo, VoicevoxStyleInfo, AsrRecognizer, PluginInfo } from '../../bindings/vrm-companion/models'
 import { speak } from '../voice/tts'
 import { langLabel } from '../translate/translator'
+import { clearHistory } from '../history'
 
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
 
@@ -22,7 +24,12 @@ const modelSuggestions = ref<string[]>([])
 const voices = ref<VoiceInfo[]>([])
 const voicevoxStyles = ref<VoicevoxStyleInfo[]>([])
 const recognizers = ref<AsrRecognizer[]>([])
+const plugins = ref<PluginInfo[]>([])
+const pluginError = ref('')
+const toolsEnabled = ref(false)
+const autostart = ref(false)
 const apiKeyInput = ref('')
+const unsubs: Array<() => void> = []
 
 watch(
   () => props.standalone || store.ui.settingsOpen,
@@ -30,7 +37,11 @@ watch(
     if (!open) return
     if (voices.value.length === 0) void loadVoices()
     if (recognizers.value.length === 0) void loadRecognizers()
+    if (plugins.value.length === 0) void loadPlugins()
+    void PluginService.ToolsEnabled().then((v) => (toolsEnabled.value = !!v)).catch(() => undefined)
+    void ConfigService.IsAutostart().then((v) => (autostart.value = !!v)).catch(() => undefined)
     if (store.config.voice.provider === 'voicevox') void loadVoicevoxStyles()
+    fixAsrProvider()
   },
   { immediate: true },
 )
@@ -41,6 +52,18 @@ watch(
     if (provider === 'voicevox' && voicevoxStyles.value.length === 0) void loadVoicevoxStyles()
   },
 )
+
+onMounted(() => {
+  unsubs.push(
+    Events.On('plugins:changed', () => {
+      if (plugins.value.length > 0) void loadPlugins()
+    }),
+  )
+})
+
+onBeforeUnmount(() => {
+  for (const off of unsubs) off()
+})
 
 function notifyChanged() {
   void Events.Emit('config:changed', {})
@@ -123,7 +146,103 @@ function voicevoxLabel(s: VoicevoxStyleInfo): string {
   return `${s.speakerName} / ${s.styleName}`
 }
 
+async function loadPlugins(refresh = false) {
+  pluginError.value = ''
+  try {
+    plugins.value = (refresh ? await PluginService.Reload() : await PluginService.ListPlugins()) ?? []
+  } catch (e) {
+    pluginError.value = `读取插件失败：${e}`
+  }
+}
+
+async function openPluginSettings(p: PluginInfo) {
+  try {
+    await WindowService.ShowPluginSettings(p.id, p.name)
+  } catch (e) {
+    pluginError.value = `打开插件设置失败：${e}`
+  }
+}
+
+async function saveToolsEnabled() {
+  try {
+    await PluginService.SetToolsEnabled(toolsEnabled.value)
+  } catch (e) {
+    pluginError.value = String(e)
+  }
+}
+
+async function togglePlugin(p: PluginInfo, enabled: boolean) {
+  try {
+    await PluginService.SetEnabled(p.id, enabled)
+    await loadPlugins()
+  } catch (e) {
+    pluginError.value = String(e)
+  }
+}
+
+async function openPluginsDir() {
+  try {
+    await PluginService.OpenPluginsDir()
+  } catch (e) {
+    pluginError.value = String(e)
+  }
+}
+
+async function installPluginZip(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  busy.value = true
+  try {
+    const buf = new Uint8Array(await file.arrayBuffer())
+    let bin = ''
+    const step = 0x8000
+    for (let i = 0; i < buf.length; i += step) {
+      bin += String.fromCharCode(...buf.subarray(i, i + step))
+    }
+    const id = await PluginService.InstallZipBase64(file.name, btoa(bin))
+    await loadPlugins(true)
+    flash(`已安装插件：${id}`)
+  } catch (err) {
+    pluginError.value = `安装失败：${err}`
+  } finally {
+    busy.value = false
+  }
+}
+
+async function saveAutostart() {
+  try {
+    await ConfigService.SetAutostart(autostart.value)
+    flash(autostart.value ? '已开启开机自启' : '已关闭开机自启')
+  } catch (e) {
+    autostart.value = !autostart.value
+    flash(`设置失败：${e}`)
+  }
+}
+
+async function wipeHistory() {
+  await clearHistory()
+  void Events.Emit('chat:history-cleared', {})
+  flash('对话历史已清空')
+}
+
 const providers = computed(() => store.gateway.providers ?? [])
+const cloudProviders = computed(() => providers.value.filter((p) => p.kind === 'cloud'))
+const asrCloudReady = computed(() => {
+  const p = providers.value.find((x) => x.id === store.config.voice.asrCloudProvider)
+  return !!p && p.kind === 'cloud' && p.apiKey === 'encrypted'
+})
+
+function fixAsrProvider() {
+  if (store.config.voice.asrProvider !== 'openai') return
+  const clouds = cloudProviders.value
+  if (!clouds.length) return
+  if (clouds.some((p) => p.id === store.config.voice.asrCloudProvider)) return
+  const pick = clouds.find((p) => p.apiKey === 'encrypted') ?? clouds[0]
+  store.config.voice.asrCloudProvider = pick.id
+  void saveVoice()
+}
 
 const editing = reactive({
   id: '',
@@ -270,7 +389,7 @@ async function testVoice() {
   busy.value = true
   try {
     await speak('你好，我是小伴。')
-    flash('播放完成（无声请检查系统音量与输出设备）')
+    flash('已发送播放（由主窗口播放；无声请检查系统音量）')
   } catch (e) {
     flash(`TTS 播放失败：${e}`)
   } finally {
@@ -327,6 +446,8 @@ const shortcutLabels: Record<string, string> = {
   openSettings: '打开设置',
   toggleClickThrough: '点击穿透',
   voiceInput: '语音输入',
+  palette: '命令面板',
+  translateClipboard: '翻译剪贴板',
 }
 
 function reportShortcutStatuses(statuses: Awaited<ReturnType<typeof ShortcutService.SaveShortcuts>>) {
@@ -481,8 +602,14 @@ async function pickAvatarFile() {
                 @change="saveUI"
               /> 对话/翻译窗口在鼠标位置打开
             </label>
+            <label class="check">
+              <input type="checkbox" v-model="autostart" @change="saveAutostart" /> 开机自启
+            </label>
           </div>
           <div class="hint">两个窗口均可拖动、调整大小，内容自适应布局</div>
+          <div class="row">
+            <button class="mini-btn" :disabled="busy" @click="wipeHistory">清空对话历史</button>
+          </div>
         </section>
 
         <section class="sec">
@@ -549,13 +676,76 @@ async function pickAvatarFile() {
               <input
                 v-model="store.config.shortcuts.voiceInput"
                 :disabled="busy"
-                placeholder="Ctrl+Alt+M"
+                placeholder="Ctrl+Alt+V"
+                @change="saveShortcuts"
+              />
+            </div>
+            <div class="field">
+              <label>面板</label>
+              <input
+                v-model="store.config.shortcuts.palette"
+                :disabled="busy"
+                placeholder="Ctrl+Shift+Space"
+                @change="saveShortcuts"
+              />
+            </div>
+            <div class="field">
+              <label>剪贴板</label>
+              <input
+                v-model="store.config.shortcuts.translateClipboard"
+                :disabled="busy"
+                placeholder="Ctrl+Alt+X"
                 @change="saveShortcuts"
               />
             </div>
           </template>
           <div class="hint">
-            格式：Ctrl+Alt+H / Ctrl+Shift+F1；留空不绑定；被其他程序占用会提示失败
+            格式：Ctrl+Alt+H / Ctrl+Shift+Space；留空不绑定；被其他程序占用会提示失败
+          </div>
+        </section>
+
+        <section class="sec">
+          <h3>插件</h3>
+          <div class="row">
+            <label class="check">
+              <input type="checkbox" v-model="toolsEnabled" :disabled="busy" @change="saveToolsEnabled" />
+              启用 LLM 工具调用
+            </label>
+            <span class="hint">开启后插件命令可由模型自动调用（非流式；模型需支持 tools，90 秒无响应会自动回退普通对话）</span>
+          </div>
+          <div class="row">
+            <button class="mini-btn" :disabled="busy" @click="loadPlugins(true)">刷新</button>
+            <button class="mini-btn" :disabled="busy" @click="openPluginsDir">打开目录</button>
+            <label class="mini-btn" :style="{ opacity: busy ? 0.5 : 1 }">
+              安装 zip
+              <input type="file" accept=".zip" style="display: none" :disabled="busy" @change="installPluginZip" />
+            </label>
+          </div>
+          <div v-if="plugins.length === 0" class="hint">
+            暂无插件。目录：%APPDATA%\vrm-companion\plugins\&lt;id&gt;\manifest.json
+          </div>
+          <div v-for="p in plugins" :key="p.id" class="plugin-card">
+            <div class="provider-item" :class="{ on: p.enabled }">
+              <label class="check">
+                <input
+                  type="checkbox"
+                  :checked="p.enabled"
+                  :disabled="busy || !!p.error"
+                  @change="togglePlugin(p, ($event.target as HTMLInputElement).checked)"
+                />
+                {{ p.name }}
+                <span class="p-fb">v{{ p.version }}</span>
+              </label>
+              <span class="p-fb plugin-commands">{{ (p.commands ?? []).map((c) => '/' + c.name).join(' ') }}</span>
+              <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="openPluginSettings(p)">设置</button>
+            </div>
+          </div>
+          <div v-if="pluginError" class="hint" style="color: #ffb4b4">{{ pluginError }}</div>
+          <div v-for="p in plugins.filter((x) => x.error)" :key="p.id + '-err'" class="hint" style="color: #ffb4b4">
+            {{ p.name || p.id }}：{{ p.error }}
+          </div>
+          <div class="hint">
+            插件以独立进程运行；每个插件在主界面最多显示 1 个按钮（默认隐藏），可在插件「设置」中开启并绑定快捷键；命令可在对话输入 /命令 或命令面板（Ctrl+Shift+Space）执行
           </div>
         </section>
 
@@ -766,6 +956,17 @@ async function pickAvatarFile() {
               @change="saveVoice"
             />
           </div>
+          <div class="field">
+            <label>语速 {{ (store.config.voice.rate ?? 1).toFixed(1) }}×</label>
+            <input
+              type="range"
+              min="0.5"
+              max="2"
+              step="0.1"
+              v-model.number="store.config.voice.rate"
+              @change="saveVoice"
+            />
+          </div>
         </section>
 
         <section class="sec">
@@ -800,7 +1001,7 @@ async function pickAvatarFile() {
             <div class="field">
               <label>提供商</label>
               <select v-model="store.config.voice.asrCloudProvider" :disabled="busy" @change="saveVoice">
-                <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name }}</option>
+                <option v-for="p in cloudProviders" :key="p.id" :value="p.id">{{ p.name }}</option>
               </select>
             </div>
             <div class="field">
@@ -830,6 +1031,9 @@ async function pickAvatarFile() {
             </div>
             <div class="hint">
               云端识别需要所选 Provider 配置 API Key；粤语建议「自动检测」或 SenseVoice 模型
+            </div>
+            <div v-if="!asrCloudReady" class="hint" style="color: #ffb4b4">
+              当前 Provider 未配置 Key（或非云端），语音识别将自动回退本地 SAPI
             </div>
           </template>
 

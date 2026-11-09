@@ -23,6 +23,13 @@ export function GetView(): $CancellablePromise<$models.AppConfigView> {
 }
 
 /**
+ * IsAutostart 返回注册表启动项当前状态。
+ */
+export function IsAutostart(): $CancellablePromise<boolean> {
+    return $Call.ByID(1638055208);
+}
+
+/**
  * ListAvatarModels 列出 models 目录下所有 .vrm 文件。
  */
 export function ListAvatarModels(): $CancellablePromise<string[] | null> {
@@ -66,4 +73,11 @@ export function SaveView(vs: settings$0.ViewSettings): $CancellablePromise<void>
 
 export function SaveVoice(vs: settings$0.VoiceSettings): $CancellablePromise<void> {
     return $Call.ByID(4213918976, vs);
+}
+
+/**
+ * SetAutostart 启用/禁用开机自启（HKCU Run）。
+ */
+export function SetAutostart(on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(284566114, on);
 }

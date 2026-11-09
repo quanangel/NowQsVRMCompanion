@@ -4,8 +4,11 @@ import { Events } from '@wailsio/runtime'
 import * as ConfigService from '../bindings/vrm-companion/configservice'
 import * as LLMService from '../bindings/vrm-companion/llmservice'
 import { store } from './stores/app'
+import { pushMessage } from './stores/app'
 import ChatPanel from './ui/ChatPanel.vue'
 import { toggleVoiceInput } from './voice/voiceInput'
+import { speak } from './voice/tts'
+import { loadHistory, saveHistory } from './history'
 
 const unsubs: Array<() => void> = []
 
@@ -19,9 +22,26 @@ async function refresh() {
 }
 
 onMounted(() => {
+  void loadHistory()
   void refresh()
   unsubs.push(Events.On('config:changed', () => void refresh()))
   unsubs.push(Events.On('chat:voice-input', () => void toggleVoiceInput()))
+  unsubs.push(Events.On('chat:append', (ev) => {
+    const d = ev.data as { text?: string; speak?: boolean } | null
+    if (!d?.text) return
+    pushMessage({ role: 'assistant', text: d.text })
+    if (d.speak || store.config.voice.ttsEnabled) {
+      speak(d.text).catch(() => undefined)
+    }
+    void saveHistory()
+  }))
+  unsubs.push(Events.On('chat:fill', (ev) => {
+    const text = (ev.data as { text?: string } | null)?.text ?? ''
+    if (text) store.chat.draft = text
+  }))
+  unsubs.push(Events.On('chat:history-cleared', () => {
+    store.chat.messages = []
+  }))
 })
 
 onBeforeUnmount(() => {

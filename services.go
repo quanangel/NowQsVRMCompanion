@@ -1,12 +1,16 @@
 package main
 
 import (
+	"encoding/base64"
 	"fmt"
 	"log"
+	"net/url"
+	"os"
 	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"vrm-companion/llm"
 	"vrm-companion/settings"
@@ -14,10 +18,17 @@ import (
 
 // LLMService 是暴露给前端的 LLM 网关入口（Bindings）。
 type LLMService struct {
-	gw *llm.Gateway
+	gw      *llm.Gateway
+	plugins *PluginService
 }
 
 func (s *LLMService) Chat(req llm.ChatRequest) error {
+	if s.plugins != nil {
+		tools, exec := s.plugins.ToolBridge()
+		if len(tools) > 0 && exec != nil {
+			return s.gw.ChatWithTools(req, tools, exec)
+		}
+	}
 	return s.gw.Chat(req)
 }
 
@@ -47,12 +58,94 @@ func (s *LLMService) SaveProvider(pc settings.ProviderConfig) error {
 
 // WindowService 管理桌面窗口行为。
 type WindowService struct {
-	app          *application.App
-	cfg          *settings.Config
-	win          *application.WebviewWindow
-	settingsWin  *application.WebviewWindow
-	chatWin      *application.WebviewWindow
-	translateWin *application.WebviewWindow
+	app            *application.App
+	cfg            *settings.Config
+	mu             sync.Mutex
+	win            *application.WebviewWindow
+	settingsWin    *application.WebviewWindow
+	chatWin        *application.WebviewWindow
+	translateWin   *application.WebviewWindow
+	paletteWin     *application.WebviewWindow
+	pluginPanels   map[string]*application.WebviewWindow
+	pluginSettings map[string]*application.WebviewWindow
+}
+
+func (s *WindowService) panelDefaults() application.WindowsWindow {
+	return application.WindowsWindow{
+		HiddenOnTaskbar:                   true,
+		DisableFramelessWindowDecorations: true,
+		WindowDidMoveDebounceMS:           400,
+	}
+}
+
+// ensureWindow 懒创建面板窗口（首次打开时才创建 WebView，降低常驻内存）。
+func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var target **application.WebviewWindow
+	var opts application.WebviewWindowOptions
+
+	switch name {
+	case "settings":
+		target = &s.settingsWin
+		opts = application.WebviewWindowOptions{
+			Name: "settings", Title: "设置 · VRM Companion",
+			Width: 420, Height: 620, Frameless: true, AlwaysOnTop: true,
+			DisableResize: true, DefaultContextMenuDisabled: true, Hidden: true,
+			BackgroundType: application.BackgroundTypeTransparent,
+			Windows:        s.panelDefaults(),
+			URL:            "/?window=settings",
+		}
+	case "chat":
+		target = &s.chatWin
+		opts = application.WebviewWindowOptions{
+			Name: "chat", Title: "对话 · VRM Companion",
+			Width: 420, Height: 520, MinWidth: 320, MinHeight: 320,
+			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			BackgroundType: application.BackgroundTypeTransparent,
+			Windows:        s.panelDefaults(),
+			URL:            "/?window=chat",
+		}
+	case "translate":
+		target = &s.translateWin
+		opts = application.WebviewWindowOptions{
+			Name: "translate", Title: "翻译 · VRM Companion",
+			Width: 440, Height: 480, MinWidth: 320, MinHeight: 300,
+			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			BackgroundType: application.BackgroundTypeTransparent,
+			Windows:        s.panelDefaults(),
+			URL:            "/?window=translate",
+		}
+	case "palette":
+		target = &s.paletteWin
+		opts = application.WebviewWindowOptions{
+			Name: "palette", Title: "命令面板",
+			Width: 520, Height: 420,
+			Frameless: true, AlwaysOnTop: true, DisableResize: true, DefaultContextMenuDisabled: true, Hidden: true,
+			BackgroundType: application.BackgroundTypeTransparent,
+			Windows:        s.panelDefaults(),
+			URL:            "/?window=palette",
+		}
+	default:
+		return nil
+	}
+
+	if *target != nil {
+		return *target
+	}
+	if s.app == nil {
+		return nil
+	}
+	win := s.app.Window.NewWithOptions(opts)
+	*target = win
+	if name == "palette" {
+		win.OnWindowEvent(events.Common.WindowLostFocus, func(*application.WindowEvent) {
+			win.Hide()
+			s.emitPanel("palette", false)
+		})
+	}
+	return win
 }
 
 func (s *WindowService) SetClickThrough(on bool) {
@@ -112,11 +205,12 @@ func (s *WindowService) Center() {
 
 // ShowSettings 打开独立的设置窗口（不影响主窗口/角色位置）。
 func (s *WindowService) ShowSettings() {
-	if s.settingsWin == nil {
+	w := s.ensureWindow("settings")
+	if w == nil {
 		return
 	}
-	s.settingsWin.Show()
-	s.settingsWin.Focus()
+	w.Show()
+	w.Focus()
 }
 
 func (s *WindowService) HideSettings() {
@@ -126,19 +220,15 @@ func (s *WindowService) HideSettings() {
 }
 
 func (s *WindowService) ToggleSettings() {
-	if s.settingsWin == nil {
+	if s.settingsWin != nil && s.settingsWin.IsVisible() {
+		s.settingsWin.Hide()
 		return
 	}
-	if s.settingsWin.IsVisible() {
-		s.settingsWin.Hide()
-	} else {
-		s.settingsWin.Show()
-		s.settingsWin.Focus()
-	}
+	s.ShowSettings()
 }
 
 // ShowChat 打开对话窗口（可选定位到鼠标位置）。
-func (s *WindowService) ShowChat() { s.showPanel(s.chatWin, "chat") }
+func (s *WindowService) ShowChat() { s.showPanel(s.ensureWindow("chat"), "chat") }
 
 func (s *WindowService) HideChat() {
 	if s.chatWin != nil {
@@ -148,18 +238,15 @@ func (s *WindowService) HideChat() {
 }
 
 func (s *WindowService) ToggleChat() {
-	if s.chatWin == nil {
+	if s.chatWin != nil && s.chatWin.IsVisible() {
+		s.HideChat()
 		return
 	}
-	if s.chatWin.IsVisible() {
-		s.HideChat()
-	} else {
-		s.showPanel(s.chatWin, "chat")
-	}
+	s.ShowChat()
 }
 
 // ShowTranslate 打开翻译窗口（可选定位到鼠标位置）。
-func (s *WindowService) ShowTranslate() { s.showPanel(s.translateWin, "translate") }
+func (s *WindowService) ShowTranslate() { s.showPanel(s.ensureWindow("translate"), "translate") }
 
 func (s *WindowService) HideTranslate() {
 	if s.translateWin != nil {
@@ -169,14 +256,139 @@ func (s *WindowService) HideTranslate() {
 }
 
 func (s *WindowService) ToggleTranslate() {
-	if s.translateWin == nil {
+	if s.translateWin != nil && s.translateWin.IsVisible() {
+		s.HideTranslate()
 		return
 	}
-	if s.translateWin.IsVisible() {
-		s.HideTranslate()
-	} else {
-		s.showPanel(s.translateWin, "translate")
+	s.ShowTranslate()
+}
+
+// ShowPluginPanel 打开/聚焦插件 UI 面板窗口（沙箱 iframe 承载插件页面）。
+func (s *WindowService) ShowPluginPanel(p *PluginPanelInfo) {
+	if p == nil || s.app == nil {
+		return
 	}
+	s.mu.Lock()
+	if s.pluginPanels == nil {
+		s.pluginPanels = map[string]*application.WebviewWindow{}
+	}
+	win := s.pluginPanels[p.PluginID]
+	if win == nil {
+		win = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Name: "plugin-" + p.PluginID, Title: p.Title,
+			Width: p.Width, Height: p.Height, MinWidth: 260, MinHeight: 260,
+			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			BackgroundType: application.BackgroundTypeTransparent,
+			Windows:        s.panelDefaults(),
+			URL:            "/?window=plugin-panel&plugin=" + url.QueryEscape(p.PluginID),
+		})
+		s.pluginPanels[p.PluginID] = win
+	}
+	s.mu.Unlock()
+
+	win.Show()
+	win.Focus()
+	s.emitPanel("plugin:"+p.PluginID, true)
+}
+
+func (s *WindowService) HidePluginPanel(id string) {
+	s.mu.Lock()
+	win := s.pluginPanels[id]
+	s.mu.Unlock()
+	if win != nil {
+		win.Hide()
+	}
+	s.emitPanel("plugin:"+id, false)
+}
+
+// ShowPluginSettings 打开单个插件的独立设置窗口（懒创建，每个插件一个）。
+func (s *WindowService) ShowPluginSettings(id, title string) {
+	if id == "" || s.app == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.pluginSettings == nil {
+		s.pluginSettings = map[string]*application.WebviewWindow{}
+	}
+	win := s.pluginSettings[id]
+	if win == nil {
+		winTitle := strings.TrimSpace(title)
+		if winTitle == "" {
+			winTitle = id
+		}
+		win = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Name: "plugin-settings-" + id, Title: winTitle + " · 插件设置",
+			Width: 420, Height: 560, MinWidth: 320, MinHeight: 360,
+			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			BackgroundType: application.BackgroundTypeTransparent,
+			Windows:        s.panelDefaults(),
+			URL:            "/?window=plugin-settings&plugin=" + url.QueryEscape(id),
+		})
+		s.pluginSettings[id] = win
+	}
+	s.mu.Unlock()
+
+	win.Show()
+	win.Focus()
+}
+
+func (s *WindowService) HidePluginSettings(id string) {
+	s.mu.Lock()
+	win := s.pluginSettings[id]
+	s.mu.Unlock()
+	if win != nil {
+		win.Hide()
+	}
+}
+
+// ShowPalette 打开命令面板（鼠标所在屏幕居中）。
+func (s *WindowService) ShowPalette() {
+	w := s.ensureWindow("palette")
+	if w == nil {
+		return
+	}
+	s.centerOnCursorScreen(w)
+	w.Show()
+	w.Focus()
+	s.emitPanel("palette", true)
+}
+
+func (s *WindowService) HidePalette() {
+	if s.paletteWin != nil {
+		s.paletteWin.Hide()
+	}
+	s.emitPanel("palette", false)
+}
+
+func (s *WindowService) TogglePalette() {
+	if s.paletteWin != nil && s.paletteWin.IsVisible() {
+		s.HidePalette()
+		return
+	}
+	s.ShowPalette()
+}
+
+// centerOnCursorScreen 让窗口在鼠标所在屏幕居中（略靠上）。
+func (s *WindowService) centerOnCursorScreen(w *application.WebviewWindow) {
+	cx, cy, ok := cursorPos()
+	if !ok || s.app == nil {
+		return
+	}
+	screen := s.app.Screen.ScreenNearestPhysicalPoint(application.Point{X: cx, Y: cy})
+	if screen == nil {
+		return
+	}
+	wW, wH := w.Size()
+	if wW <= 0 || wH <= 0 {
+		return
+	}
+	wa := screen.WorkArea
+	x := wa.X + (wa.Width-wW)/2
+	y := wa.Y + (wa.Height-wH)/2 - wH/12
+	if y < wa.Y {
+		y = wa.Y
+	}
+	w.SetPosition(x, y)
 }
 
 type PanelState struct {
@@ -248,12 +460,12 @@ type VoiceInfo struct {
 	Gender  string `json:"gender"`
 }
 
-// VoiceService 使用 Windows SAPI 做本地 TTS（零依赖）。
+// VoiceService 负责 TTS 语音合成（SAPI / OpenAI 兼容 / VOICEVOX），
+// 音频以 WAV 事件交给主窗口播放（便于 AnalyserNode 驱动口型）。
 type VoiceService struct {
 	app          *application.App
 	cfg          *settings.Config
 	mu           sync.Mutex
-	cmd          processHandle
 	voices       []VoiceInfo
 	voicesLoaded bool
 }
@@ -261,6 +473,13 @@ type VoiceService struct {
 type processHandle interface {
 	Kill() error
 	Wait() error
+}
+
+// SpeechAudioEvent 合成结果（base64 WAV），主窗口负责播放与口型。
+type SpeechAudioEvent struct {
+	Base64 string `json:"base64"`
+	Mime   string `json:"mime"`
+	Volume int    `json:"volume"`
 }
 
 // ListVoices 枚举已安装语音（缓存，refresh=true 强制刷新）。
@@ -301,6 +520,7 @@ func (v *VoiceService) ListVoices(refresh bool) ([]VoiceInfo, error) {
 	return list, nil
 }
 
+// Speak 合成语音并通过 voice:audio 事件交给主窗口播放；播放前先发 voice:stop 打断上一条。
 func (v *VoiceService) Speak(text string) error {
 	if text == "" {
 		return nil
@@ -309,50 +529,61 @@ func (v *VoiceService) Speak(text string) error {
 	vs.Normalize()
 	log.Printf("[TTS] Speak provider=%s len=%d vol=%d", vs.Provider, len(text), vs.Volume)
 
-	v.Stop()
-	v.app.Event.Emit("voice:state", true)
-	defer v.app.Event.Emit("voice:state", false)
-
-	var err error
-	switch vs.Provider {
-	case "openai":
-		err = v.speakOpenAI(text, vs)
-	case "voicevox":
-		err = v.speakVoicevox(text, vs)
-	default:
-		err = v.speakSAPI(text, vs)
+	if v.app == nil {
+		return fmt.Errorf("应用未就绪")
 	}
+	v.app.Event.Emit("voice:stop", struct{}{})
+
+	data, err := v.synthesize(text, vs)
 	if err != nil {
 		log.Printf("[TTS] provider=%s failed: %v", vs.Provider, err)
+		return err
 	}
-	return err
+	if len(data) == 0 {
+		return fmt.Errorf("TTS 返回空音频")
+	}
+	log.Printf("[TTS] synthesized %d bytes", len(data))
+	v.app.Event.Emit("voice:audio", SpeechAudioEvent{
+		Base64: base64.StdEncoding.EncodeToString(data),
+		Mime:   "audio/wav",
+		Volume: vs.Volume,
+	})
+	return nil
 }
 
-func (v *VoiceService) speakSAPI(text string, vs settings.VoiceSettings) error {
-	handle, err := startProcess(sapiCommand(vs.Volume, vs.SAPI.VoiceName), text)
+func (v *VoiceService) synthesize(text string, vs settings.VoiceSettings) ([]byte, error) {
+	switch vs.Provider {
+	case "openai":
+		return v.synthOpenAI(text, vs)
+	case "voicevox":
+		return v.synthVoicevox(text, vs)
+	default:
+		return v.synthSAPI(text, vs)
+	}
+}
+
+// synthSAPI 用 System.Speech 把语音写成临时 WAV 文件后读回。
+func (v *VoiceService) synthSAPI(text string, vs settings.VoiceSettings) ([]byte, error) {
+	f, err := os.CreateTemp("", "vrm-tts-*.wav")
 	if err != nil {
-		return fmt.Errorf("启动 TTS 失败: %w", err)
+		return nil, err
 	}
-	return v.waitHandle(handle)
-}
+	path := f.Name()
+	_ = f.Close()
+	defer func() { _ = os.Remove(path) }()
 
-// waitHandle 登记当前播放进程并等待结束（等待期间可被 Stop 打断）。
-func (v *VoiceService) waitHandle(handle processHandle) error {
-	v.mu.Lock()
-	v.cmd = handle
-	v.mu.Unlock()
-	waitErr := handle.Wait()
-	v.mu.Lock()
-	v.cmd = nil
-	v.mu.Unlock()
-	return waitErr
+	handle, err := startProcess(sapiSynthCmd(path, vs.SAPI.VoiceName, vs.Rate), text)
+	if err != nil {
+		return nil, fmt.Errorf("启动 SAPI 合成失败: %w", err)
+	}
+	if err := handle.Wait(); err != nil {
+		return nil, fmt.Errorf("SAPI 合成失败: %w", err)
+	}
+	return os.ReadFile(path)
 }
 
 func (v *VoiceService) Stop() {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.cmd != nil {
-		_ = v.cmd.Kill()
-		v.cmd = nil
+	if v.app != nil {
+		v.app.Event.Emit("voice:stop", struct{}{})
 	}
 }

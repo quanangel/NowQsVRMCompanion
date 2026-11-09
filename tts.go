@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -55,14 +54,14 @@ func (v *VoiceService) ListVoicevoxStyles() ([]VoicevoxStyleInfo, error) {
 	return out, nil
 }
 
-// speakOpenAI 调用 OpenAI 兼容 /v1/audio/speech 合成 WAV 并播放。
-func (v *VoiceService) speakOpenAI(text string, vs settings.VoiceSettings) error {
+// synthOpenAI 调用 OpenAI 兼容 /v1/audio/speech 合成 WAV。
+func (v *VoiceService) synthOpenAI(text string, vs settings.VoiceSettings) ([]byte, error) {
 	key, err := secrets.Decrypt(vs.OpenAI.APIKey)
 	if err != nil {
-		return fmt.Errorf("TTS 密钥解密失败: %w", err)
+		return nil, fmt.Errorf("TTS 密钥解密失败: %w", err)
 	}
 	if strings.TrimSpace(key) == "" {
-		return fmt.Errorf("云端 TTS 未配置 API Key")
+		return nil, fmt.Errorf("云端 TTS 未配置 API Key")
 	}
 
 	payload, err := json.Marshal(map[string]any{
@@ -70,28 +69,29 @@ func (v *VoiceService) speakOpenAI(text string, vs settings.VoiceSettings) error
 		"input":           text,
 		"voice":           vs.OpenAI.Voice,
 		"response_format": "wav",
+		"speed":           clampRate(vs.Rate),
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	base := strings.TrimRight(vs.OpenAI.BaseURL, "/")
 	req, err := http.NewRequest(http.MethodPost, base+"/v1/audio/speech", bytes.NewReader(payload))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+key)
 
 	data, err := doRequest(req, 90*time.Second, 64<<20)
 	if err != nil {
-		return fmt.Errorf("云端 TTS 失败: %w", err)
+		return nil, fmt.Errorf("云端 TTS 失败: %w", err)
 	}
-	return v.playWav(data, vs.Volume)
+	return data, nil
 }
 
-// speakVoicevox 调用本地 VOICEVOX 引擎（audio_query → synthesis）合成 WAV 并播放。
-func (v *VoiceService) speakVoicevox(text string, vs settings.VoiceSettings) error {
+// synthVoicevox 调用本地 VOICEVOX 引擎（audio_query → synthesis）合成 WAV。
+func (v *VoiceService) synthVoicevox(text string, vs settings.VoiceSettings) ([]byte, error) {
 	base := strings.TrimRight(vs.Voicevox.URL, "/")
 	speaker := strconv.Itoa(vs.Voicevox.StyleID)
 
@@ -100,51 +100,29 @@ func (v *VoiceService) speakVoicevox(text string, vs settings.VoiceSettings) err
 	q.Set("speaker", speaker)
 	query, err := httpGetBytes(base+"/audio_query?"+q.Encode(), 30*time.Second)
 	if err != nil {
-		return fmt.Errorf("VOICEVOX 音频查询失败: %w", err)
+		return nil, fmt.Errorf("VOICEVOX 音频查询失败: %w", err)
+	}
+	// 应用语速
+	var qj map[string]any
+	if err := json.Unmarshal(query, &qj); err == nil {
+		qj["speedScale"] = clampRate(vs.Rate)
+		if b, err := json.Marshal(qj); err == nil {
+			query = b
+		}
 	}
 
 	sq := url.Values{}
 	sq.Set("speaker", speaker)
 	req, err := http.NewRequest(http.MethodPost, base+"/synthesis?"+sq.Encode(), bytes.NewReader(query))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	wav, err := doRequest(req, 120*time.Second, 64<<20)
 	if err != nil {
-		return fmt.Errorf("VOICEVOX 合成失败: %w", err)
+		return nil, fmt.Errorf("VOICEVOX 合成失败: %w", err)
 	}
-	return v.playWav(wav, vs.Volume)
-}
-
-// playWav 写入临时 WAV（按音量缩放 PCM）并阻塞播放。
-func (v *VoiceService) playWav(data []byte, volume int) error {
-	if len(data) == 0 {
-		return fmt.Errorf("TTS 返回空音频")
-	}
-	data = scaleWavVolume(data, volume)
-
-	f, err := os.CreateTemp("", "vrm-tts-*.wav")
-	if err != nil {
-		return err
-	}
-	path := f.Name()
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(path)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(path)
-		return err
-	}
-	defer func() { _ = os.Remove(path) }()
-
-	handle, err := startCmd(playWavCmd(path))
-	if err != nil {
-		return fmt.Errorf("启动音频播放失败: %w", err)
-	}
-	return v.waitHandle(handle)
+	return wav, nil
 }
 
 func httpGetBytes(target string, timeout time.Duration) ([]byte, error) {
@@ -182,6 +160,20 @@ func snippet(s string) string {
 		return s[:200] + "…"
 	}
 	return s
+}
+
+// clampRate 将语速限制在 0.5-2.0（默认 1.0）。
+func clampRate(rate float64) float64 {
+	if rate <= 0 {
+		return 1
+	}
+	if rate < 0.5 {
+		return 0.5
+	}
+	if rate > 2 {
+		return 2
+	}
+	return rate
 }
 
 // scaleWavVolume 按 volume(0-100) 缩放 16-bit PCM WAV 数据；其他格式原样返回。

@@ -64,8 +64,11 @@ func (s *AsrService) TranscribeCloud(req TranscribeRequest) (string, error) {
 		providerID = vs.ASRCloudProvider
 	}
 	base, key, ok := s.gw.ResolveCloud(providerID)
-	if !ok || strings.TrimSpace(key) == "" {
-		return "", fmt.Errorf("云端识别不可用：请先在 设置 → 对话通道 配置云端 Provider 的 API Key")
+	if !ok {
+		return "", fmt.Errorf("云端识别不可用：Provider「%s」不是云端服务（请在 设置 → 语音输入 选择云端 Provider，或改用本地 SAPI）", providerID)
+	}
+	if strings.TrimSpace(key) == "" {
+		return "", fmt.Errorf("云端识别不可用：Provider「%s」未配置 API Key（设置 → 对话通道）", providerID)
 	}
 
 	audio, err := base64.StdEncoding.DecodeString(req.AudioBase64)
@@ -83,6 +86,10 @@ func (s *AsrService) TranscribeCloud(req TranscribeRequest) (string, error) {
 	language := strings.TrimSpace(req.Language)
 	if language == "" {
 		language = vs.ASRLanguage
+	}
+	// Whisper 系列将粤语归入中文（不接受 yue 语言码，会 400）
+	if language == "yue" && strings.HasPrefix(strings.ToLower(model), "whisper") {
+		language = "zh"
 	}
 	mime := strings.TrimSpace(req.MimeType)
 	if mime == "" {

@@ -3,6 +3,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as json$0 from "../../encoding/json/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as settings$0 from "../settings/models.js";
 
 export interface ChatRequest {
@@ -27,3 +30,17 @@ export interface ModelInfo {
     "id": string;
     "name": string;
 }
+
+/**
+ * ToolDef 提供给模型的工具定义（JSON Schema 参数）。
+ */
+export interface ToolDef {
+    "name": string;
+    "description": string;
+    "parameters": json$0.RawMessage;
+}
+
+/**
+ * ToolExecutor 由插件层提供：执行一次工具调用并返回文本结果。
+ */
+export type ToolExecutor = any;

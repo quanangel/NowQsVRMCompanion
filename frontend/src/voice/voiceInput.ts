@@ -5,6 +5,7 @@ import { cancelRecording, startRecording, stopRecording } from './recorder'
 import * as AsrService from '../../bindings/vrm-companion/asrservice'
 
 let cancelled = false
+let activeMode: 'sapi' | 'cloud' = 'sapi'
 
 function setHint(msg: string) {
   store.hint = msg
@@ -12,8 +13,6 @@ function setHint(msg: string) {
     if (store.hint === msg) store.hint = ''
   }, 3000)
 }
-
-const cloudAsr = () => store.config.voice.asrProvider === 'openai'
 
 async function deliverText(text: string) {
   if (store.ui.busy) {
@@ -26,12 +25,19 @@ async function deliverText(text: string) {
 
 async function cancelCurrent() {
   cancelled = true
-  if (cloudAsr()) {
+  if (activeMode === 'cloud') {
     cancelRecording()
   } else {
     await stopListening()
   }
   store.ui.listening = false
+}
+
+const cloudConfigured = (): boolean => {
+  if (store.config.voice.asrProvider !== 'openai') return false
+  const id = store.config.voice.asrCloudProvider
+  const p = (store.gateway.providers ?? []).find((x) => x.id === id)
+  return !!p && p.kind === 'cloud' && p.apiKey === 'encrypted'
 }
 
 /** 聊天框「话」按钮 / 全局快捷键共用的语音输入开关。 */
@@ -45,12 +51,19 @@ export async function toggleVoiceInput(): Promise<void> {
     return
   }
 
+  const wantCloud = store.config.voice.asrProvider === 'openai'
+  const useCloud = wantCloud && cloudConfigured()
+  if (wantCloud && !useCloud) {
+    setHint('云端识别未配置（Provider 或 Key），本次使用本地识别')
+  }
+
   cancelled = false
   store.ui.listening = true
   try {
     let text = ''
 
-    if (cloudAsr()) {
+    if (useCloud) {
+      activeMode = 'cloud'
       let session: Awaited<ReturnType<typeof startRecording>>
       try {
         session = await startRecording(60000)
@@ -74,6 +87,7 @@ export async function toggleVoiceInput(): Promise<void> {
         language: store.config.voice.asrLanguage,
       })
     } else {
+      activeMode = 'sapi'
       setHint('正在聆听…请说话（60 秒内）')
       text = await listen(60)
       if (cancelled) return

@@ -50,11 +50,14 @@ shortcuts: {
       openSettings: 'Ctrl+Alt+S',
       toggleClickThrough: 'Ctrl+Alt+T',
       voiceInput: 'Ctrl+Alt+V',
+      palette: 'Ctrl+Shift+Space',
+      translateClipboard: 'Ctrl+Alt+X',
     },
     ui: { openAtCursor: true },
     voice: {
       ttsEnabled: false,
       volume: 80,
+      rate: 1,
       provider: 'sapi',
       asrRecognizer: '',
       asrAutoSpeakReply: true,
@@ -78,7 +81,7 @@ export function nextMessageId(): number {
 }
 
 export function pushMessage(msg: Omit<ChatMessageView, 'id'>): ChatMessageView {
-  const full: ChatMessageView = { id: nextMessageId(), ...msg }
+  const full: ChatMessageView = { id: nextMessageId(), ts: msg.ts ?? Date.now(), ...msg }
   store.chat.messages.push(full)
   return full
 }

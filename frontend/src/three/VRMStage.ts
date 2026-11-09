@@ -174,6 +174,27 @@ export class VRMStage {
 
   setSpeaking(speaking: boolean) {
     this.speaking = speaking
+    if (!speaking) this.lip?.setShapes({})
+  }
+
+  /** 由音频 RMS + 低/中/高频段能量驱动多口型（元音近似）。 */
+  setMouthBands(rms: number, low: number, mid: number, high: number) {
+    const total = low + mid + high + 1e-6
+    const amp = Math.max(0, Math.min(1, rms * 3.2))
+    if (amp < 0.02) {
+      this.lip?.setShapes({})
+      return
+    }
+    const fl = low / total
+    const fm = mid / total
+    const fh = high / total
+    this.lip?.setShapes({
+      aa: amp * (0.35 + 0.65 * fl),
+      oh: amp * (0.35 * fl),
+      ee: amp * (0.25 + 0.5 * fh),
+      ih: amp * (0.4 * fm),
+      ou: amp * (0.3 * fl * (1 - fh)),
+    })
   }
 
   setLookAt(nx: number, ny: number) {
@@ -214,7 +235,7 @@ export class VRMStage {
     this.updateLookTarget()
     this.idle?.update(dt, t)
     this.motion?.update(dt)
-    this.lip?.update(t, dt, this.speaking)
+    this.lip?.update(dt)
     this.expr?.update(dt)
     this.vrm?.update(dt)
     this.renderer.render(this.scene, this.camera)

@@ -7,23 +7,12 @@ import (
 	"runtime"
 )
 
-func sapiCommand(volume int, voiceName string) *exec.Cmd {
+func sapiSynthCmd(wavPath string, voiceName string, rate float64) *exec.Cmd {
 	return exec.Command("sh", "-c", `echo "TTS is only supported on Windows"`)
 }
 
 func listVoicesCmd() *exec.Cmd {
 	return exec.Command("sh", "-c", `true`)
-}
-
-func playWavCmd(path string) *exec.Cmd {
-	return exec.Command("sh", "-c", `echo "WAV playback is only supported on Windows"`)
-}
-
-func startCmd(cmd *exec.Cmd) (processHandle, error) {
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	return &cmdHandle{cmd: cmd}, nil
 }
 
 func asrRecognizersCmd() *exec.Cmd {
@@ -32,6 +21,10 @@ func asrRecognizersCmd() *exec.Cmd {
 
 func asrListenCmd(recognizerID string, seconds int) *exec.Cmd {
 	return exec.Command("sh", "-c", `echo "ASR is only supported on Windows"`)
+}
+
+func clipboardReadCmd() *exec.Cmd {
+	return exec.Command("sh", "-c", `true`)
 }
 
 type cmdHandle struct {
@@ -55,6 +48,14 @@ func startProcess(cmd *exec.Cmd, text string) (processHandle, error) {
 }
 
 func openPath(path string) error {
+	cmd := exec.Command("xdg-open", path)
+	if runtime.GOOS == "darwin" {
+		cmd = exec.Command("open", path)
+	}
+	return cmd.Start()
+}
+
+func openFile(path string) error {
 	cmd := exec.Command("xdg-open", path)
 	if runtime.GOOS == "darwin" {
 		cmd = exec.Command("open", path)

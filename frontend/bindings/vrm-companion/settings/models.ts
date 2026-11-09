@@ -55,6 +55,8 @@ export interface ShortcutSettings {
     "openSettings": string;
     "toggleClickThrough": string;
     "voiceInput": string;
+    "palette": string;
+    "translateClipboard": string;
 }
 
 export interface TranslateSettings {
@@ -107,6 +109,11 @@ export interface VoiceSettings {
      * 0-100
      */
     "volume": number;
+
+    /**
+     * 语速倍率 0.5-2.0
+     */
+    "rate": number;
 
     /**
      * SAPI 识别引擎 ID，空=默认

@@ -2,9 +2,13 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"vrm-companion/secrets"
 	"vrm-companion/settings"
@@ -17,6 +21,7 @@ type Gateway struct {
 	providers map[string]ChatProvider
 	emit      func(name string, data any)
 	save      func()
+	hook      func(name string, payload map[string]any)
 	seq       atomic.Int64
 }
 
@@ -49,6 +54,22 @@ func (g *Gateway) reload() {
 	}
 }
 
+// SetHook 注册事件钩子（用于插件 chat.reply 等事件）。
+func (g *Gateway) SetHook(fn func(name string, payload map[string]any)) {
+	g.mu.Lock()
+	g.hook = fn
+	g.mu.Unlock()
+}
+
+func (g *Gateway) dispatch(name string, payload map[string]any) {
+	g.mu.RLock()
+	fn := g.hook
+	g.mu.RUnlock()
+	if fn != nil {
+		go fn(name, payload)
+	}
+}
+
 // Chat 阻塞式流式对话：delta 经 Events("llm:delta") 推送，结束后发 Done。
 func (g *Gateway) Chat(req ChatRequest) error {
 	prov, err := g.pick()
@@ -58,7 +79,9 @@ func (g *Gateway) Chat(req ChatRequest) error {
 	rid := fmt.Sprintf("req-%d", g.seq.Add(1))
 	kind := string(prov.Kind())
 	g.emit("llm:delta", Delta{RequestID: rid, Provider: prov.ID(), Kind: kind, Content: "", Done: false})
+	var sb strings.Builder
 	streamErr := prov.ChatStream(context.Background(), req, "", func(content string) {
+		sb.WriteString(content)
 		g.emit("llm:delta", Delta{RequestID: rid, Provider: prov.ID(), Kind: kind, Content: content, Done: false})
 	})
 	errStr := ""
@@ -66,7 +89,86 @@ func (g *Gateway) Chat(req ChatRequest) error {
 		errStr = streamErr.Error()
 	}
 	g.emit("llm:delta", Delta{RequestID: rid, Provider: prov.ID(), Kind: kind, Content: "", Done: true, Error: errStr})
+	if streamErr == nil {
+		g.dispatch("chat.reply", map[string]any{"text": sb.String(), "provider": prov.ID(), "kind": kind})
+	}
 	return streamErr
+}
+
+// ToolExecutor 由插件层提供：执行一次工具调用并返回文本结果。
+type ToolExecutor func(name string, args json.RawMessage) (string, error)
+
+// ChatWithTools 非流式工具调用（一次工具轮次）：模型请求工具 → 宿主执行 → 带结果再请求 → 输出。
+func (g *Gateway) ChatWithTools(req ChatRequest, tools []ToolDef, exec ToolExecutor) error {
+	prov, err := g.pick()
+	if err != nil {
+		return err
+	}
+	tp, ok := prov.(ToolProvider)
+	if !ok || len(tools) == 0 || exec == nil {
+		return g.Chat(req)
+	}
+
+	rid := fmt.Sprintf("req-%d", g.seq.Add(1))
+	kind := string(prov.Kind())
+	emit := func(content string) {
+		g.emit("llm:delta", Delta{RequestID: rid, Provider: prov.ID(), Kind: kind, Content: content, Done: false})
+	}
+	done := func(errStr string) {
+		g.emit("llm:delta", Delta{RequestID: rid, Provider: prov.ID(), Kind: kind, Content: "", Done: true, Error: errStr})
+	}
+
+	emit("")
+	// 工具路径用独立超时；任一步失败/超时则回退普通流式对话，避免对话卡死。
+	toolCtx, cancelTool := context.WithTimeout(context.Background(), 90*time.Second)
+	res, err := tp.ChatOnce(toolCtx, req, tools)
+	cancelTool()
+	if err != nil {
+		log.Printf("[tools] 首次工具请求失败，回退普通对话: %v", err)
+		g.emit("llm:fallback", map[string]any{"reason": err.Error()})
+		return g.Chat(req)
+	}
+
+	content := res.Content
+	if len(res.ToolCalls) > 0 {
+		notes := make([]string, 0, len(res.ToolCalls))
+		for _, call := range res.ToolCalls {
+			out, e := exec(call.Name, json.RawMessage(call.Arguments))
+			if e != nil {
+				out = "执行失败：" + e.Error()
+			}
+			if r := []rune(out); len(r) > 800 {
+				out = string(r[:800]) + "…"
+			}
+			notes = append(notes, fmt.Sprintf("工具 %s 返回：%s", call.Name, out))
+		}
+		msgs := append([]Message{}, req.Messages...)
+		msgs = append(msgs, Message{
+			Role:    "system",
+			Content: "以下是工具执行结果，请据此直接回答用户，不要再请求调用工具：\n" + strings.Join(notes, "\n"),
+		})
+		secondCtx, cancelSecond := context.WithTimeout(context.Background(), 90*time.Second)
+		res2, err2 := tp.ChatOnce(secondCtx, ChatRequest{Messages: msgs, Model: req.Model}, nil)
+		cancelSecond()
+		if err2 != nil {
+			log.Printf("[tools] 工具结果回填请求失败，回退普通对话: %v", err2)
+			g.emit("llm:fallback", map[string]any{"reason": err2.Error()})
+			return g.Chat(req)
+		}
+		content = res2.Content
+	}
+
+	runes := []rune(content)
+	for i := 0; i < len(runes); i += 48 {
+		end := i + 48
+		if end > len(runes) {
+			end = len(runes)
+		}
+		emit(string(runes[i:end]))
+	}
+	done("")
+	g.dispatch("chat.reply", map[string]any{"text": content, "provider": prov.ID(), "kind": kind})
+	return nil
 }
 
 // pick 选择 provider：active 不可达时按配置降级 fallback（offlineOnly 时只用本地）。

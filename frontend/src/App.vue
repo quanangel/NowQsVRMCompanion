@@ -5,10 +5,12 @@ import * as ConfigService from '../bindings/vrm-companion/configservice'
 import * as LLMService from '../bindings/vrm-companion/llmservice'
 import * as WindowService from '../bindings/vrm-companion/windowservice'
 import * as ShortcutService from '../bindings/vrm-companion/shortcutservice'
+import * as ClipboardService from '../bindings/vrm-companion/clipboardservice'
 import { store } from './stores/app'
 import { pushMessage } from './stores/app'
 import { VRMStage } from './three/VRMStage'
 import { setStage } from './three/current'
+import { playWav, stopPlayback } from './voice/player'
 import Toolbar from './ui/Toolbar.vue'
 import ChatBubble from './ui/ChatBubble.vue'
 
@@ -156,14 +158,32 @@ onMounted(() => {
   unsubs.push(Events.On('ui:channel-changed', (ev) => {
     if (ev.data) store.gateway = ev.data as typeof store.gateway
   }))
-  unsubs.push(Events.On('voice:state', (ev) => {
-    const on = !!ev.data
-    store.ui.speaking = on
-    stage?.setSpeaking(on)
-    if (on && store.ui.napping) {
+  unsubs.push(Events.On('voice:audio', (ev) => {
+    const d = ev.data as { base64?: string; volume?: number } | null
+    if (!d?.base64) return
+    if (store.ui.napping) {
       store.ui.napping = false
       stage?.wake()
     }
+    store.ui.speaking = true
+    stage?.setSpeaking(true)
+    void playWav(
+      d.base64,
+      d.volume ?? store.config.voice.volume,
+      (rms, low, mid, high) => stage?.setMouthBands(rms, low, mid, high),
+      () => {
+        store.ui.speaking = false
+        stage?.setSpeaking(false)
+      },
+    ).catch(() => {
+      store.ui.speaking = false
+      stage?.setSpeaking(false)
+    })
+  }))
+  unsubs.push(Events.On('voice:stop', () => {
+    stopPlayback()
+    store.ui.speaking = false
+    stage?.setSpeaking(false)
   }))
   unsubs.push(Events.On('companion:idle', (ev) => {
     const d = ev.data as { napping?: boolean } | null
@@ -197,6 +217,45 @@ onMounted(() => {
   unsubs.push(Events.On('ui:voice-input', () => {
     void WindowService.ShowChat()
     void Events.Emit('chat:voice-input', {})
+  }))
+  unsubs.push(Events.On('llm:fallback', () => {
+    store.hint = '工具调用超时，已回退普通对话'
+    window.setTimeout(() => {
+      if (store.hint === '工具调用超时，已回退普通对话') store.hint = ''
+    }, 4000)
+  }))
+  unsubs.push(Events.On('ui:plugin-toast', (ev) => {
+    const text = (ev.data as { text?: string } | null)?.text
+    if (!text) return
+    store.hint = text
+    window.setTimeout(() => {
+      if (store.hint === text) store.hint = ''
+    }, 3500)
+  }))
+  unsubs.push(Events.On('ui:translate-clipboard', () => {
+    void (async () => {
+      try {
+        const text = ((await ClipboardService.GetText()) ?? '').trim()
+        if (!text) {
+          store.hint = '剪贴板为空'
+          window.setTimeout(() => {
+            if (store.hint === '剪贴板为空') store.hint = ''
+          }, 3000)
+          return
+        }
+        await WindowService.ShowTranslate()
+        void Events.Emit('translate:request', { text })
+      } catch {
+        store.hint = '读取剪贴板失败'
+        window.setTimeout(() => {
+          if (store.hint === '读取剪贴板失败') store.hint = ''
+        }, 3000)
+      }
+    })()
+  }))
+  unsubs.push(Events.On('ui:reload-model', () => {
+    loadedName = ''
+    if (store.config.modelPath) void loadAvatar(store.config.modelPath)
   }))
   unsubs.push(Events.On('ui:reset-position', () => void placeWindow(true)))
 

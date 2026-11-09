@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -15,16 +16,30 @@ func psQuote(s string) string {
 	return strings.ReplaceAll(s, "'", "''")
 }
 
-func sapiCommand(volume int, voiceName string) *exec.Cmd {
-	script := fmt.Sprintf(
-		`Add-Type -AssemblyName System.Speech; `+
-			`$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; `+
-			`$s.Volume = %d; `, volume)
+func sapiSynthCmd(wavPath string, voiceName string, rate float64) *exec.Cmd {
+	sapiRate := 0
+	if rate > 0 {
+		sapiRate = int(math.Round((rate - 1) * 10))
+	}
+	if sapiRate < -10 {
+		sapiRate = -10
+	}
+	if sapiRate > 10 {
+		sapiRate = 10
+	}
+
+	script := `Add-Type -AssemblyName System.Speech; ` +
+		`$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; ` +
+		`$s.Volume = 100; ` +
+		fmt.Sprintf(`$s.Rate = %d; `, sapiRate)
 	if strings.TrimSpace(voiceName) != "" {
 		script += fmt.Sprintf(`try { $s.SelectVoice('%s') } catch {}; `, psQuote(voiceName))
 	}
-	script += `$t = [Console]::In.ReadToEnd(); ` +
-		`if ($t) { $s.Speak($t) }`
+	script += fmt.Sprintf(
+		`$s.SetOutputToWaveFile('%s'); `+
+			`$t = [Console]::In.ReadToEnd(); `+
+			`if ($t) { $s.Speak($t) }; `+
+			`$s.Dispose()`, psQuote(wavPath))
 	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	return cmd
@@ -40,20 +55,12 @@ func listVoicesCmd() *exec.Cmd {
 	return cmd
 }
 
-// playWavCmd 使用 System.Media.SoundPlayer 同步播放 WAV（阻塞直到播放完成）。
-func playWavCmd(path string) *exec.Cmd {
-	script := fmt.Sprintf(
-		`$p = New-Object Media.SoundPlayer '%s'; $p.PlaySync()`, psQuote(path))
+// clipboardReadCmd 读取剪贴板文本（UTF-8 输出）。
+func clipboardReadCmd() *exec.Cmd {
+	script := `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Clipboard -Raw`
 	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	return cmd
-}
-
-func startCmd(cmd *exec.Cmd) (processHandle, error) {
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	return &cmdHandle{cmd: cmd}, nil
 }
 
 // asrRecognizersCmd 枚举已安装的语音识别引擎。
@@ -117,4 +124,11 @@ func startProcess(cmd *exec.Cmd, text string) (processHandle, error) {
 
 func openPath(path string) error {
 	return exec.Command("explorer", path).Start()
+}
+
+// openFile 用系统默认程序打开文件（隐藏控制台窗口）。
+func openFile(path string) error {
+	cmd := exec.Command("cmd", "/c", "start", "", path)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	return cmd.Start()
 }

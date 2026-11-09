@@ -25,6 +25,105 @@ export interface AsrRecognizer {
 }
 
 /**
+ * HistoryItem 持久化的对话条目（简化字段，不含运行时状态）。
+ */
+export interface HistoryItem {
+    "role": string;
+    "text": string;
+    "provider"?: string;
+    "kind"?: string;
+    "ts": number;
+}
+
+export interface PluginCommand {
+    "name": string;
+    "usage": string;
+    "description": string;
+}
+
+/**
+ * PluginCommandEntry 供命令面板/Agent 使用的扁平化命令。
+ */
+export interface PluginCommandEntry {
+    "pluginId": string;
+    "pluginName": string;
+    "name": string;
+    "usage": string;
+    "description": string;
+}
+
+/**
+ * PluginConfigFieldEntry 插件配置项（由 manifest.config 生成）。
+ */
+export interface PluginConfigFieldEntry {
+    "key": string;
+    "type": string;
+    "label": string;
+    "description": string;
+    "default": string;
+    "secret": boolean;
+    "options": string[] | null;
+}
+
+export interface PluginInfo {
+    "id": string;
+    "name": string;
+    "version": string;
+    "description": string;
+    "enabled": boolean;
+    "showInToolbar": boolean;
+    "shortcut": string;
+    "commands": PluginCommand[] | null;
+    "toolbar": PluginToolbarItem[] | null;
+    "panel": PluginPanelInfo | null;
+    "configFields": PluginConfigFieldEntry[] | null;
+    "config": { [_ in string]?: string } | null;
+    "error": string;
+}
+
+/**
+ * PluginPanelInfo 插件声明的 UI 面板。
+ */
+export interface PluginPanelInfo {
+    "pluginId": string;
+    "title": string;
+    "entry": string;
+    "width": number;
+    "height": number;
+}
+
+export interface PluginResult {
+    "text": string;
+    "speak": boolean;
+}
+
+/**
+ * PluginToolbarItem 插件声明的工具栏按钮。
+ */
+export interface PluginToolbarItem {
+    "pluginId": string;
+    "label": string;
+    "title": string;
+    "command": string;
+    "panel": boolean;
+}
+
+/**
+ * SearchItem 是命令面板的一条应用/文件结果。
+ */
+export interface SearchItem {
+    "id": string;
+    "title": string;
+    "subtitle": string;
+    "path": string;
+
+    /**
+     * app | file
+     */
+    "kind": string;
+}
+
+/**
  * ShortcutStatus 描述一个快捷键的注册结果。
  */
 export interface ShortcutStatus {
