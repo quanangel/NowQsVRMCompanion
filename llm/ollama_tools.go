@@ -1,7 +1,6 @@
 package llm
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -29,31 +28,19 @@ func (p *OllamaProvider) ChatOnce(ctx context.Context, req ChatRequest, tools []
 	}
 
 	msgs := ollamaMessages(req.Messages)
-	body := map[string]any{
-		"model":    model,
-		"messages": msgs,
-		"stream":   false,
-		"think":    false,
-	}
-	if len(tools) > 0 {
-		body["tools"] = toolPayload(tools)
-	}
-	payload, err := json.Marshal(body)
-	if err != nil {
-		return ChatResult{}, err
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, 180*time.Second)
 	defer cancel()
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.base+"/api/chat", bytes.NewReader(payload))
+
+	resp, err := p.postChat(ctx, model, msgs, false, tools)
 	if err != nil {
 		return ChatResult{}, err
 	}
-	hreq.Header.Set("Content-Type", "application/json")
-
-	resp, err := p.client.Do(hreq)
-	if err != nil {
-		return ChatResult{}, fmt.Errorf("Ollama 请求失败: %w", err)
+	if resp.StatusCode == http.StatusInternalServerError && hasHistoryImages(req.Messages) {
+		resp.Body.Close()
+		resp, err = p.retryWithoutHistoryImages(ctx, req, model, false, tools)
+		if err != nil {
+			return ChatResult{}, err
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

@@ -7,12 +7,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"nowqsvrmcompanion/settings"
 )
+
+// ollamaNumCtx 显式请求的上下文窗口。Ollama 服务端默认 num_ctx 仅 4096，
+// 人设+历史+工具定义很容易超限导致 400；这里统一提到 16384（模型支持范围内）。
+const ollamaNumCtx = 16384
 
 // OllamaProvider 本地 Ollama：/api/chat 流式（JSON Lines）+ /api/tags 列模型。
 type OllamaProvider struct {
@@ -81,23 +86,16 @@ func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, model 
 		m = list[0].ID
 	}
 	msgs := ollamaMessages(req.Messages)
-	payload, err := json.Marshal(map[string]any{
-		"model":    m,
-		"messages": msgs,
-		"stream":   true,
-		"think":    false,
-	})
+	resp, err := p.postChat(ctx, m, msgs, true, nil)
 	if err != nil {
 		return err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.base+"/api/chat", bytes.NewReader(payload))
-	if err != nil {
-		return err
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := p.client.Do(httpReq)
-	if err != nil {
-		return fmt.Errorf("Ollama 请求失败: %w", err)
+	if resp.StatusCode == http.StatusInternalServerError && hasHistoryImages(req.Messages) {
+		resp.Body.Close()
+		resp, err = p.retryWithoutHistoryImages(ctx, req, m, true, nil)
+		if err != nil {
+			return err
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -145,4 +143,64 @@ func (p *OllamaProvider) Health(ctx context.Context) bool {
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, resp.Body) // 排空 body 以复用连接
 	return resp.StatusCode == http.StatusOK
+}
+
+// postChat 组装并发送 /api/chat 请求（流式/非流式、可选 tools 共用）。
+func (p *OllamaProvider) postChat(ctx context.Context, model string, msgs []map[string]any, stream bool, tools []ToolDef) (*http.Response, error) {
+	body := map[string]any{
+		"model":    model,
+		"messages": msgs,
+		"stream":   stream,
+		"think":    false,
+		"options":  map[string]any{"num_ctx": ollamaNumCtx},
+	}
+	if len(tools) > 0 {
+		body["tools"] = toolPayload(tools)
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.base+"/api/chat", bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	hreq.Header.Set("Content-Type", "application/json")
+	resp, err := p.client.Do(hreq)
+	if err != nil {
+		return nil, fmt.Errorf("Ollama 请求失败: %w", err)
+	}
+	return resp, nil
+}
+
+// retryWithoutHistoryImages 在 500（服务端运行器崩溃，常见于视觉路径异常）时
+// 丢弃历史轮次的图片、保留当前轮图片重试一次，让纯文本对话不被旧图片拖垮。
+func (p *OllamaProvider) retryWithoutHistoryImages(ctx context.Context, req ChatRequest, model string, stream bool, tools []ToolDef) (*http.Response, error) {
+	log.Printf("[ollama] 500 且含历史图片，去除历史图片重试（当前轮图片保留）")
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(1500 * time.Millisecond): // 给服务端留出重启运行器的时间
+	}
+	return p.postChat(ctx, model, ollamaMessages(stripHistoryImages(req.Messages)), stream, tools)
+}
+
+// hasHistoryImages 判断当前轮（最后一条）之外的消息是否带图片。
+func hasHistoryImages(msgs []Message) bool {
+	for i := 0; i < len(msgs)-1; i++ {
+		if len(msgs[i].Images) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// stripHistoryImages 去掉历史消息的图片，保留当前轮（最后一条）。
+func stripHistoryImages(msgs []Message) []Message {
+	out := make([]Message, len(msgs))
+	copy(out, msgs)
+	for i := 0; i < len(out)-1; i++ {
+		out[i].Images = nil
+	}
+	return out
 }

@@ -26,3 +26,32 @@ func TestOllamaMessagesStripDataURL(t *testing.T) {
 		t.Fatalf("unexpected images: %#v", msgs[0]["images"])
 	}
 }
+
+func TestHasAndStripHistoryImages(t *testing.T) {
+	msgs := []Message{
+		{Role: "user", Content: "旧图", Images: []string{"OLD"}},
+		{Role: "assistant", Content: "答"},
+		{Role: "user", Content: "当前", Images: []string{"NEW"}},
+	}
+	if !hasHistoryImages(msgs) {
+		t.Fatal("should detect history image")
+	}
+	out := stripHistoryImages(msgs)
+	if len(out[0].Images) != 0 {
+		t.Fatalf("history image not stripped: %#v", out[0].Images)
+	}
+	if len(out[2].Images) != 1 || out[2].Images[0] != "NEW" {
+		t.Fatalf("current-turn image must be kept: %#v", out[2].Images)
+	}
+	// 原消息不被修改。
+	if len(msgs[0].Images) != 1 {
+		t.Fatal("stripHistoryImages mutated input")
+	}
+	// 仅当前轮带图 → 不算历史图片。
+	if hasHistoryImages([]Message{{Role: "user", Images: []string{"X"}}}) {
+		t.Fatal("single current-turn image is not history")
+	}
+	if hasHistoryImages(nil) {
+		t.Fatal("empty messages have no history images")
+	}
+}

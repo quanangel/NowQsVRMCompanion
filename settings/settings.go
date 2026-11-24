@@ -487,7 +487,7 @@ func Default() *Config {
 			Palette:            "Ctrl+Shift+Space",
 			TranslateClipboard: "Ctrl+Alt+X",
 		},
-		UI:        UISettings{OpenAtCursor: true},
+		UI: UISettings{OpenAtCursor: true},
 		Persona: PersonaSettings{
 			Name:        DefaultPersonaName,
 			Personality: DefaultPersonaPersonality,

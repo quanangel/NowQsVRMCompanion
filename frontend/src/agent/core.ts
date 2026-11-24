@@ -14,6 +14,8 @@ import * as WebSearchService from '../../bindings/nowqsvrmcompanion/websearchser
 import { saveHistory } from '../history'
 
 const HISTORY_LIMIT = 20
+// 历史总字符预算（约 8-12k tokens），配合 Ollama num_ctx=16384 留出人设/工具/当前消息余量。
+const HISTORY_CHAR_BUDGET = 12000
 
 let activeSkillPrompt = ''
 let activeSkillName = ''
@@ -87,18 +89,27 @@ async function showSkills(): Promise<void> {
 function toHistory(): Message[] {
   const imageByMessage = new Map<number, string[]>()
   let imageBudget = 4
+  // 历史图片总字节预算：旧图每轮都会重发，超大 payload 易拖垮服务端运行器。
+  let imageBytesBudget = 2 * 1024 * 1024
   for (let i = store.chat.messages.length - 1; i >= 0 && imageBudget > 0; i--) {
     const m = store.chat.messages[i]
     if (m.role !== 'user') continue
     const imgs = (m.attachments ?? []).filter((a) => a.dataUrl).map((a) => a.dataUrl as string)
     if (!imgs.length) continue
-    const use = imgs.slice(0, imageBudget)
-    imageByMessage.set(m.id, use)
-    imageBudget -= use.length
+    const use: string[] = []
+    for (const img of imgs) {
+      if (imageBudget <= 0 || img.length > imageBytesBudget) break
+      use.push(img)
+      imageBudget--
+      imageBytesBudget -= img.length
+    }
+    if (use.length) imageByMessage.set(m.id, use)
   }
 
   const out: Message[] = []
   // 从最新往回取，保留最近 HISTORY_LIMIT*2 条（跳过错误/流式中的消息），再恢复时间顺序。
+  // 字符预算防止长会话（尤其含大段工具结果）撑爆模型上下文；超预算即停止纳入更旧消息。
+  let budget = HISTORY_CHAR_BUDGET
   for (let i = store.chat.messages.length - 1; i >= 0; i--) {
     const m = store.chat.messages[i]
     if (m.error || m.streaming) continue
@@ -110,6 +121,12 @@ function toHistory(): Message[] {
     if (attachText) content += (content ? '\n\n' : '') + attachText
     const imageNames = (m.attachments ?? []).filter((a) => a.dataUrl).map((a) => a.name)
     if (imageNames.length) content += (content ? '\n' : '') + `[图片附件：${imageNames.join(', ')}]`
+    if (content.length > budget) {
+      if (out.length > 0) break
+      // 最新一条单独就超预算：按码点截断，避免切碎多字节字符。
+      content = Array.from(content).slice(0, budget).join('') + '…（历史内容过长，已截断）'
+    }
+    budget -= content.length
     const images = imageByMessage.get(m.id)
     out.push(images && images.length > 0 ? { role: m.role, content, images } : { role: m.role, content })
     if (out.length >= HISTORY_LIMIT * 2) break
