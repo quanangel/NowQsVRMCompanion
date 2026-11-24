@@ -18,12 +18,18 @@ import { speak } from '../voice/tts'
 import { langLabel } from '../translate/translator'
 import { clearHistory } from '../history'
 import { DEFAULT_PERSONA } from '../agent/persona'
+import SuggestInput from './SuggestInput.vue'
+
+const TTS_MODELS = ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts']
+const TTS_VOICES = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer']
+const ASR_MODELS = ['whisper-1', 'FunAudioLLM/SenseVoiceSmall', 'gpt-4o-mini-transcribe']
 
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
 
 const busy = ref(false)
 const note = ref('')
 const modelSuggestions = ref<string[]>([])
+const modelLoading = ref(false)
 const voices = ref<VoiceInfo[]>([])
 const voicevoxStyles = ref<VoicevoxStyleInfo[]>([])
 const recognizers = ref<AsrRecognizer[]>([])
@@ -375,6 +381,8 @@ function loadProvider(id: string) {
   editing.baseUrl = pc.baseUrl
   editing.model = pc.model
   editing.apiKey = ''
+  modelSuggestions.value = []
+  void loadModelList(true)
 }
 
 async function refreshGateway() {
@@ -502,17 +510,26 @@ async function saveProvider() {
   }
 }
 
-async function loadModelList() {
-  busy.value = true
+async function loadModelList(quiet = false) {
+  const id = editing.id
+  if (!quiet) busy.value = true
+  modelLoading.value = true
   try {
-    const list = await LLMService.ListModels(editing.id)
+    const list = await LLMService.ListModels(id)
+    if (editing.id !== id) return // 已切换提供商，丢弃过期结果
     modelSuggestions.value = (list ?? []).map((m) => m.id)
-    flash(list?.length ? `找到 ${list.length} 个模型` : '未找到模型（服务未运行？）')
+    if (!quiet) flash(list?.length ? `找到 ${list.length} 个模型` : '未找到模型（服务未运行？）')
   } catch (e) {
-    flash(`列出模型失败：${e}`)
+    if (!quiet) flash(`列出模型失败：${e}`)
   } finally {
-    busy.value = false
+    modelLoading.value = false
+    if (!quiet) busy.value = false
   }
+}
+
+// 模型候选菜单展开时若列表为空则静默补加载（提供商切换/保存后也会自动加载）。
+function onModelMenuToggle() {
+  if (modelSuggestions.value.length === 0 && !modelLoading.value) void loadModelList(true)
 }
 
 async function saveVoice(): Promise<boolean> {
@@ -1063,10 +1080,15 @@ async function pickAvatarFile() {
           </div>
           <div class="field">
             <label>模型</label>
-            <input v-model="editing.model" :disabled="busy" list="model-suggestions" placeholder="qwen2.5:7b" />
-            <datalist id="model-suggestions">
-              <option v-for="m in modelSuggestions" :key="m" :value="m" />
-            </datalist>
+            <SuggestInput
+              v-model="editing.model"
+              :options="modelSuggestions"
+              :disabled="busy"
+              :loading="modelLoading"
+              placeholder="qwen2.5:7b"
+              empty-text="未找到模型（服务未运行？）"
+              @toggle="onModelMenuToggle"
+            />
           </div>
           <div class="field" v-if="editing.kind === 'cloud'">
             <label>API Key</label>
@@ -1079,7 +1101,7 @@ async function pickAvatarFile() {
             />
           </div>
           <div class="row">
-            <button class="mini-btn" :disabled="busy" @click="loadModelList">刷新模型</button>
+            <button class="mini-btn" :disabled="busy" @click="loadModelList(false)">刷新模型</button>
             <button class="mini-btn primary" :disabled="busy" @click="saveProvider">保存</button>
           </div>
         </section>
@@ -1139,34 +1161,21 @@ async function pickAvatarFile() {
             </div>
             <div class="field">
               <label>模型</label>
-              <input
+              <SuggestInput
                 v-model="store.config.voice.openai.model"
+                :options="TTS_MODELS"
                 :disabled="busy"
-                list="tts-model-list"
                 @change="saveVoice"
               />
-              <datalist id="tts-model-list">
-                <option value="tts-1" />
-                <option value="tts-1-hd" />
-                <option value="gpt-4o-mini-tts" />
-              </datalist>
             </div>
             <div class="field">
               <label>音色</label>
-              <input
+              <SuggestInput
                 v-model="store.config.voice.openai.voice"
+                :options="TTS_VOICES"
                 :disabled="busy"
-                list="tts-voice-list"
                 @change="saveVoice"
               />
-              <datalist id="tts-voice-list">
-                <option value="alloy" />
-                <option value="echo" />
-                <option value="fable" />
-                <option value="onyx" />
-                <option value="nova" />
-                <option value="shimmer" />
-              </datalist>
             </div>
             <div class="hint">兼容 OpenAI /v1/audio/speech 的服务（如硅基流动 CosyVoice），合成 WAV 后本地播放</div>
           </template>
@@ -1271,17 +1280,12 @@ async function pickAvatarFile() {
             </div>
             <div class="field">
               <label>模型</label>
-              <input
+              <SuggestInput
                 v-model="store.config.voice.asrModel"
+                :options="ASR_MODELS"
                 :disabled="busy"
-                list="asr-model-list"
                 @change="saveVoice"
               />
-              <datalist id="asr-model-list">
-                <option value="whisper-1" />
-                <option value="FunAudioLLM/SenseVoiceSmall" />
-                <option value="gpt-4o-mini-transcribe" />
-              </datalist>
             </div>
             <div class="field">
               <label>语言</label>
