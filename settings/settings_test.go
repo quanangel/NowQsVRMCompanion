@@ -66,6 +66,23 @@ func TestPersonaNormalize(t *testing.T) {
 	}
 }
 
+func TestUIChatTopmostAndChatWindowDefaults(t *testing.T) {
+	cfg := Default()
+	if !cfg.UI.ChatAlwaysOnTop {
+		t.Fatal("chat window should default to always-on-top")
+	}
+	if cfg.ChatWindow.Width != 0 || cfg.ChatWindow.Height != 0 {
+		t.Fatalf("chat geometry should default to zero (unsaved): %+v", cfg.ChatWindow)
+	}
+	// 旧配置缺字段时保留默认值（Load 以 Default 为基底合并）。
+	if err := json.Unmarshal([]byte(`{"ui":{"openAtCursor":false}}`), cfg); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if !cfg.UI.ChatAlwaysOnTop || cfg.UI.OpenAtCursor {
+		t.Fatalf("legacy ui merge failed: %+v", cfg.UI)
+	}
+}
+
 func TestPluginToolbarAndShortcutSettings(t *testing.T) {
 	var p PluginSettings
 	if p.ShowInToolbar("demo.echo") {

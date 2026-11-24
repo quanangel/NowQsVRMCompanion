@@ -96,6 +96,11 @@ export interface UISettings {
      * 打开对话/翻译窗口时定位到鼠标位置
      */
     "openAtCursor": boolean;
+
+    /**
+     * 对话窗口置顶（默认 true，保持旧行为）
+     */
+    "chatAlwaysOnTop": boolean;
 }
 
 /**

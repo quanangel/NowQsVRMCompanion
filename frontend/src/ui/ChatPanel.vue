@@ -6,6 +6,7 @@ import { sendUserMessage } from '../agent/core'
 import { toggleVoiceInput } from '../voice/voiceInput'
 import { deleteSession, newSession, renameSession, switchSession } from '../history'
 import * as WindowService from '../../bindings/nowqsvrmcompanion/windowservice'
+import * as ConfigService from '../../bindings/nowqsvrmcompanion/configservice'
 import * as PluginService from '../../bindings/nowqsvrmcompanion/pluginservice'
 import * as SkillService from '../../bindings/nowqsvrmcompanion/skillservice'
 import type { PluginCommandEntry, SkillInfo, SessionSummary } from '../../bindings/nowqsvrmcompanion/models'
@@ -585,6 +586,19 @@ function openSettings() {
   void WindowService.ShowSettings()
 }
 
+// 置顶开关：与设置→界面→「对话窗口置顶」同一配置，保存后立即生效并广播。
+async function toggleTopmost() {
+  const ui = { ...store.config.ui, chatAlwaysOnTop: !store.config.ui.chatAlwaysOnTop }
+  try {
+    await ConfigService.SaveUI(ui)
+    store.config.ui = ui
+    await WindowService.ApplyUI()
+    void Events.Emit('config:changed', {})
+  } catch {
+    /* 保存失败保持原状态 */
+  }
+}
+
 async function closePanel() {
   if (props.standalone) {
     await WindowService.HideChat()
@@ -681,6 +695,12 @@ onBeforeUnmount(() => {
         </div>
         <div class="oc-header-actions">
           <button class="oc-icon-btn" title="新建会话" @click="startNewSession">＋</button>
+          <button
+            class="oc-icon-btn"
+            :class="{ 'oc-pin-off': !store.config.ui.chatAlwaysOnTop }"
+            :title="store.config.ui.chatAlwaysOnTop ? '取消置顶' : '置顶窗口'"
+            @click="toggleTopmost"
+          >📌</button>
           <button class="oc-icon-btn" title="设置" @click="openSettings">⚙</button>
           <button class="oc-icon-btn" title="关闭" @click="closePanel">×</button>
         </div>

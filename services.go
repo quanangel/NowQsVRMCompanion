@@ -127,6 +127,7 @@ func (s *LLMService) SaveProvider(pc settings.ProviderConfig) error {
 type WindowService struct {
 	app            *application.App
 	cfg            *settings.Config
+	save           func()
 	mu             sync.Mutex
 	win            *application.WebviewWindow
 	settingsWin    *application.WebviewWindow
@@ -135,6 +136,7 @@ type WindowService struct {
 	paletteWin     *application.WebviewWindow
 	pluginPanels   map[string]*application.WebviewWindow
 	pluginSettings map[string]*application.WebviewWindow
+	chatGeomTimer  *time.Timer
 }
 
 func (s *WindowService) panelDefaults() application.WindowsWindow {
@@ -166,10 +168,19 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		}
 	case "chat":
 		target = &s.chatWin
+		cw, ch := 860, 680
+		settings.RLock()
+		if s.cfg.ChatWindow.Width > 0 {
+			cw = s.cfg.ChatWindow.Width
+		}
+		if s.cfg.ChatWindow.Height > 0 {
+			ch = s.cfg.ChatWindow.Height
+		}
+		settings.RUnlock()
 		opts = application.WebviewWindowOptions{
 			Name: "chat", Title: "对话 · NowQsVRMCompanion",
-			Width: 860, Height: 680, MinWidth: 600, MinHeight: 480,
-			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			Width: cw, Height: ch, MinWidth: 600, MinHeight: 480,
+			Frameless: true, AlwaysOnTop: s.chatTopmost(), DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
 			URL:            "/?window=chat",
@@ -212,12 +223,55 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 			s.emitPanel("palette", false)
 		})
 	}
+	if name == "chat" {
+		// 移动/缩放后持久化几何，重启恢复用户调整过的大小与位置。
+		win.OnWindowEvent(events.Common.WindowDidMove, func(*application.WindowEvent) { s.persistChatGeom(win) })
+		win.OnWindowEvent(events.Common.WindowDidResize, func(*application.WindowEvent) { s.persistChatGeom(win) })
+	}
 	return win
+}
+
+// persistChatGeom 防抖保存对话窗口几何（拖拽期间事件密集，400ms 静默后落盘一次）。
+func (s *WindowService) persistChatGeom(w *application.WebviewWindow) {
+	s.mu.Lock()
+	if s.chatGeomTimer != nil {
+		s.chatGeomTimer.Stop()
+	}
+	s.chatGeomTimer = time.AfterFunc(400*time.Millisecond, func() {
+		x, y := w.Position()
+		ww, wh := w.Size()
+		settings.Lock()
+		s.cfg.ChatWindow = settings.WindowConfig{X: x, Y: y, Width: ww, Height: wh}
+		settings.Unlock()
+		if s.save != nil {
+			s.save()
+		}
+	})
+	s.mu.Unlock()
 }
 
 func (s *WindowService) SetClickThrough(on bool) {
 	if s.win != nil {
 		s.win.SetIgnoreMouseEvents(on)
+	}
+}
+
+// chatTopmost 读取对话置顶配置（调用方持 s.mu；锁顺序 服务锁→cfgMu）。
+func (s *WindowService) chatTopmost() bool {
+	settings.RLock()
+	defer settings.RUnlock()
+	return s.cfg.UI.ChatAlwaysOnTop
+}
+
+// ApplyUI 按当前配置刷新面板窗口行为（对话置顶）；保存界面设置后由前端调用。
+// 窗口未创建时无需处理——ensureWindow 创建时即读取配置。
+func (s *WindowService) ApplyUI() {
+	s.mu.Lock()
+	win := s.chatWin
+	on := s.chatTopmost()
+	s.mu.Unlock()
+	if win != nil {
+		win.SetAlwaysOnTop(on)
 	}
 }
 
@@ -311,13 +365,24 @@ func (s *WindowService) ToggleSettings() {
 	s.ShowSettings()
 }
 
-// ShowChat 打开对话窗口（屏幕居中，避免大窗口超出工作区）。
+// ShowChat 打开对话窗口：按设置定位（鼠标位置/上次位置），首次居中。
 func (s *WindowService) ShowChat() {
 	w := s.ensureWindow("chat")
 	if w == nil {
 		return
 	}
-	w.Center()
+	settings.RLock()
+	atCursor := s.cfg.UI.OpenAtCursor
+	px, py := s.cfg.ChatWindow.X, s.cfg.ChatWindow.Y
+	settings.RUnlock()
+	switch {
+	case atCursor:
+		s.placeNearCursor(w)
+	case px != 0 || py != 0:
+		w.SetPosition(px, py)
+	default:
+		w.Center()
+	}
 	w.Show()
 	w.Focus()
 	s.emitPanel("chat", true)

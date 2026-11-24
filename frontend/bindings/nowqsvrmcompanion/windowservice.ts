@@ -14,6 +14,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+/**
+ * ApplyUI 按当前配置刷新面板窗口行为（对话置顶）；保存界面设置后由前端调用。
+ * 窗口未创建时无需处理——ensureWindow 创建时即读取配置。
+ */
+export function ApplyUI(): $CancellablePromise<void> {
+    return $Call.ByID(698756429);
+}
+
 export function Center(): $CancellablePromise<void> {
     return $Call.ByID(3361375856);
 }
@@ -67,7 +75,7 @@ export function Show(): $CancellablePromise<void> {
 }
 
 /**
- * ShowChat 打开对话窗口（屏幕居中，避免大窗口超出工作区）。
+ * ShowChat 打开对话窗口：按设置定位（鼠标位置/上次位置），首次居中。
  */
 export function ShowChat(): $CancellablePromise<void> {
     return $Call.ByID(696458062);

@@ -611,6 +611,7 @@ async function saveUI() {
     await ConfigService.SaveUI(JSON.parse(JSON.stringify(store.config.ui)))
     const view = await ConfigService.GetView()
     store.config.ui = view.ui
+    await WindowService.ApplyUI()
     notifyChanged()
   } catch (e) {
     flash(`保存界面设置失败：${e}`)
@@ -825,6 +826,13 @@ async function pickAvatarFile() {
                 v-model="store.config.ui.openAtCursor"
                 @change="saveUI"
               /> 对话/翻译窗口在鼠标位置打开
+            </label>
+            <label class="check">
+              <input
+                type="checkbox"
+                v-model="store.config.ui.chatAlwaysOnTop"
+                @change="saveUI"
+              /> 对话窗口置顶
             </label>
             <label class="check">
               <input type="checkbox" v-model="autostart" @change="saveAutostart" /> 开机自启

@@ -1888,6 +1888,12 @@ select option {
   color: #9aa3ba;
 }
 
+/* 对话窗口置顶开关（未置顶时置灰） */
+.oc-pin-off {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+
 .field-col {
   display: flex;
   flex-direction: column;

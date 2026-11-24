@@ -38,8 +38,9 @@ type WindowConfig struct {
 }
 
 type Config struct {
-	Window    WindowConfig      `json:"window"`
-	ModelPath string            `json:"modelPath"`
+	Window     WindowConfig      `json:"window"`
+	ChatWindow WindowConfig      `json:"chatWindow"` // 对话窗口几何（零值=未保存过，用默认尺寸/居中）
+	ModelPath  string            `json:"modelPath"`
 	View      ViewSettings      `json:"view"`
 	Idle      IdleSettings      `json:"idle"`
 	Shortcuts ShortcutSettings  `json:"shortcuts"`
@@ -219,7 +220,8 @@ func (s *SkillSettings) SetDisabled(id string, disabled bool) {
 
 // UISettings 面板窗口行为。
 type UISettings struct {
-	OpenAtCursor bool `json:"openAtCursor"` // 打开对话/翻译窗口时定位到鼠标位置
+	OpenAtCursor    bool `json:"openAtCursor"`    // 打开对话/翻译窗口时定位到鼠标位置
+	ChatAlwaysOnTop bool `json:"chatAlwaysOnTop"` // 对话窗口置顶（默认 true，保持旧行为）
 }
 
 // ShortcutSettings 全局快捷键（空字符串=禁用该动作）。
@@ -487,7 +489,7 @@ func Default() *Config {
 			Palette:            "Ctrl+Shift+Space",
 			TranslateClipboard: "Ctrl+Alt+X",
 		},
-		UI: UISettings{OpenAtCursor: true},
+		UI: UISettings{OpenAtCursor: true, ChatAlwaysOnTop: true},
 		Persona: PersonaSettings{
 			Name:        DefaultPersonaName,
 			Personality: DefaultPersonaPersonality,

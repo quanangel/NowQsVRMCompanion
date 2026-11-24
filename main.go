@@ -97,6 +97,7 @@ func main() {
 	appRef = app
 	winSvc.app = app
 	winSvc.cfg = cfg
+	winSvc.save = saveCfg
 	voiceSvc.app = app
 	shortcutSvc.app = app
 	pluginSvc.app = app
