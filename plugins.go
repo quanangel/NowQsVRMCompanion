@@ -19,9 +19,9 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"vrm-companion/llm"
-	"vrm-companion/secrets"
-	"vrm-companion/settings"
+	"nowqsvrmcompanion/llm"
+	"nowqsvrmcompanion/secrets"
+	"nowqsvrmcompanion/settings"
 )
 
 // ---------- 对外模型 ----------
@@ -165,9 +165,42 @@ type pluginRuntime struct {
 	alive   bool
 	nextID  int64
 	pending map[int64]chan rpcResponse
-	stderr  bytes.Buffer
+	stderr  safeBuffer
 	lastUse time.Time
 	config  map[string]string
+	gen     uint64 // 进程代数：区分新旧 readLoop，防止重启后旧 goroutine 误杀新进程状态
+}
+
+// safeBuffer 并发安全且限长的缓冲区。exec 的 stderr 拷贝 goroutine 不持 r.mu 写入，
+// 故需独立锁；仅保留最近 8KB，避免无限增长并把陈旧错误带入新一轮失败信息。
+type safeBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *safeBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Write(p)
+	if b.buf.Len() > 8192 {
+		s := b.buf.Bytes()
+		tail := append([]byte(nil), s[len(s)-8192:]...)
+		b.buf.Reset()
+		b.buf.Write(tail)
+	}
+	return len(p), nil
+}
+
+func (b *safeBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *safeBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
 }
 
 type loadedPlugin struct {
@@ -417,7 +450,9 @@ func (s *PluginService) SetEnabled(id string, enabled bool) error {
 	if !enabled && pl.rt != nil {
 		pl.rt.stop()
 	}
+	settings.Lock()
 	s.cfg.Plugins.SetDisabled(id, !enabled)
+	settings.Unlock()
 	s.mu.Unlock()
 
 	s.save()
@@ -441,8 +476,10 @@ func (s *PluginService) SetPluginUI(id string, showInToolbar bool, shortcut stri
 		return nil, fmt.Errorf("插件 %s 未声明工具栏按钮", id)
 	}
 	shortcut = strings.TrimSpace(shortcut)
+	settings.Lock()
 	s.cfg.Plugins.SetShowInToolbar(id, showInToolbar)
 	s.cfg.Plugins.SetShortcut(id, shortcut)
+	settings.Unlock()
 	pl.info.ShowInToolbar = showInToolbar
 	pl.info.Shortcut = shortcut
 	s.mu.Unlock()
@@ -666,7 +703,9 @@ func (s *PluginService) SavePluginConfig(id string, values map[string]string) er
 		}
 		next[key] = v
 	}
+	settings.Lock()
 	s.cfg.Plugins.SetValues(id, next)
+	settings.Unlock()
 	if pl.rt != nil {
 		pl.rt.stop()
 	}
@@ -679,6 +718,8 @@ func (s *PluginService) SavePluginConfig(id string, values map[string]string) er
 
 // decryptConfig 解密插件 secret 配置，供 initialize 传入。
 func (s *PluginService) decryptConfig(m *pluginManifest) map[string]string {
+	settings.RLock()
+	defer settings.RUnlock()
 	saved := s.cfg.Plugins.Values(m.ID)
 	out := map[string]string{}
 	for key, f := range m.Config {
@@ -724,7 +765,9 @@ func (s *PluginService) ToolsEnabled() bool {
 // SetToolsEnabled 切换工具调用（非流式）。
 func (s *PluginService) SetToolsEnabled(on bool) {
 	s.mu.Lock()
+	settings.Lock()
 	s.cfg.Plugins.ToolsEnabled = on
+	settings.Unlock()
 	s.mu.Unlock()
 	s.save()
 	s.emitChanged()
@@ -959,12 +1002,21 @@ func (s *PluginService) StopAll() {
 
 func (s *PluginService) ensureRunning(pl *loadedPlugin) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if pl.rt == nil {
 		pl.rt = &pluginRuntime{dir: pl.dir, manifest: pl.manifest}
 	}
-	pl.rt.config = s.decryptConfig(pl.manifest)
-	return pl.rt.ensure()
+	rt := pl.rt
+	s.mu.Unlock()
+
+	// 解密只取 cfgMu 读锁，放在服务锁外；config 写入用 rt 自己的锁
+	// （ensure 在 r.mu 内读 config，避免跨锁读写竞态）。
+	cfg := s.decryptConfig(pl.manifest)
+	rt.mu.Lock()
+	rt.config = cfg
+	rt.mu.Unlock()
+	// 进程启动 + initialize 握手（最长约 5s）只持 rt 自身锁，不再占用 s.mu，
+	// 其余插件的列表/设置/调用不会被一个慢插件阻塞。
+	return rt.ensure()
 }
 
 func (s *PluginService) emitChanged() {
@@ -1002,6 +1054,9 @@ func (r *pluginRuntime) ensure() error {
 	if r.alive {
 		return nil
 	}
+	r.stderr.Reset()
+	r.gen++
+	myGen := r.gen
 
 	cmd := exec.Command(r.manifest.Entry.Command, r.manifest.Entry.Args...)
 	cmd.Dir = r.dir
@@ -1018,6 +1073,7 @@ func (r *pluginRuntime) ensure() error {
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = stdin.Close()
 		return err
 	}
 	if err := cmd.Start(); err != nil {
@@ -1025,7 +1081,12 @@ func (r *pluginRuntime) ensure() error {
 	}
 
 	job := newProcessJob()
-	_ = job.assign(cmd.Process)
+	if err := job.assign(cmd.Process); err != nil {
+		// 未能加入 Job Object：关闭句柄并置空，stopLocked 会退化为直接 Kill 进程，
+		// 避免「job 非空但杀不掉进程」的孤儿进程。
+		job.close()
+		job = processJob{}
+	}
 
 	r.cmd = cmd
 	r.stdin = stdin
@@ -1034,7 +1095,7 @@ func (r *pluginRuntime) ensure() error {
 	r.alive = true
 	r.lastUse = time.Now()
 
-	go r.readLoop(stdout)
+	go r.readLoop(stdout, myGen)
 
 	// 握手
 	if _, err := r.callLocked("initialize", map[string]any{
@@ -1046,8 +1107,8 @@ func (r *pluginRuntime) ensure() error {
 	}, 5*time.Second); err != nil {
 		r.stopLocked()
 		detail := strings.TrimSpace(r.stderr.String())
-		if len(detail) > 400 {
-			detail = detail[:400]
+		if runes := []rune(detail); len(runes) > 400 {
+			detail = string(runes[:400])
 		}
 		return fmt.Errorf("插件初始化失败: %w %s", err, detail)
 	}
@@ -1055,7 +1116,7 @@ func (r *pluginRuntime) ensure() error {
 	return nil
 }
 
-func (r *pluginRuntime) readLoop(stdout io.Reader) {
+func (r *pluginRuntime) readLoop(stdout io.Reader, myGen uint64) {
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
@@ -1065,14 +1126,19 @@ func (r *pluginRuntime) readLoop(stdout io.Reader) {
 		}
 		var resp rpcResponse
 		if err := json.Unmarshal(line, &resp); err != nil {
-			show := len(line)
-			if show > 120 {
-				show = 120
+			preview := string(line)
+			if r := []rune(preview); len(r) > 120 {
+				preview = string(r[:120])
 			}
-			log.Printf("[plugin] 非协议输出被忽略: %s", string(line[:show]))
+			log.Printf("[plugin] 非协议输出被忽略: %s", preview)
 			continue
 		}
 		r.mu.Lock()
+		if r.gen != myGen {
+			// 已启动新进程：这是旧进程的 readLoop，立即退出，避免污染新 pending/误标死亡。
+			r.mu.Unlock()
+			return
+		}
 		ch, ok := r.pending[resp.ID]
 		if ok {
 			delete(r.pending, resp.ID)
@@ -1085,8 +1151,16 @@ func (r *pluginRuntime) readLoop(stdout io.Reader) {
 			}
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		// 例如单行 >1MB 触发 bufio.ErrTooLong：记录原因，避免静默把活进程标记为退出。
+		log.Printf("[plugin] %s 输出读取错误: %v", r.manifest.ID, err)
+	}
 
 	r.mu.Lock()
+	if r.gen != myGen {
+		r.mu.Unlock()
+		return
+	}
 	r.alive = false
 	for id, ch := range r.pending {
 		select {

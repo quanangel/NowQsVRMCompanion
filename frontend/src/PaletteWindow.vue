@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
-import * as WindowService from '../bindings/vrm-companion/windowservice'
-import * as ConfigService from '../bindings/vrm-companion/configservice'
-import * as PluginService from '../bindings/vrm-companion/pluginservice'
-import * as ClipboardService from '../bindings/vrm-companion/clipboardservice'
-import * as SearchService from '../bindings/vrm-companion/searchservice'
-import type { PluginCommandEntry, PluginInfo, SearchItem } from '../bindings/vrm-companion/models'
+import * as WindowService from '../bindings/nowqsvrmcompanion/windowservice'
+import * as ConfigService from '../bindings/nowqsvrmcompanion/configservice'
+import * as PluginService from '../bindings/nowqsvrmcompanion/pluginservice'
+import * as ClipboardService from '../bindings/nowqsvrmcompanion/clipboardservice'
+import * as SearchService from '../bindings/nowqsvrmcompanion/searchservice'
+import type { PluginCommandEntry, PluginInfo, SearchItem } from '../bindings/nowqsvrmcompanion/models'
 
 interface PaletteItem {
   id: string
@@ -428,9 +428,11 @@ function move(index: number) {
 
 function commandArgs(item: PaletteItem): string {
   const q = query.value.trim()
-  const head = q.split(/\s+/)[0].replace(/^\//, '')
+  const firstToken = q.split(/\s+/)[0]
+  const head = firstToken.replace(/^\//, '')
   if (item.group === '插件' && head.toLowerCase() === item.keywords[0].toLowerCase()) {
-    return q.slice(head.length).trim()
+    // 按原始首 token（含 "/"）长度截取，避免剥掉 "/" 后少算 1 个字符。
+    return q.slice(firstToken.length).trim()
   }
   return ''
 }

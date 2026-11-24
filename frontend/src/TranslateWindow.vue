@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from 'vue'
 import { Events } from '@wailsio/runtime'
-import * as ConfigService from '../bindings/vrm-companion/configservice'
-import * as LLMService from '../bindings/vrm-companion/llmservice'
+import * as ConfigService from '../bindings/nowqsvrmcompanion/configservice'
+import * as LLMService from '../bindings/nowqsvrmcompanion/llmservice'
 import { store } from './stores/app'
 import TranslatePanel from './ui/TranslatePanel.vue'
 import { translateText } from './translate/translator'

@@ -2,34 +2,101 @@ package main
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/url"
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
-	"vrm-companion/llm"
-	"vrm-companion/settings"
+	"nowqsvrmcompanion/llm"
+	"nowqsvrmcompanion/settings"
 )
 
 // LLMService 是暴露给前端的 LLM 网关入口（Bindings）。
 type LLMService struct {
 	gw      *llm.Gateway
 	plugins *PluginService
+	skills  *SkillService
+	web     *WebSearchService
 }
 
 func (s *LLMService) Chat(req llm.ChatRequest) error {
-	if s.plugins != nil {
-		tools, exec := s.plugins.ToolBridge()
-		if len(tools) > 0 && exec != nil {
-			return s.gw.ChatWithTools(req, tools, exec)
+	// 带图片的对话直接走普通流式路径：视觉模型不需要工具，避免模型误选插件/技能。
+	if hasRecentImages(req.Messages) {
+		return s.gw.Chat(req)
+	}
+
+	var tools []llm.ToolDef
+	var execs []llm.ToolExecutor
+	seen := map[string]bool{}
+	addBridge := func(defs []llm.ToolDef, exec llm.ToolExecutor) {
+		if exec == nil || len(defs) == 0 {
+			return
+		}
+		added := false
+		for _, def := range defs {
+			if seen[def.Name] {
+				continue
+			}
+			seen[def.Name] = true
+			tools = append(tools, def)
+			added = true
+		}
+		if added {
+			execs = append(execs, exec)
 		}
 	}
-	return s.gw.Chat(req)
+	if s.plugins != nil {
+		defs, exec := s.plugins.ToolBridge()
+		addBridge(defs, exec)
+	}
+	if s.skills != nil {
+		defs, exec := s.skills.toolBridge()
+		addBridge(defs, exec)
+	}
+	if s.web != nil && needsWebSearch(req.Messages) {
+		defs, exec := s.web.toolBridge()
+		addBridge(defs, exec)
+	}
+	if len(tools) == 0 {
+		return s.gw.Chat(req)
+	}
+
+	exec := func(name string, args json.RawMessage) (string, error) {
+		var lastErr error
+		for _, fn := range execs {
+			out, err := fn(name, args)
+			if err == nil {
+				return out, nil
+			}
+			lastErr = err
+		}
+		if lastErr == nil {
+			lastErr = fmt.Errorf("未知工具: %s", name)
+		}
+		return "", lastErr
+	}
+	return s.gw.ChatWithTools(req, tools, exec)
+}
+
+// hasRecentImages 判断最近几条消息是否带图片（用于视觉轮次绕过工具调用）。
+func hasRecentImages(messages []llm.Message) bool {
+	start := len(messages) - 6
+	if start < 0 {
+		start = 0
+	}
+	for _, m := range messages[start:] {
+		if len(m.Images) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *LLMService) ListModels(providerID string) ([]llm.ModelInfo, error) {
@@ -90,7 +157,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	case "settings":
 		target = &s.settingsWin
 		opts = application.WebviewWindowOptions{
-			Name: "settings", Title: "设置 · VRM Companion",
+			Name: "settings", Title: "设置 · NowQsVRMCompanion",
 			Width: 420, Height: 620, Frameless: true, AlwaysOnTop: true,
 			DisableResize: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
@@ -100,8 +167,8 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	case "chat":
 		target = &s.chatWin
 		opts = application.WebviewWindowOptions{
-			Name: "chat", Title: "对话 · VRM Companion",
-			Width: 420, Height: 520, MinWidth: 320, MinHeight: 320,
+			Name: "chat", Title: "对话 · NowQsVRMCompanion",
+			Width: 860, Height: 680, MinWidth: 600, MinHeight: 480,
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
@@ -110,7 +177,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	case "translate":
 		target = &s.translateWin
 		opts = application.WebviewWindowOptions{
-			Name: "translate", Title: "翻译 · VRM Companion",
+			Name: "translate", Title: "翻译 · NowQsVRMCompanion",
 			Width: 440, Height: 480, MinWidth: 320, MinHeight: 300,
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
@@ -213,32 +280,58 @@ func (s *WindowService) ShowSettings() {
 	w.Focus()
 }
 
+// panelWin 在锁内读取面板窗口指针（ensureWindow 在锁内写入，避免快捷键并发触发时的读写竞态）。
+func (s *WindowService) panelWin(name string) *application.WebviewWindow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch name {
+	case "settings":
+		return s.settingsWin
+	case "chat":
+		return s.chatWin
+	case "translate":
+		return s.translateWin
+	case "palette":
+		return s.paletteWin
+	}
+	return nil
+}
+
 func (s *WindowService) HideSettings() {
-	if s.settingsWin != nil {
-		s.settingsWin.Hide()
+	if w := s.panelWin("settings"); w != nil {
+		w.Hide()
 	}
 }
 
 func (s *WindowService) ToggleSettings() {
-	if s.settingsWin != nil && s.settingsWin.IsVisible() {
-		s.settingsWin.Hide()
+	if w := s.panelWin("settings"); w != nil && w.IsVisible() {
+		w.Hide()
 		return
 	}
 	s.ShowSettings()
 }
 
-// ShowChat 打开对话窗口（可选定位到鼠标位置）。
-func (s *WindowService) ShowChat() { s.showPanel(s.ensureWindow("chat"), "chat") }
+// ShowChat 打开对话窗口（屏幕居中，避免大窗口超出工作区）。
+func (s *WindowService) ShowChat() {
+	w := s.ensureWindow("chat")
+	if w == nil {
+		return
+	}
+	w.Center()
+	w.Show()
+	w.Focus()
+	s.emitPanel("chat", true)
+}
 
 func (s *WindowService) HideChat() {
-	if s.chatWin != nil {
-		s.chatWin.Hide()
+	if w := s.panelWin("chat"); w != nil {
+		w.Hide()
 	}
 	s.emitPanel("chat", false)
 }
 
 func (s *WindowService) ToggleChat() {
-	if s.chatWin != nil && s.chatWin.IsVisible() {
+	if w := s.panelWin("chat"); w != nil && w.IsVisible() {
 		s.HideChat()
 		return
 	}
@@ -249,14 +342,14 @@ func (s *WindowService) ToggleChat() {
 func (s *WindowService) ShowTranslate() { s.showPanel(s.ensureWindow("translate"), "translate") }
 
 func (s *WindowService) HideTranslate() {
-	if s.translateWin != nil {
-		s.translateWin.Hide()
+	if w := s.panelWin("translate"); w != nil {
+		w.Hide()
 	}
 	s.emitPanel("translate", false)
 }
 
 func (s *WindowService) ToggleTranslate() {
-	if s.translateWin != nil && s.translateWin.IsVisible() {
+	if w := s.panelWin("translate"); w != nil && w.IsVisible() {
 		s.HideTranslate()
 		return
 	}
@@ -354,14 +447,14 @@ func (s *WindowService) ShowPalette() {
 }
 
 func (s *WindowService) HidePalette() {
-	if s.paletteWin != nil {
-		s.paletteWin.Hide()
+	if w := s.panelWin("palette"); w != nil {
+		w.Hide()
 	}
 	s.emitPanel("palette", false)
 }
 
 func (s *WindowService) TogglePalette() {
-	if s.paletteWin != nil && s.paletteWin.IsVisible() {
+	if w := s.panelWin("palette"); w != nil && w.IsVisible() {
 		s.HidePalette()
 		return
 	}
@@ -406,8 +499,13 @@ func (s *WindowService) showPanel(w *application.WebviewWindow, name string) {
 	if w == nil {
 		return
 	}
-	if s.cfg != nil && s.cfg.UI.OpenAtCursor {
-		s.placeNearCursor(w)
+	if s.cfg != nil {
+		settings.RLock()
+		openAtCursor := s.cfg.UI.OpenAtCursor
+		settings.RUnlock()
+		if openAtCursor {
+			s.placeNearCursor(w)
+		}
 	}
 	w.Show()
 	w.Focus()
@@ -525,7 +623,9 @@ func (v *VoiceService) Speak(text string) error {
 	if text == "" {
 		return nil
 	}
+	settings.RLock()
 	vs := v.cfg.Voice
+	settings.RUnlock()
 	vs.Normalize()
 	log.Printf("[TTS] Speak provider=%s len=%d vol=%d", vs.Provider, len(text), vs.Volume)
 
@@ -576,8 +676,17 @@ func (v *VoiceService) synthSAPI(text string, vs settings.VoiceSettings) ([]byte
 	if err != nil {
 		return nil, fmt.Errorf("启动 SAPI 合成失败: %w", err)
 	}
-	if err := handle.Wait(); err != nil {
-		return nil, fmt.Errorf("SAPI 合成失败: %w", err)
+	// 限时等待，避免 PowerShell/System.Speech 卡死导致 Speak 永久阻塞。
+	done := make(chan error, 1)
+	go func() { done <- handle.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			return nil, fmt.Errorf("SAPI 合成失败: %w", err)
+		}
+	case <-time.After(60 * time.Second):
+		_ = handle.Kill()
+		return nil, fmt.Errorf("SAPI 合成超时（60s）")
 	}
 	return os.ReadFile(path)
 }

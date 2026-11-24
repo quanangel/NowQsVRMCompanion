@@ -10,4 +10,19 @@ export default defineConfig({
     strictPort: true,
   },
   plugins: [vue(), wails("./bindings")],
+  build: {
+    // vendor-three（three.js + three-vrm）固有体积 ~750KB，属预期大小。
+    chunkSizeWarningLimit: 800,
+    rolldownOptions: {
+      output: {
+        // 大依赖拆独立 vendor 块：three/VRM 只由主窗口加载，且利于缓存复用。
+        codeSplitting: {
+          groups: [
+            { name: "vendor-three", test: /node_modules[\\/](three|@pixiv)[\\/]/ },
+            { name: "vendor-vue", test: /node_modules[\\/](@vue|vue|@wailsio)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
 });

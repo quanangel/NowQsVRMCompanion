@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/windows"
 )
 
 const createNoWindow = 0x08000000
@@ -123,12 +125,28 @@ func startProcess(cmd *exec.Cmd, text string) (processHandle, error) {
 }
 
 func openPath(path string) error {
-	return exec.Command("explorer", path).Start()
+	return shellOpen(path)
 }
 
-// openFile 用系统默认程序打开文件（隐藏控制台窗口）。
+// openFile 用系统默认程序打开文件。
+// 使用 ShellExecuteW 而非 cmd /c start：后者不会转义 cmd.exe 元字符，
+// 形如 "a&calc.exe" 的合法文件名会被当作命令分隔符执行任意命令（命令注入）。
 func openFile(path string) error {
-	cmd := exec.Command("cmd", "/c", "start", "", path)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
-	return cmd.Start()
+	return shellOpen(path)
+}
+
+// shellOpen 通过 shell32.ShellExecuteW 以默认关联打开文件/目录，不经过 cmd.exe。
+func shellOpen(path string) error {
+	verb, err := windows.UTF16PtrFromString("open")
+	if err != nil {
+		return err
+	}
+	file, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	if err := windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL); err != nil {
+		return fmt.Errorf("打开失败: %w", err)
+	}
+	return nil
 }

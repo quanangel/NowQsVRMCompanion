@@ -1,31 +1,198 @@
 import { store, pushMessage } from '../stores/app'
 import { PERSONA } from './persona'
 import { parseStream } from './protocol'
-import { chat, subscribeDeltas } from './llmClient'
+import { chat, subscribeDeltas, subscribeToolEvents } from './llmClient'
 import { getStage } from '../three/current'
 import { speak } from '../voice/tts'
-import type { Message } from '../../bindings/vrm-companion/llm/models'
+import type { Message } from '../../bindings/nowqsvrmcompanion/llm/models'
+import type { ChatActivity, ChatAttachment, ChatMessageView, ToolActivityEvent } from '../types'
 import { Events } from '@wailsio/runtime'
-import * as WindowService from '../../bindings/vrm-companion/windowservice'
-import * as PluginService from '../../bindings/vrm-companion/pluginservice'
+import * as WindowService from '../../bindings/nowqsvrmcompanion/windowservice'
+import * as PluginService from '../../bindings/nowqsvrmcompanion/pluginservice'
+import * as SkillService from '../../bindings/nowqsvrmcompanion/skillservice'
+import * as WebSearchService from '../../bindings/nowqsvrmcompanion/websearchservice'
 import { saveHistory } from '../history'
 
 const HISTORY_LIMIT = 20
 
+let activeSkillPrompt = ''
+let activeSkillName = ''
+
+function applyToolEvent(msg: ChatMessageView, e: ToolActivityEvent) {
+  if (!msg.activities) msg.activities = []
+  const existing = msg.activities.find((a) => a.id === e.id)
+  if (e.phase === 'start') {
+    if (!existing) {
+      msg.activities.push({
+        id: e.id,
+        kind: e.kind,
+        name: e.name,
+        arguments: e.arguments,
+        status: 'running',
+        startedAt: Date.now(),
+      })
+    }
+    return
+  }
+  const item: ChatActivity =
+    existing ??
+    ({
+      id: e.id,
+      kind: e.kind,
+      name: e.name,
+      arguments: e.arguments,
+      status: 'running',
+      startedAt: Date.now(),
+    } as ChatActivity)
+  if (!existing) msg.activities.push(item)
+  item.status = e.phase === 'error' ? 'error' : 'done'
+  if (e.result) item.result = e.result
+  if (e.error) item.error = e.error
+  if (e.durationMs !== undefined) item.durationMs = e.durationMs
+}
+
+function flashSkill(name: string) {
+  const hint = `已加载技能：${name}`
+  store.hint = hint
+  window.setTimeout(() => {
+    if (store.hint === hint) store.hint = ''
+  }, 3000)
+}
+
+function replyAssistant(text: string) {
+  pushMessage({ role: 'assistant', text })
+  void Events.Emit('ui:chat-reply', { text })
+  void saveHistory()
+}
+
+async function showSkills(): Promise<void> {
+  try {
+    const list = (await SkillService.ListSkills()) ?? []
+    if (list.length === 0) {
+      replyAssistant('暂无已安装技能。请在 设置 → 技能 中安装 zip，或把含 SKILL.md 的目录放入 %APPDATA%\\NowQsVRMCompanion\\skills\\。')
+      return
+    }
+    const lines = list.map((s) => {
+      const state = s.enabled ? '✅' : '⛔'
+      const desc = s.description ? `：${s.description}` : ''
+      return `${state} /skill ${s.id} — ${s.name}${desc}`
+    })
+    const current = activeSkillName ? `\n当前技能：${activeSkillName}（/skill off 关闭）` : ''
+    replyAssistant(`可用技能：\n${lines.join('\n')}${current}\n\n用法：/skill <id> [请求]；/skill off 关闭当前技能`)
+  } catch (e) {
+    replyAssistant(`读取技能失败：${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
 function toHistory(): Message[] {
+  const imageByMessage = new Map<number, string[]>()
+  let imageBudget = 4
+  for (let i = store.chat.messages.length - 1; i >= 0 && imageBudget > 0; i--) {
+    const m = store.chat.messages[i]
+    if (m.role !== 'user') continue
+    const imgs = (m.attachments ?? []).filter((a) => a.dataUrl).map((a) => a.dataUrl as string)
+    if (!imgs.length) continue
+    const use = imgs.slice(0, imageBudget)
+    imageByMessage.set(m.id, use)
+    imageBudget -= use.length
+  }
+
   const out: Message[] = []
-  for (const m of store.chat.messages) {
+  // 从最新往回取，保留最近 HISTORY_LIMIT*2 条（跳过错误/流式中的消息），再恢复时间顺序。
+  for (let i = store.chat.messages.length - 1; i >= 0; i--) {
+    const m = store.chat.messages[i]
     if (m.error || m.streaming) continue
-    out.push({ role: m.role, content: m.text })
+    let content = m.text
+    const attachText = (m.attachments ?? [])
+      .filter((a) => a.text)
+      .map((a) => `[附件 ${a.name}]\n${a.text}`)
+      .join('\n\n')
+    if (attachText) content += (content ? '\n\n' : '') + attachText
+    const imageNames = (m.attachments ?? []).filter((a) => a.dataUrl).map((a) => a.name)
+    if (imageNames.length) content += (content ? '\n' : '') + `[图片附件：${imageNames.join(', ')}]`
+    const images = imageByMessage.get(m.id)
+    out.push(images && images.length > 0 ? { role: m.role, content, images } : { role: m.role, content })
     if (out.length >= HISTORY_LIMIT * 2) break
   }
+  out.reverse()
   return out
 }
 
+function attachmentContext(attachments: ChatAttachment[]): string {
+  const parts: string[] = []
+  for (const a of attachments) {
+    if (a.text) {
+      parts.push(`--- 附件：${a.name} ---\n${a.text}`)
+    } else if (!a.dataUrl) {
+      parts.push(`[附件：${a.name}（${a.type || '未知类型'}，${a.size} 字节）]`)
+    }
+  }
+  return parts.join('\n\n')
+}
+
 export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): Promise<void> {
-  const text = raw.trim()
-  if (!text || store.ui.busy) return
+  let text = raw.trim()
+  const hasAttachments = store.chat.pendingAttachments.length > 0
+  if ((!text && !hasAttachments) || store.ui.busy) return
   store.chat.draft = ''
+
+  if (text === '/skills' || text === '/skill') {
+    await showSkills()
+    return
+  }
+
+  let skillPrompt = activeSkillPrompt
+  let activatedSkill = ''
+  if (text.startsWith('/skill ')) {
+    const rest = text.slice(6).trim()
+    const name = rest.split(/\s+/)[0] ?? ''
+    if (!name) {
+      await showSkills()
+      return
+    }
+    if (name === 'off' || name === 'clear' || name === '关闭') {
+      activeSkillPrompt = ''
+      activeSkillName = ''
+      replyAssistant('已关闭当前技能。')
+      return
+    }
+    const request = rest.slice(name.length).trim()
+    try {
+      activeSkillPrompt = await SkillService.GetSkillPrompt(name)
+      activeSkillName = name
+      skillPrompt = activeSkillPrompt
+      activatedSkill = name
+    } catch (e) {
+      replyAssistant(`技能加载失败：${e instanceof Error ? e.message : String(e)}`)
+      return
+    }
+    flashSkill(name)
+    if (!request) {
+      replyAssistant(`已启用技能「${name}」。直接说出你的请求即可，发送 /skill off 可关闭。`)
+      return
+    }
+    text = request
+  }
+
+  if (text === '/search' || text.startsWith('/search ')) {
+    const query = text.slice(7).trim()
+    if (!query) {
+      replyAssistant('用法：/search 关键词')
+      return
+    }
+    try {
+      const results = (await WebSearchService.Search(query, 5)) ?? []
+      if (results.length === 0) {
+        replyAssistant('没有找到相关结果，换个关键词试试。')
+        return
+      }
+      const lines = results.map((r, i) => `${i + 1}. [${r.title}](${r.url})\n   ${r.snippet}`)
+      replyAssistant(`联网搜索：${query}\n\n${lines.join('\n\n')}`)
+    } catch (e) {
+      replyAssistant(`搜索失败：${e instanceof Error ? e.message : String(e)}`)
+    }
+    return
+  }
 
   if (text === '/tr' || text.startsWith('/tr ')) {
     const payload = text.slice(3).trim()
@@ -39,29 +206,71 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
   if (text.startsWith('/')) {
     const name = text.slice(1).split(/\s+/)[0] ?? ''
     const args = text.slice(1 + name.length).trim()
+    const startedAt = Date.now()
+    const activity: ChatActivity = {
+      id: `manual-${startedAt}`,
+      kind: 'plugin',
+      name: `/${name}`,
+      arguments: args,
+      status: 'running',
+      startedAt,
+    }
+    const msg = pushMessage({ role: 'assistant', text: '', streaming: true, activities: [activity] })
+    store.ui.busy = true
+    let ok = false
     try {
       const res = await PluginService.InvokeCommand(name, args)
       const out = (res?.text ?? '').trim() || '（插件无输出）'
-      pushMessage({ role: 'assistant', text: out })
+      msg.text = out
+      activity.status = 'done'
+      activity.result = out
+      activity.durationMs = Date.now() - startedAt
       void Events.Emit('ui:chat-reply', { text: out })
       if (res?.speak || store.config.voice.ttsEnabled) {
-        void speak(out)
+        void speak(out).catch(() => undefined)
       }
-      void saveHistory()
+      ok = true
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      pushMessage({ role: 'assistant', text: `插件命令失败：${msg}`, error: msg })
+      const failure = e instanceof Error ? e.message : String(e)
+      msg.text = `插件命令失败：${failure}`
+      msg.error = failure
+      activity.status = 'error'
+      activity.error = failure
+      activity.durationMs = Date.now() - startedAt
+      void Events.Emit('ui:chat-reply', { text: msg.text })
+    } finally {
+      msg.streaming = false
+      store.ui.busy = false
+      if (ok) void saveHistory()
     }
     return
   }
 
+  const attachments = store.chat.pendingAttachments.slice()
+  store.chat.pendingAttachments = []
   const history = toHistory()
-  pushMessage({ role: 'user', text })
-  const msg = pushMessage({ role: 'assistant', text: '', streaming: true })
+  pushMessage({ role: 'user', text, attachments })
+  const initialActivities: ChatActivity[] = []
+  if (activatedSkill) {
+    initialActivities.push({
+      id: `skill-${Date.now()}`,
+      kind: 'skill',
+      name: activatedSkill,
+      result: '已加载技能说明到系统提示',
+      status: 'done',
+      startedAt: Date.now(),
+      durationMs: 0,
+    })
+  }
+  const msg = pushMessage({ role: 'assistant', text: '', streaming: true, activities: initialActivities })
 
   store.ui.busy = true
 
   let outgoing = text
+  const attachContext = attachmentContext(attachments)
+  if (attachContext) outgoing = outgoing ? `${outgoing}\n\n${attachContext}` : attachContext
+  const images = attachments.filter((a) => a.dataUrl).map((a) => a.dataUrl as string)
+  if (!outgoing && images.length > 0) outgoing = '请直接描述附件图片的内容。'
   try {
     const revised = await PluginService.BeforeSend(text)
     if (revised && revised.trim()) outgoing = revised
@@ -69,6 +278,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
     /* 插件钩子失败不阻塞对话 */
   }
 
+  const requestId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   let buffer = ''
   let appliedMotions = 0
 
@@ -90,14 +300,20 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
       }
     }
     if (d.error) msg.error = d.error
-  })
+  }, requestId)
+  const offTool = subscribeToolEvents((e) => applyToolEvent(msg, e), requestId)
 
   try {
-    await chat([{ role: 'system', content: PERSONA }, ...history, { role: 'user', content: outgoing }])
+    const messages: Message[] = [{ role: 'system', content: PERSONA }]
+    if (skillPrompt) messages.push({ role: 'system', content: skillPrompt })
+    messages.push(...history)
+    messages.push({ role: 'user', content: outgoing, images: images.length > 0 ? images : undefined })
+    await chat(messages, '', requestId)
   } catch (e) {
     msg.error = e instanceof Error ? e.message : String(e)
   } finally {
     off()
+    offTool()
     store.ui.busy = false
     msg.streaming = false
     if (!msg.text.trim()) {

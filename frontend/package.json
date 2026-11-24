@@ -1,5 +1,5 @@
 {
-  "name": "frontend",
+  "name": "nowqsvrmcompanion-frontend",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -11,10 +11,9 @@
   },
   "dependencies": {
     "@pixiv/three-vrm": "^3.5.5",
-    "@wailsio/runtime": "latest",
+    "@wailsio/runtime": "3.0.0-beta.34",
     "three": "^0.186.1",
-    "vue": "^3.2.45",
-    "zustand": "^5.0.16"
+    "vue": "^3.2.45"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.0",

@@ -5,13 +5,13 @@ version: '3'
 
 # This information is used to generate the build assets.
 info:
-  companyName: "My Company" # The name of the company
-  productName: "My Product" # The name of the application
-  productIdentifier: "com.mycompany.myproduct" # The unique product identifier
-  description: "A program that does X" # The application description
-  copyright: "(c) 2025, My Company" # Copyright text
-  comments: "Some Product Comments" # Comments
-  version: "0.0.1" # The application version
+  companyName: "NowQs" # The name of the company
+  productName: "NowQsVRMCompanion" # The name of the application
+  productIdentifier: "com.nowqs.nowqsvrmcompanion" # The unique product identifier
+  description: "VRM 桌面伴侣：本地/云端 LLM 对话、语音输入输出、技能与插件" # The application description
+  copyright: "(c) 2026, NowQs" # Copyright text
+  comments: "Desktop companion agent with VRM avatar" # Comments
+  version: "0.53.0" # The application version
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension
   #                               # If not set and Assets.car exists, defaults to "appicon"
@@ -84,4 +84,4 @@ fileAssociations:
 
 # Other data
 other:
-  - name: My Other Data
+  - name: NowQsVRMCompanion

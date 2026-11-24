@@ -3,24 +3,22 @@ import type { ParsedReply } from '../types'
 const EMOTIONS = new Set(['happy', 'angry', 'sad', 'relaxed', 'surprised', 'neutral'])
 const MOTIONS = new Set(['nod', 'shake', 'wave'])
 
-const EMOTION_RE = /^\s*\[(?:emotion|e)\s*:\s*([a-zA-Z]+)\s*\]\s*/i
+const EMOTION_RE = /\[(?:emotion|e)\s*:\s*([a-zA-Z]+)\s*\]/gi
 const MOTION_RE = /\[(?:motion|m)\s*:\s*([a-zA-Z]+)\s*\]/gi
 
 /**
- * 解析流式累积缓冲区中的前缀标签协议：
- *   [emotion:happy][motion:wave]你好
+ * 解析流式累积缓冲区中的情绪/动作标签（允许出现在任意位置，兼容模型把标签写到句中）。
  * 返回时已剥离标签的可见文本。
  */
 export function parseStream(buffer: string): ParsedReply {
   let text = buffer
   let emotion: string | undefined
 
-  const em = EMOTION_RE.exec(text)
-  if (em) {
-    const name = em[1].toLowerCase()
-    if (EMOTIONS.has(name)) emotion = name
-    text = text.slice(em[0].length)
-  }
+  text = text.replace(EMOTION_RE, (_m, name: string) => {
+    const n = name.toLowerCase()
+    if (EMOTIONS.has(n)) emotion = n
+    return ''
+  })
 
   const motions: string[] = []
   text = text.replace(MOTION_RE, (_m, name: string) => {
@@ -29,7 +27,7 @@ export function parseStream(buffer: string): ParsedReply {
     return ''
   })
 
-  return { emotion, motions, text: text.trimStart() }
+  return { emotion, motions, text: text.replace(/\n{3,}/g, '\n\n').trimStart() }
 }
 
 export function stripTags(text: string): string {

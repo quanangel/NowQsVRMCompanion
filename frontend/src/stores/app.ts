@@ -1,8 +1,8 @@
 import { reactive } from 'vue'
-import type { ChatMessageView } from '../types'
-import type { GatewayState } from '../../bindings/vrm-companion/llm/models'
-import type { ProviderConfig, VoiceSettings, TranslateSettings } from '../../bindings/vrm-companion/settings/models'
-import type { AppConfigView } from '../../bindings/vrm-companion/models'
+import type { ChatAttachment, ChatMessageView } from '../types'
+import type { GatewayState } from '../../bindings/nowqsvrmcompanion/llm/models'
+import type { ProviderConfig, VoiceSettings, TranslateSettings } from '../../bindings/nowqsvrmcompanion/settings/models'
+import type { AppConfigView, SessionSummary } from '../../bindings/nowqsvrmcompanion/models'
 
 export const store = reactive({
   ready: false,
@@ -21,6 +21,9 @@ export const store = reactive({
   chat: {
     messages: [] as ChatMessageView[],
     draft: '',
+    sessionId: '',
+    sessions: [] as SessionSummary[],
+    pendingAttachments: [] as ChatAttachment[],
   },
   translate: {
     active: false,

@@ -25,6 +25,40 @@ export interface AsrRecognizer {
 }
 
 /**
+ * HistoryActivity 持久化的工具/技能执行记录。
+ */
+export interface HistoryActivity {
+    "id": string;
+
+    /**
+     * skill | plugin | tool
+     */
+    "kind": string;
+    "name": string;
+    "arguments"?: string;
+    "result"?: string;
+    "error"?: string;
+
+    /**
+     * running | done | error
+     */
+    "status": string;
+    "durationMs"?: number;
+}
+
+/**
+ * HistoryAttachment 持久化的附件（图片保存 data URL，文本保存正文）。
+ */
+export interface HistoryAttachment {
+    "id": string;
+    "name": string;
+    "type"?: string;
+    "size"?: number;
+    "dataUrl"?: string;
+    "text"?: string;
+}
+
+/**
  * HistoryItem 持久化的对话条目（简化字段，不含运行时状态）。
  */
 export interface HistoryItem {
@@ -33,6 +67,8 @@ export interface HistoryItem {
     "provider"?: string;
     "kind"?: string;
     "ts": number;
+    "activities"?: HistoryActivity[] | null;
+    "attachments"?: HistoryAttachment[] | null;
 }
 
 export interface PluginCommand {
@@ -124,12 +160,56 @@ export interface SearchItem {
 }
 
 /**
+ * Session 是一段独立保存的对话。
+ */
+export interface Session {
+    "id": string;
+    "title": string;
+    "createdAt": number;
+    "updatedAt": number;
+    "messages": HistoryItem[] | null;
+}
+
+/**
+ * SessionList 是会话列表 + 当前会话 ID。
+ */
+export interface SessionList {
+    "current": string;
+    "sessions": SessionSummary[] | null;
+}
+
+/**
+ * SessionSummary 是会话列表中的一条摘要。
+ */
+export interface SessionSummary {
+    "id": string;
+    "title": string;
+    "preview": string;
+    "createdAt": number;
+    "updatedAt": number;
+    "count": number;
+}
+
+/**
  * ShortcutStatus 描述一个快捷键的注册结果。
  */
 export interface ShortcutStatus {
     "action": string;
     "accelerator": string;
     "ok": boolean;
+    "error": string;
+}
+
+/**
+ * SkillInfo 是设置页/对话中使用的一条技能信息。
+ */
+export interface SkillInfo {
+    "id": string;
+    "name": string;
+    "description": string;
+    "version": string;
+    "enabled": boolean;
+    "path": string;
     "error": string;
 }
 
@@ -160,4 +240,14 @@ export interface VoicevoxStyleInfo {
     "speakerName": string;
     "styleName": string;
     "styleId": number;
+}
+
+/**
+ * WebSearchResult 是一条联网搜索结果。
+ */
+export interface WebSearchResult {
+    "title": string;
+    "url": string;
+    "snippet": string;
+    "published"?: string;
 }

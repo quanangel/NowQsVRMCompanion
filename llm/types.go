@@ -3,12 +3,13 @@ package llm
 import (
 	"encoding/json"
 
-	"vrm-companion/settings"
+	"nowqsvrmcompanion/settings"
 )
 
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role    string   `json:"role"`
+	Content string   `json:"content,omitempty"`
+	Images  []string `json:"images,omitempty"` // data URL（OpenAI）或 base64（Ollama），由 provider 转换
 }
 
 type ModelInfo struct {
@@ -27,8 +28,9 @@ type Delta struct {
 }
 
 type ChatRequest struct {
-	Messages []Message `json:"messages"`
-	Model    string    `json:"model,omitempty"`
+	Messages  []Message `json:"messages"`
+	Model     string    `json:"model,omitempty"`
+	RequestID string    `json:"requestId,omitempty"` // 前端生成，用于跨窗口流式事件过滤；为空时网关自动生成
 }
 
 // ToolDef 提供给模型的工具定义（JSON Schema 参数）。
@@ -42,6 +44,19 @@ type ToolDef struct {
 type ToolCall struct {
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"` // JSON 对象字符串
+}
+
+// ToolEvent 是工具执行过程事件（经 Events("llm:tool") 推送）。
+type ToolEvent struct {
+	ID         string `json:"id"`
+	RequestID  string `json:"requestId,omitempty"` // 所属对话请求，供前端跨窗口过滤
+	Phase      string `json:"phase"`               // start | done | error
+	Kind       string `json:"kind"`                // skill | plugin | tool
+	Name       string `json:"name"`
+	Arguments  string `json:"arguments,omitempty"`
+	Result     string `json:"result,omitempty"`
+	Error      string `json:"error,omitempty"`
+	DurationMs int64  `json:"durationMs,omitempty"`
 }
 
 // ChatResult 非流式结果。

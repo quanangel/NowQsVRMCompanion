@@ -2,16 +2,18 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { store } from '../stores/app'
-import * as ConfigService from '../../bindings/vrm-companion/configservice'
-import * as LLMService from '../../bindings/vrm-companion/llmservice'
-import * as VoiceService from '../../bindings/vrm-companion/voiceservice'
-import * as WindowService from '../../bindings/vrm-companion/windowservice'
-import * as ShortcutService from '../../bindings/vrm-companion/shortcutservice'
-import * as AsrService from '../../bindings/vrm-companion/asrservice'
-import * as PluginService from '../../bindings/vrm-companion/pluginservice'
+import * as ConfigService from '../../bindings/nowqsvrmcompanion/configservice'
+import * as LLMService from '../../bindings/nowqsvrmcompanion/llmservice'
+import * as VoiceService from '../../bindings/nowqsvrmcompanion/voiceservice'
+import * as WindowService from '../../bindings/nowqsvrmcompanion/windowservice'
+import * as ShortcutService from '../../bindings/nowqsvrmcompanion/shortcutservice'
+import * as AsrService from '../../bindings/nowqsvrmcompanion/asrservice'
+import * as PluginService from '../../bindings/nowqsvrmcompanion/pluginservice'
+import * as SkillService from '../../bindings/nowqsvrmcompanion/skillservice'
+import * as WebSearchService from '../../bindings/nowqsvrmcompanion/websearchservice'
 import { startRecording, stopRecording } from '../voice/recorder'
-import type { ProviderConfig } from '../../bindings/vrm-companion/settings/models'
-import type { VoiceInfo, VoicevoxStyleInfo, AsrRecognizer, PluginInfo } from '../../bindings/vrm-companion/models'
+import type { ProviderConfig } from '../../bindings/nowqsvrmcompanion/settings/models'
+import type { VoiceInfo, VoicevoxStyleInfo, AsrRecognizer, PluginInfo, SkillInfo } from '../../bindings/nowqsvrmcompanion/models'
 import { speak } from '../voice/tts'
 import { langLabel } from '../translate/translator'
 import { clearHistory } from '../history'
@@ -27,6 +29,10 @@ const recognizers = ref<AsrRecognizer[]>([])
 const plugins = ref<PluginInfo[]>([])
 const pluginError = ref('')
 const toolsEnabled = ref(false)
+const skills = ref<SkillInfo[]>([])
+const skillError = ref('')
+const skillsAutoUse = ref(false)
+const webSearchEnabled = ref(true)
 const autostart = ref(false)
 const apiKeyInput = ref('')
 const unsubs: Array<() => void> = []
@@ -38,7 +44,10 @@ watch(
     if (voices.value.length === 0) void loadVoices()
     if (recognizers.value.length === 0) void loadRecognizers()
     if (plugins.value.length === 0) void loadPlugins()
+    if (skills.value.length === 0) void loadSkills()
     void PluginService.ToolsEnabled().then((v) => (toolsEnabled.value = !!v)).catch(() => undefined)
+    void SkillService.AutoUse().then((v) => (skillsAutoUse.value = !!v)).catch(() => undefined)
+    void WebSearchService.Enabled().then((v) => (webSearchEnabled.value = !!v)).catch(() => undefined)
     void ConfigService.IsAutostart().then((v) => (autostart.value = !!v)).catch(() => undefined)
     if (store.config.voice.provider === 'voicevox') void loadVoicevoxStyles()
     fixAsrProvider()
@@ -72,7 +81,11 @@ function notifyChanged() {
 async function closePanel() {
   if (props.standalone) {
     void Events.Emit('ui:settings-closed', {})
-    await WindowService.HideSettings()
+    try {
+      await WindowService.HideSettings()
+    } catch {
+      /* ignore */
+    }
   } else {
     store.ui.settingsOpen = false
   }
@@ -160,6 +173,87 @@ async function openPluginSettings(p: PluginInfo) {
     await WindowService.ShowPluginSettings(p.id, p.name)
   } catch (e) {
     pluginError.value = `打开插件设置失败：${e}`
+  }
+}
+
+async function loadSkills(refresh = false) {
+  skillError.value = ''
+  try {
+    skills.value = (refresh ? await SkillService.Reload() : await SkillService.ListSkills()) ?? []
+  } catch (e) {
+    skillError.value = `读取技能失败：${e}`
+  }
+}
+
+async function toggleSkill(sk: SkillInfo, enabled: boolean) {
+  try {
+    await SkillService.SetEnabled(sk.id, enabled)
+    await loadSkills()
+  } catch (e) {
+    skillError.value = String(e)
+  }
+}
+
+async function saveSkillsAutoUse() {
+  try {
+    await SkillService.SetAutoUse(skillsAutoUse.value)
+  } catch (e) {
+    skillError.value = String(e)
+  }
+}
+
+async function saveWebSearchEnabled() {
+  try {
+    await WebSearchService.SetEnabled(webSearchEnabled.value)
+    flash(webSearchEnabled.value ? '已开启联网搜索' : '已关闭联网搜索')
+  } catch (e) {
+    webSearchEnabled.value = !webSearchEnabled.value
+    skillError.value = String(e)
+  }
+}
+
+async function openSkillsDir() {
+  try {
+    await SkillService.OpenSkillsDir()
+  } catch (e) {
+    skillError.value = String(e)
+  }
+}
+
+async function installSkillZip(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  busy.value = true
+  try {
+    const buf = new Uint8Array(await file.arrayBuffer())
+    let bin = ''
+    const step = 0x8000
+    for (let i = 0; i < buf.length; i += step) {
+      bin += String.fromCharCode(...buf.subarray(i, i + step))
+    }
+    const id = await SkillService.InstallZipBase64(file.name, btoa(bin))
+    await loadSkills(true)
+    flash(`已安装技能：${id}`)
+  } catch (err) {
+    skillError.value = `安装失败：${err}`
+  } finally {
+    busy.value = false
+  }
+}
+
+async function deleteSkill(sk: SkillInfo) {
+  if (!window.confirm(`确定删除技能「${sk.name}」？此操作不可撤销。`)) return
+  busy.value = true
+  try {
+    await SkillService.DeleteSkill(sk.id)
+    await loadSkills()
+    flash(`已删除技能：${sk.name}`)
+  } catch (e) {
+    skillError.value = `删除失败：${e}`
+  } finally {
+    busy.value = false
   }
 }
 
@@ -271,14 +365,22 @@ function loadProvider(id: string) {
 }
 
 async function refreshGateway() {
-  store.gateway = await LLMService.GetState()
-  loadProvider(store.gateway.activeProvider)
+  try {
+    store.gateway = await LLMService.GetState()
+    loadProvider(store.gateway.activeProvider)
+  } catch (e) {
+    flash(`读取模型状态失败：${e}`)
+  }
 }
 
 async function refreshConfig() {
-  store.config = await ConfigService.GetView()
-  store.avatars = (await ConfigService.ListAvatarModels()) ?? []
-  store.hasAvatar = store.avatars.length > 0
+  try {
+    store.config = await ConfigService.GetView()
+    store.avatars = (await ConfigService.ListAvatarModels()) ?? []
+    store.hasAvatar = store.avatars.length > 0
+  } catch (e) {
+    flash(`读取配置失败：${e}`)
+  }
 }
 
 function flash(msg: string) {
@@ -309,6 +411,8 @@ async function setChannel(kind: string) {
     await LLMService.SetChannel(kind)
     await refreshGateway()
     notifyChanged()
+  } catch (e) {
+    flash(`切换通道失败：${e}`)
   } finally {
     busy.value = false
   }
@@ -321,6 +425,8 @@ async function selectProvider(id: string) {
     await LLMService.SetProvider(id)
     await refreshGateway()
     notifyChanged()
+  } catch (e) {
+    flash(`切换服务商失败：${e}`)
   } finally {
     busy.value = false
   }
@@ -333,6 +439,8 @@ async function toggleOffline(e: Event) {
     await LLMService.SetOfflineOnly(on)
     await refreshGateway()
     notifyChanged()
+  } catch (e) {
+    flash(`设置仅本地失败：${e}`)
   } finally {
     busy.value = false
   }
@@ -367,25 +475,33 @@ async function loadModelList() {
     const list = await LLMService.ListModels(editing.id)
     modelSuggestions.value = (list ?? []).map((m) => m.id)
     flash(list?.length ? `找到 ${list.length} 个模型` : '未找到模型（服务未运行？）')
+  } catch (e) {
+    flash(`列出模型失败：${e}`)
   } finally {
     busy.value = false
   }
 }
 
-async function saveVoice() {
+async function saveVoice(): Promise<boolean> {
   store.ui.speaking = false
   const payload = JSON.parse(JSON.stringify(store.config.voice)) as typeof store.config.voice
   const typed = apiKeyInput.value.trim()
   if (typed) payload.openai.apiKey = typed
-  await ConfigService.SaveVoice(payload)
-  const view = await ConfigService.GetView()
-  store.config.voice = view.voice
-  apiKeyInput.value = ''
-  notifyChanged()
+  try {
+    await ConfigService.SaveVoice(payload)
+    const view = await ConfigService.GetView()
+    store.config.voice = view.voice
+    apiKeyInput.value = ''
+    notifyChanged()
+    return true
+  } catch (e) {
+    flash(`保存语音设置失败：${e instanceof Error ? e.message : e}`)
+    return false
+  }
 }
 
 async function testVoice() {
-  await saveVoice()
+  if (!(await saveVoice())) return
   busy.value = true
   try {
     await speak('你好，我是小伴。')
@@ -398,8 +514,12 @@ async function testVoice() {
 }
 
 async function saveTranslate() {
-  await ConfigService.SaveTranslate(store.config.translate.targetLang, store.config.translate.autoSpeak)
-  notifyChanged()
+  try {
+    await ConfigService.SaveTranslate(store.config.translate.targetLang, store.config.translate.autoSpeak)
+    notifyChanged()
+  } catch (e) {
+    flash(`保存翻译设置失败：${e}`)
+  }
 }
 
 const scalePct = computed({
@@ -410,10 +530,14 @@ const scalePct = computed({
 })
 
 async function saveView() {
-  await ConfigService.SaveView(JSON.parse(JSON.stringify(store.config.view)))
-  const view = await ConfigService.GetView()
-  store.config.view = view.view
-  notifyChanged()
+  try {
+    await ConfigService.SaveView(JSON.parse(JSON.stringify(store.config.view)))
+    const view = await ConfigService.GetView()
+    store.config.view = view.view
+    notifyChanged()
+  } catch (e) {
+    flash(`保存显示设置失败：${e}`)
+  }
 }
 
 async function resetView() {
@@ -422,17 +546,25 @@ async function resetView() {
 }
 
 async function saveIdle() {
-  await ConfigService.SaveIdle(JSON.parse(JSON.stringify(store.config.idle)))
-  const view = await ConfigService.GetView()
-  store.config.idle = view.idle
-  notifyChanged()
+  try {
+    await ConfigService.SaveIdle(JSON.parse(JSON.stringify(store.config.idle)))
+    const view = await ConfigService.GetView()
+    store.config.idle = view.idle
+    notifyChanged()
+  } catch (e) {
+    flash(`保存待机设置失败：${e}`)
+  }
 }
 
 async function saveUI() {
-  await ConfigService.SaveUI(JSON.parse(JSON.stringify(store.config.ui)))
-  const view = await ConfigService.GetView()
-  store.config.ui = view.ui
-  notifyChanged()
+  try {
+    await ConfigService.SaveUI(JSON.parse(JSON.stringify(store.config.ui)))
+    const view = await ConfigService.GetView()
+    store.config.ui = view.ui
+    notifyChanged()
+  } catch (e) {
+    flash(`保存界面设置失败：${e}`)
+  }
 }
 
 function previewNap() {
@@ -490,8 +622,12 @@ async function resetShortcuts() {
 }
 
 async function pickAvatarFile() {
-  await ConfigService.OpenModelsDir()
-  flash('把 .vrm 文件放入目录后，点击刷新列表')
+  try {
+    await ConfigService.OpenModelsDir()
+    flash('把 .vrm 文件放入目录后，点击刷新列表')
+  } catch (e) {
+    flash(`打开目录失败：${e}`)
+  }
 }
 </script>
 
@@ -722,7 +858,7 @@ async function pickAvatarFile() {
             </label>
           </div>
           <div v-if="plugins.length === 0" class="hint">
-            暂无插件。目录：%APPDATA%\vrm-companion\plugins\&lt;id&gt;\manifest.json
+            暂无插件。目录：%APPDATA%\NowQsVRMCompanion\plugins\&lt;id&gt;\manifest.json
           </div>
           <div v-for="p in plugins" :key="p.id" class="plugin-card">
             <div class="provider-item" :class="{ on: p.enabled }">
@@ -747,6 +883,64 @@ async function pickAvatarFile() {
           <div class="hint">
             插件以独立进程运行；每个插件在主界面最多显示 1 个按钮（默认隐藏），可在插件「设置」中开启并绑定快捷键；命令可在对话输入 /命令 或命令面板（Ctrl+Shift+Space）执行
           </div>
+        </section>
+
+        <section class="sec">
+          <h3>技能</h3>
+          <div class="row">
+            <label class="check">
+              <input type="checkbox" v-model="skillsAutoUse" :disabled="busy" @change="saveSkillsAutoUse" />
+              允许模型自动选择技能
+            </label>
+            <span class="hint">关闭后仍可在对话输入 /skill &lt;id&gt; &lt;请求&gt; 手动调用</span>
+          </div>
+          <div class="row">
+            <button class="mini-btn" :disabled="busy" @click="loadSkills(true)">刷新</button>
+            <button class="mini-btn" :disabled="busy" @click="openSkillsDir">打开目录</button>
+            <label class="mini-btn" :style="{ opacity: busy ? 0.5 : 1 }">
+              安装 zip
+              <input type="file" accept=".zip" style="display: none" :disabled="busy" @change="installSkillZip" />
+            </label>
+          </div>
+          <div v-if="skills.length === 0" class="hint">
+            暂无技能。技能是包含 SKILL.md 的目录，也可打包成 zip 安装到 %APPDATA%\NowQsVRMCompanion\skills\&lt;id&gt;\
+          </div>
+          <div v-for="sk in skills" :key="sk.id" class="plugin-card">
+            <div class="provider-item" :class="{ on: sk.enabled }">
+              <label class="check">
+                <input
+                  type="checkbox"
+                  :checked="sk.enabled"
+                  :disabled="busy || !!sk.error"
+                  @change="toggleSkill(sk, ($event.target as HTMLInputElement).checked)"
+                />
+                {{ sk.name }}
+                <span class="p-fb">v{{ sk.version }}</span>
+              </label>
+              <span class="p-fb plugin-commands">{{ sk.description }}</span>
+              <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="deleteSkill(sk)">删除</button>
+            </div>
+            <div class="hint">使用：/skill {{ sk.id }} &lt;你的请求&gt;</div>
+          </div>
+          <div v-if="skillError" class="hint" style="color: #ffb4b4">{{ skillError }}</div>
+          <div v-for="sk in skills.filter((x) => x.error)" :key="sk.id + '-err'" class="hint" style="color: #ffb4b4">
+            {{ sk.name || sk.id }}：{{ sk.error }}
+          </div>
+          <div class="hint">
+            技能格式：SKILL.md（YAML frontmatter：name/description/version）+ 正文说明；对话中用 /skill 调用，或开启自动选择后由模型决定
+          </div>
+        </section>
+
+        <section class="sec">
+          <h3>联网搜索</h3>
+          <div class="row">
+            <label class="check">
+              <input type="checkbox" v-model="webSearchEnabled" :disabled="busy" @change="saveWebSearchEnabled" />
+              允许联网搜索（Bing）
+            </label>
+            <span class="hint">开启后模型可调用 web_search；也可在对话输入 /search 关键词</span>
+          </div>
+          <div class="hint">搜索请求会发送到 Bing；不需要 Chrome/Playwright，使用的是轻量 RSS 搜索。</div>
         </section>
 
         <section class="sec">

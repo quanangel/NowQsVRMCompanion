@@ -1,7 +1,9 @@
 let ctx: AudioContext | null = null
-let source: AudioBufferSourceNode | null = null
-let rafId = 0
 let levelCb: ((rms: number, low: number, mid: number, high: number) => void) | null = null
+// seq 单调递增：标识“最新一次播放意图”。decodeAudioData 是异步的，期间若有更新的
+// playWav/stopPlayback，旧的调用在解码完成后会因 seq 不匹配而放弃，避免双播/RAF 泄漏。
+let seq = 0
+let active: { seq: number; cancel: () => void } | null = null
 
 function ensureContext(): AudioContext {
   if (!ctx || ctx.state === 'closed') {
@@ -30,7 +32,7 @@ function base64ToBytes(b64: string): Uint8Array {
 
 /**
  * 播放 base64 WAV，并用 AnalyserNode 实时把 RMS 回调给调用方（驱动口型）。
- * 返回的 Promise 在播放结束/被打断时 resolve。
+ * 返回的 Promise 在播放结束/被打断时 resolve。并发调用时只有最新一次真正出声。
  */
 export async function playWav(
   base64: string,
@@ -38,7 +40,13 @@ export async function playWav(
   onLevel: (rms: number, low: number, mid: number, high: number) => void,
   onEnded?: () => void,
 ): Promise<void> {
-  stopPlayback()
+  const mySeq = ++seq
+  // 打断上一条播放（resolve 其 Promise），但不动 seq。
+  if (active) {
+    const prev = active
+    active = null
+    prev.cancel()
+  }
 
   const ac = ensureContext()
   void ac.resume()
@@ -46,6 +54,9 @@ export async function playWav(
   const copy = new ArrayBuffer(bytes.byteLength)
   new Uint8Array(copy).set(bytes)
   const buffer = await ac.decodeAudioData(copy)
+
+  // 解码期间已被更新的播放/停止取代：放弃本次（Promise 直接 resolve）。
+  if (mySeq !== seq) return
 
   const src = ac.createBufferSource()
   src.buffer = buffer
@@ -57,7 +68,6 @@ export async function playWav(
   analyser.connect(gain)
   gain.connect(ac.destination)
 
-  source = src
   levelCb = onLevel
   const data = new Uint8Array(analyser.fftSize)
   const freq = new Uint8Array(analyser.frequencyBinCount)
@@ -69,6 +79,9 @@ export async function playWav(
     return end > from ? sum / (end - from) / 255 : 0
   }
 
+  // 本次播放私有的 RAF 句柄与结束标志，杜绝跨调用覆盖/泄漏。
+  let rafId = 0
+  let finished = false
   const tick = () => {
     analyser.getByteTimeDomainData(data)
     analyser.getByteFrequencyData(freq)
@@ -83,33 +96,45 @@ export async function playWav(
   }
 
   await new Promise<void>((resolve) => {
-    src.onended = () => {
-      stopPlayback()
-      onEnded?.()
+    const cleanup = (natural: boolean) => {
+      if (finished) return
+      finished = true
+      cancelAnimationFrame(rafId)
+      rafId = 0
+      try {
+        src.onended = null
+        src.stop()
+      } catch {
+        /* already stopped */
+      }
+      try {
+        src.disconnect()
+        analyser.disconnect()
+        gain.disconnect()
+      } catch {
+        /* ignore */
+      }
+      if (active && active.seq === mySeq) active = null
+      levelCb?.(0, 0, 0, 0)
+      levelCb = null
+      if (natural) onEnded?.()
       resolve()
     }
+    src.onended = () => cleanup(true)
+    active = { seq: mySeq, cancel: () => cleanup(false) }
     src.start()
     tick()
   })
 }
 
 export function stopPlayback(): void {
-  cancelAnimationFrame(rafId)
-  rafId = 0
-  if (source) {
-    try {
-      source.onended = null
-      source.stop()
-    } catch {
-      /* already stopped */
-    }
-    try {
-      source.disconnect()
-    } catch {
-      /* ignore */
-    }
-    source = null
+  seq++ // 使正在解码的 playWav 失效
+  if (active) {
+    const prev = active
+    active = null
+    prev.cancel()
+  } else {
+    levelCb?.(0, 0, 0, 0)
+    levelCb = null
   }
-  levelCb?.(0, 0, 0, 0)
-  levelCb = null
 }

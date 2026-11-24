@@ -20,7 +20,7 @@ func (p *OpenAICompatProvider) ChatOnce(ctx context.Context, req ChatRequest, to
 
 	body := map[string]any{
 		"model":    model,
-		"messages": req.Messages,
+		"messages": openAIMessages(req.Messages),
 		"stream":   false,
 	}
 	if len(tools) > 0 {

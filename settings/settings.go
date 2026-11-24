@@ -3,10 +3,23 @@ package settings
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
+
+// cfgMu 是共享 Config 的全局读写锁。所有对 Config 字段的读写、以及 Save 的序列化
+// 都应持有它，避免跨服务数据竞争与 marshal 期间的撕裂读。
+// 锁顺序约定：服务自身 mutex（外层）→ cfgMu（内层）；Save 只取 cfgMu 读锁。
+// 写入方须在调用 Save 之前释放 cfgMu 写锁（Save 内部会取读锁，不可重入）。
+var cfgMu sync.RWMutex
+
+func Lock()    { cfgMu.Lock() }
+func Unlock()  { cfgMu.Unlock() }
+func RLock()   { cfgMu.RLock() }
+func RUnlock() { cfgMu.RUnlock() }
 
 type ProviderConfig struct {
 	ID      string `json:"id"`
@@ -32,6 +45,8 @@ type Config struct {
 	Shortcuts ShortcutSettings  `json:"shortcuts"`
 	UI        UISettings        `json:"ui"`
 	Plugins   PluginSettings    `json:"plugins"`
+	Skills    SkillSettings     `json:"skills"`
+	WebSearch WebSearchSettings `json:"webSearch"`
 	Autostart bool              `json:"autostart"`
 	LLM       LLMSettings       `json:"llm"`
 	Voice     VoiceSettings     `json:"voice"`
@@ -114,6 +129,56 @@ func (p *PluginSettings) SetShortcut(id, accelerator string) {
 		return
 	}
 	p.Shortcuts[id] = accelerator
+}
+
+// SkillSettings 技能的启用状态与自动调用开关（默认全部启用，禁用项列入 Disabled）。
+type SkillSettings struct {
+	Disabled []string `json:"disabled"`
+	AutoUse  bool     `json:"autoUse"` // 允许模型通过工具调用自动选择技能
+	Seeded   []string `json:"seeded"`  // 已播种的内置技能，避免删除后反复恢复
+}
+
+// WebSearchSettings 控制原生的 Bing RSS 联网搜索工具。
+type WebSearchSettings struct {
+	Enabled bool `json:"enabled"`
+}
+
+func (s *SkillSettings) IsSeeded(id string) bool {
+	for _, v := range s.Seeded {
+		if v == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *SkillSettings) SetSeeded(id string) {
+	if s.IsSeeded(id) {
+		return
+	}
+	s.Seeded = append(s.Seeded, id)
+}
+
+func (s *SkillSettings) IsDisabled(id string) bool {
+	for _, v := range s.Disabled {
+		if v == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *SkillSettings) SetDisabled(id string, disabled bool) {
+	out := make([]string, 0, len(s.Disabled)+1)
+	for _, v := range s.Disabled {
+		if v != id {
+			out = append(out, v)
+		}
+	}
+	if disabled {
+		out = append(out, id)
+	}
+	s.Disabled = out
 }
 
 // UISettings 面板窗口行为。
@@ -300,12 +365,57 @@ type TranslateSettings struct {
 	AutoSpeak  bool   `json:"autoSpeak"`
 }
 
+// legacyConfigDirName 是 v0.49 项目改名前的配置目录名，仅用于旧数据迁移。
+const legacyConfigDirName = "vrm-companion"
+
 func ConfigDir() string {
 	base, err := os.UserConfigDir()
 	if err != nil {
 		base = "."
 	}
-	return filepath.Join(base, "vrm-companion")
+	return filepath.Join(base, "NowQsVRMCompanion")
+}
+
+// migrateLegacyDir 把旧 vrm-companion 目录整体迁到新名字（配置/会话/插件/技能/模型）。
+// 新目录已存在则不动；重命名失败（如文件被占用）时退化为逐文件复制。
+func migrateLegacyDir() {
+	newDir := ConfigDir()
+	if _, err := os.Stat(newDir); err == nil {
+		return
+	}
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return
+	}
+	oldDir := filepath.Join(base, legacyConfigDirName)
+	if info, err := os.Stat(oldDir); err != nil || !info.IsDir() {
+		return
+	}
+	if err := os.Rename(oldDir, newDir); err == nil {
+		return
+	}
+	_ = copyDir(oldDir, newDir)
+}
+
+func copyDir(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o600)
+	})
 }
 
 func ConfigPath() string {
@@ -341,7 +451,9 @@ func Default() *Config {
 			Palette:            "Ctrl+Shift+Space",
 			TranslateClipboard: "Ctrl+Alt+X",
 		},
-		UI: UISettings{OpenAtCursor: true},
+		UI:        UISettings{OpenAtCursor: true},
+		Skills:    SkillSettings{Disabled: []string{}, Seeded: []string{}},
+		WebSearch: WebSearchSettings{Enabled: true},
 		LLM: LLMSettings{
 			ActiveProvider:   "ollama",
 			FallbackProvider: "openai",
@@ -393,6 +505,7 @@ func Default() *Config {
 }
 
 func Load() (*Config, error) {
+	migrateLegacyDir()
 	cfg := Default()
 	data, err := os.ReadFile(ConfigPath())
 	if err != nil {
@@ -412,12 +525,35 @@ func Load() (*Config, error) {
 }
 
 func Save(cfg *Config) error {
-	if err := os.MkdirAll(ConfigDir(), 0o755); err != nil {
-		return fmt.Errorf("创建配置目录失败: %w", err)
-	}
+	// marshal 期间持读锁，避免与其它 goroutine 的字段写入竞争。
+	cfgMu.RLock()
 	data, err := json.MarshalIndent(cfg, "", "  ")
+	cfgMu.RUnlock()
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(ConfigPath(), data, 0o600)
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("创建配置目录失败: %w", err)
+	}
+	// 原子写：先写唯一临时文件再 rename，避免并发保存交错截断导致 config.json 损坏。
+	tmp, err := os.CreateTemp(dir, "config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, ConfigPath()); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	return nil
 }

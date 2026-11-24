@@ -9,7 +9,10 @@ import (
 )
 
 const autostartRunKey = `Software\Microsoft\Windows\CurrentVersion\Run`
-const autostartValueName = "VRMCompanion"
+const autostartValueName = "NowQsVRMCompanion"
+
+// legacyAutostartValueName 是 v0.49 改名前的启动项名，启用/关闭时顺手清理。
+const legacyAutostartValueName = "VRMCompanion"
 
 // setAutostart 写入/删除当前用户的启动项（HKCU Run）。
 func setAutostart(enabled bool) error {
@@ -23,6 +26,7 @@ func setAutostart(enabled bool) error {
 		if err := k.DeleteValue(autostartValueName); err != nil && err != registry.ErrNotExist {
 			return err
 		}
+		_ = k.DeleteValue(legacyAutostartValueName)
 		return nil
 	}
 
@@ -30,7 +34,11 @@ func setAutostart(enabled bool) error {
 	if err != nil {
 		return err
 	}
-	return k.SetStringValue(autostartValueName, `"`+exe+`"`)
+	if err := k.SetStringValue(autostartValueName, `"`+exe+`"`); err != nil {
+		return err
+	}
+	_ = k.DeleteValue(legacyAutostartValueName)
+	return nil
 }
 
 // isAutostartEnabled 返回注册表中是否已有启动项。

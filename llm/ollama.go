@@ -6,11 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
 
-	"vrm-companion/settings"
+	"nowqsvrmcompanion/settings"
 )
 
 // OllamaProvider 本地 Ollama：/api/chat 流式（JSON Lines）+ /api/tags 列模型。
@@ -79,10 +80,12 @@ func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, model 
 		}
 		m = list[0].ID
 	}
+	msgs := ollamaMessages(req.Messages)
 	payload, err := json.Marshal(map[string]any{
 		"model":    m,
-		"messages": req.Messages,
+		"messages": msgs,
 		"stream":   true,
+		"think":    false,
 	})
 	if err != nil {
 		return err
@@ -139,6 +142,7 @@ func (p *OllamaProvider) Health(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	resp.Body.Close()
-	return true
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body) // 排空 body 以复用连接
+	return resp.StatusCode == http.StatusOK
 }

@@ -5,7 +5,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"vrm-companion/settings"
+	"nowqsvrmcompanion/settings"
 )
 
 // IdleEvent 通知前端空闲状态变化。
@@ -24,7 +24,12 @@ func startIdleLoop(app *application.App, cfg *settings.Config) {
 		for range ticker.C {
 			sec := systemIdleSeconds()
 
-			if !cfg.Idle.NapEnabled {
+			settings.RLock()
+			napEnabled := cfg.Idle.NapEnabled
+			napAfter := cfg.Idle.NapAfterMinutes
+			settings.RUnlock()
+
+			if !napEnabled {
 				if napping {
 					napping = false
 					app.Event.Emit("companion:idle", IdleEvent{Napping: false, IdleSeconds: int(sec)})
@@ -32,7 +37,7 @@ func startIdleLoop(app *application.App, cfg *settings.Config) {
 				continue
 			}
 
-			threshold := float64(cfg.Idle.NapAfterMinutes) * 60
+			threshold := float64(napAfter) * 60
 			shouldNap := sec >= threshold
 			if shouldNap != napping {
 				napping = shouldNap

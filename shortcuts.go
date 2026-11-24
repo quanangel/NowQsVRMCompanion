@@ -2,13 +2,14 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"vrm-companion/settings"
+	"nowqsvrmcompanion/settings"
 )
 
 // ShortcutStatus 描述一个快捷键的注册结果。
@@ -56,7 +57,9 @@ func (s *ShortcutService) ApplyShortcuts() []ShortcutStatus {
 func (s *ShortcutService) SaveShortcuts(sc settings.ShortcutSettings) ([]ShortcutStatus, error) {
 	sc.Normalize()
 	s.mu.Lock()
+	settings.Lock()
 	s.cfg.Shortcuts = sc
+	settings.Unlock()
 	s.save()
 	s.mu.Unlock()
 	return s.ApplyShortcuts(), nil
@@ -65,7 +68,9 @@ func (s *ShortcutService) SaveShortcuts(sc settings.ShortcutSettings) ([]Shortcu
 // ResetShortcuts 恢复默认快捷键并立即重注册。
 func (s *ShortcutService) ResetShortcuts() ([]ShortcutStatus, error) {
 	s.mu.Lock()
+	settings.Lock()
 	s.cfg.Shortcuts = settings.Default().Shortcuts
+	settings.Unlock()
 	s.save()
 	s.mu.Unlock()
 	return s.ApplyShortcuts(), nil
@@ -168,7 +173,7 @@ func (s *ShortcutService) apply() []ShortcutStatus {
 		}
 		if len(failures) > 0 {
 			// 仅记录，前端通过返回值展示
-			fmt.Printf("shortcut register failed: %s\n", strings.Join(failures, ", "))
+			log.Printf("[shortcut] 注册失败: %s", strings.Join(failures, ", "))
 		}
 	}
 	s.lastStatus = out

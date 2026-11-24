@@ -5,7 +5,7 @@
   "version": "0.4.0",
   "apiVersion": "1",
   "description": "回显演示：命令 / 工具栏 / 配置 / 事件 / 工具 / UI 面板",
-  "author": "vr-companion",
+  "author": "NowQs",
   "entry": { "command": "node", "args": ["plugin.js"] },
   "permissions": [],
   "contributes": {

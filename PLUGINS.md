@@ -1,6 +1,6 @@
-# VRM Companion 插件开发指南
+# NowQsVRMCompanion 插件开发指南
 
-VRM Companion 的插件系统采用**进程外 sidecar + NDJSON JSON-RPC** 架构：插件是一个独立可执行程序（Go/Rust/Node/Python 均可），通过标准输入/输出的逐行 JSON 与宿主通信。
+NowQsVRMCompanion 的插件系统采用**进程外 sidecar + NDJSON JSON-RPC** 架构：插件是一个独立可执行程序（Go/Rust/Node/Python 均可），通过标准输入/输出的逐行 JSON 与宿主通信。
 
 ## 目录
 
@@ -19,7 +19,7 @@ VRM Companion 的插件系统采用**进程外 sidecar + NDJSON JSON-RPC** 架�
 
 ## 1. 快速开始
 
-创建目录 `%APPDATA%\vrm-companion\plugins\my.first\`，放入两个文件：
+创建目录 `%APPDATA%\NowQsVRMCompanion\plugins\my.first\`，放入两个文件：
 
 **manifest.json**
 ```json
@@ -65,7 +65,7 @@ rl.on('line', (line) => {
 ## 2. 插件目录结构
 
 ```
-%APPDATA%\vrm-companion\plugins\<id>\
+%APPDATA%\NowQsVRMCompanion\plugins\<id>\
 ├── manifest.json          # 必需
 ├── plugin.js              # entry.command 指向的主程序
 └── ui\                    # 可选：UI 面板页面（单文件 HTML）
@@ -278,10 +278,10 @@ parent.postMessage({ vrc: true, type: 'close' }, '*')
 
 ### 方式一：目录安装
 
-把插件目录放入 `%APPDATA%\vrm-companion\plugins\`：
+把插件目录放入 `%APPDATA%\NowQsVRMCompanion\plugins\`：
 
 ```
-%APPDATA%\vrm-companion\plugins\my.first\
+%APPDATA%\NowQsVRMCompanion\plugins\my.first\
 ├── manifest.json
 └── plugin.js
 ```
@@ -307,7 +307,7 @@ parent.postMessage({ vrc: true, type: 'close' }, '*')
 
 ### 卸载
 
-取消启用后，直接删除 `%APPDATA%\vrm-companion\plugins\<id>\` 目录即可（zip 安装的插件同样位于此目录）。
+取消启用后，直接删除 `%APPDATA%\NowQsVRMCompanion\plugins\<id>\` 目录即可（zip 安装的插件同样位于此目录）。
 
 ---
 
@@ -333,7 +333,7 @@ parent.postMessage({ vrc: true, type: 'close' }, '*')
 
 ### Node.js：带命令 + 工具栏 + 面板 + 配置 + 事件
 
-参见 `%APPDATA%\vrm-companion\plugins\demo.echo\`（随应用自带），或仓库 `examples/plugin-template/`。
+参见 `%APPDATA%\NowQsVRMCompanion\plugins\demo.echo\`（随应用自带），或仓库 `examples/plugin-template/`。
 
 核心逻辑：
 
@@ -435,4 +435,4 @@ manifest entry：`{ "command": "python", "args": ["plugin.py"] }`
 - `PLUGINS.md` — 本指南（唯一的插件开发文档）
 - `examples/plugin-template/` — 模板插件（manifest + plugin.js + UI 面板）
 - `DEVELOPMENT.md` §12 — 插件系统架构设计
-- `%APPDATA%\vrm-companion\plugins\demo.echo\` — 内置示例插件
+- `%APPDATA%\NowQsVRMCompanion\plugins\demo.echo\` — 内置示例插件

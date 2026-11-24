@@ -1,59 +1,60 @@
-# Welcome to Your New Wails3 Project!
+# NowQsVRMCompanion
 
-Congratulations on generating your Wails3 application! This README will guide you through the next steps to get your project up and running.
+支持 VRM 模型的 Windows 桌面伴侣 Agent：桌面宠物 + 本地/云端 LLM + 语音 + 插件/技能。
 
-## Getting Started
+> 原名 `vrm-companion` / `VRM Companion`，v0.49 起统一改名为 **NowQsVRMCompanion**。
+> 首次启动会自动把旧配置目录 `%APPDATA%\vrm-companion` 迁移到 `%APPDATA%\NowQsVRMCompanion`（配置、会话、插件、技能、模型全部保留）。
 
-1. Navigate to your project directory in the terminal.
+## 技术栈
 
-2. To run your application in development mode, use the following command:
+- Wails v3（beta.34）+ Go 后端
+- Vue 3 + TypeScript 前端
+- Three.js + `@pixiv/three-vrm` 渲染
+- 双通道 LLM：Ollama（本地）+ OpenAI 兼容（云端），「仅本地」隐私锁，API Key DPAPI 加密
+- TTS：SAPI / OpenAI / VOICEVOX；ASR：SAPI / Whisper
+- 插件：进程外 sidecar + NDJSON JSON-RPC（见 [PLUGINS.md](PLUGINS.md)）
+- 技能：纯文本 `SKILL.md`（见 [SKILLS.md](SKILLS.md)）
 
-   ```
-   wails3 dev
-   ```
+## 构建
 
-   This will start your application and enable hot-reloading for both frontend and backend changes.
+```bash
+# 前端依赖
+cd frontend && npm install && cd ..
 
-3. To build your application for production, use:
+# 开发模式
+wails3 dev
 
-   ```
-   wails3 build
-   ```
+# 生产构建（产物 bin/NowQsVRMCompanion.exe）
+wails3 build
 
-   This will create a production-ready executable in the `build` directory.
+# 便携版 zip（dist/NowQsVRMCompanion-portable.zip）
+task package:portable
+```
 
-## Exploring Wails3 Features
+修改 Go 导出方法后需要重新生成前端绑定：
 
-Now that you have your project set up, it's time to explore the features that Wails3 offers:
+```bash
+wails3 generate bindings -clean=true -ts -i
+```
 
-1. **Check out the examples**: The best way to learn is by example. Visit the `examples` directory in the `v3/examples` directory to see various sample applications.
+## 运行
 
-2. **Run an example**: To run any of the examples, navigate to the example's directory and use:
+双击 `bin/NowQsVRMCompanion.exe`。首次启动自动创建配置目录：
 
-   ```
-   go run .
-   ```
+```
+%APPDATA%\NowQsVRMCompanion\
+├── config.json     # 设置（API Key 为 DPAPI 加密）
+├── sessions.json   # 多会话对话历史
+├── models\         # .vrm 模型
+├── plugins\        # 插件（见 PLUGINS.md）
+└── skills\         # 技能（见 SKILLS.md，内置 find-skills / image-prompt / web-search）
+```
 
-   Note: Some examples may be under development during the alpha phase.
+默认快捷键：`Ctrl+Shift+Space` 命令面板，`Ctrl+Alt+C` 对话，`Ctrl+Alt+H` 显示/隐藏。
 
-3. **Explore the documentation**: Visit the [Wails3 documentation](https://v3.wails.io/) for in-depth guides and API references.
+## 文档
 
-4. **Join the community**: Have questions or want to share your progress? Join the [Wails Discord](https://discord.gg/JDdSxwjhGf) or visit the [Wails discussions on GitHub](https://github.com/wailsapp/wails/discussions).
-
-## Project Structure
-
-Take a moment to familiarize yourself with your project structure:
-
-- `frontend/`: Contains your frontend code (HTML, CSS, JavaScript/TypeScript)
-- `main.go`: The entry point of your Go backend
-- `app.go`: Define your application structure and methods here
-- `wails.json`: Configuration file for your Wails project
-
-## Next Steps
-
-1. Modify the frontend in the `frontend/` directory to create your desired UI.
-2. Add backend functionality in `main.go`.
-3. Use `wails3 dev` to see your changes in real-time.
-4. When ready, build your application with `wails3 build`.
-
-Happy coding with Wails3! If you encounter any issues or have questions, don't hesitate to consult the documentation or reach out to the Wails community.
+- 主文档与实现记录：仓库根目录 `DEVELOPMENT.md`
+- 插件开发：[PLUGINS.md](PLUGINS.md)
+- 技能格式与内置技能：[SKILLS.md](SKILLS.md)
+- 示例：`examples/plugin-template/`、`examples/skill-template/`、`examples/demo.echo/`

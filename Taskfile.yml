@@ -1,7 +1,7 @@
 version: '3'
 
 vars:
-  APP_NAME: "vrm-companion"
+  APP_NAME: "NowQsVRMCompanion"
   BIN_DIR: "bin"
   PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
@@ -40,7 +40,7 @@ tasks:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
 
   package:portable:
-    summary: 打包便携版 zip（bin/vrm-companion.exe → dist/VRMCompanion-portable.zip）
+    summary: 打包便携版 zip（bin/NowQsVRMCompanion.exe → dist/NowQsVRMCompanion-portable.zip）
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-portable.ps1
 

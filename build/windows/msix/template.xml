@@ -8,27 +8,27 @@
         AllowPromptForPassword="false">
     </Settings>
     <Installer
-        Path="vrm-companion.exe"
+        Path="NowQsVRMCompanion.exe"
         Arguments=""
-        InstallLocation="C:\Program Files\My Company\My Product">
+        InstallLocation="C:\Program Files\NowQs\NowQsVRMCompanion">
     </Installer>
     <PackageInformation
-        PackageName="My Product"
-        PackageDisplayName="My Product"
-        PublisherName="CN=My Company"
-        PublisherDisplayName="My Company"
-        Version="0.1.0.0"
-        PackageDescription="A vrm-companion application">
+        PackageName="NowQsVRMCompanion"
+        PackageDisplayName="NowQsVRMCompanion"
+        PublisherName="CN=NowQs"
+        PublisherDisplayName="NowQs"
+        Version="0.53.0.0"
+        PackageDescription="NowQsVRMCompanion application">
         <Capabilities>
             <Capability Name="runFullTrust" />
             
         </Capabilities>
         <Applications>
             <Application
-                Id="com.example.vrmcompanion"
-                Description="A vrm-companion application"
-                DisplayName="My Product"
-                ExecutableName="vrm-companion.exe"
+                Id="com.nowqs.nowqsvrmcompanion"
+                Description="NowQsVRMCompanion application"
+                DisplayName="NowQsVRMCompanion"
+                ExecutableName="NowQsVRMCompanion.exe"
                 EntryPoint="Windows.FullTrustApplication">
                 
             </Application>
@@ -41,13 +41,13 @@
         </Dependencies>
         <Properties>
             <Framework>false</Framework>
-            <DisplayName>My Product</DisplayName>
-            <PublisherDisplayName>My Company</PublisherDisplayName>
-            <Description>A vrm-companion application</Description>
+            <DisplayName>NowQsVRMCompanion</DisplayName>
+            <PublisherDisplayName>NowQs</PublisherDisplayName>
+            <Description>NowQsVRMCompanion application</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>
-    <SaveLocation PackagePath="vrm-companion.msix" />
+    <SaveLocation PackagePath="NowQsVRMCompanion.msix" />
     <PackageIntegrity>
         <CertificatePath></CertificatePath>
     </PackageIntegrity>

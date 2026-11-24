@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"vrm-companion/secrets"
-	"vrm-companion/settings"
+	"nowqsvrmcompanion/secrets"
+	"nowqsvrmcompanion/settings"
 )
 
 // Gateway 是 LLM 网关：统一 Bindings 入口、Provider 注册/切换、故障降级。
@@ -23,7 +23,17 @@ type Gateway struct {
 	save      func()
 	hook      func(name string, payload map[string]any)
 	seq       atomic.Int64
+
+	healthMu sync.Mutex
+	health   map[string]healthEntry // Health 往返缓存，避免每条消息都探测一次
 }
+
+type healthEntry struct {
+	ok bool
+	at time.Time
+}
+
+const healthTTL = 30 * time.Second
 
 func NewGateway(cfg *settings.LLMSettings, save func(), emit func(string, any)) *Gateway {
 	g := &Gateway{
@@ -40,6 +50,9 @@ func (g *Gateway) reload() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.providers = map[string]ChatProvider{}
+	g.healthMu.Lock()
+	g.health = map[string]healthEntry{}
+	g.healthMu.Unlock()
 	for _, pc := range g.cfg.Providers {
 		switch pc.Kind {
 		case "local":
@@ -76,17 +89,28 @@ func (g *Gateway) Chat(req ChatRequest) error {
 	if err != nil {
 		return err
 	}
-	rid := fmt.Sprintf("req-%d", g.seq.Add(1))
+	rid := req.RequestID
+	if rid == "" {
+		rid = fmt.Sprintf("req-%d", g.seq.Add(1))
+	}
 	kind := string(prov.Kind())
 	g.emit("llm:delta", Delta{RequestID: rid, Provider: prov.ID(), Kind: kind, Content: "", Done: false})
+	// 流式超时保护：整体上限 10 分钟 + 空闲（无 token）2 分钟即中断，
+	// 避免服务器卡死导致对话永久挂起（http.Client 不设 Timeout，否则会切断正常长流）。
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	idle := time.AfterFunc(2*time.Minute, cancel)
+	defer idle.Stop()
 	var sb strings.Builder
-	streamErr := prov.ChatStream(context.Background(), req, "", func(content string) {
+	streamErr := prov.ChatStream(ctx, req, "", func(content string) {
+		idle.Reset(2 * time.Minute)
 		sb.WriteString(content)
 		g.emit("llm:delta", Delta{RequestID: rid, Provider: prov.ID(), Kind: kind, Content: content, Done: false})
 	})
 	errStr := ""
 	if streamErr != nil {
 		errStr = streamErr.Error()
+		g.invalidateHealth(prov.ID())
 	}
 	g.emit("llm:delta", Delta{RequestID: rid, Provider: prov.ID(), Kind: kind, Content: "", Done: true, Error: errStr})
 	if streamErr == nil {
@@ -109,7 +133,10 @@ func (g *Gateway) ChatWithTools(req ChatRequest, tools []ToolDef, exec ToolExecu
 		return g.Chat(req)
 	}
 
-	rid := fmt.Sprintf("req-%d", g.seq.Add(1))
+	rid := req.RequestID
+	if rid == "" {
+		rid = fmt.Sprintf("req-%d", g.seq.Add(1))
+	}
 	kind := string(prov.Kind())
 	emit := func(content string) {
 		g.emit("llm:delta", Delta{RequestID: rid, Provider: prov.ID(), Kind: kind, Content: content, Done: false})
@@ -125,6 +152,7 @@ func (g *Gateway) ChatWithTools(req ChatRequest, tools []ToolDef, exec ToolExecu
 	cancelTool()
 	if err != nil {
 		log.Printf("[tools] 首次工具请求失败，回退普通对话: %v", err)
+		g.invalidateHealth(prov.ID())
 		g.emit("llm:fallback", map[string]any{"reason": err.Error()})
 		return g.Chat(req)
 	}
@@ -132,13 +160,56 @@ func (g *Gateway) ChatWithTools(req ChatRequest, tools []ToolDef, exec ToolExecu
 	content := res.Content
 	if len(res.ToolCalls) > 0 {
 		notes := make([]string, 0, len(res.ToolCalls))
-		for _, call := range res.ToolCalls {
+		for i, call := range res.ToolCalls {
+			toolID := fmt.Sprintf("%s-tool-%d", rid, i)
+			kind := "plugin"
+			switch call.Name {
+			case "use_skill":
+				kind = "skill"
+			case "web_search":
+				kind = "web"
+			}
+			started := time.Now()
+			g.emit("llm:tool", ToolEvent{
+				ID:        toolID,
+				RequestID: rid,
+				Phase:     "start",
+				Kind:      kind,
+				Name:      call.Name,
+				Arguments: call.Arguments,
+			})
 			out, e := exec(call.Name, json.RawMessage(call.Arguments))
+			elapsed := time.Since(started).Milliseconds()
 			if e != nil {
 				out = "执行失败：" + e.Error()
+				g.emit("llm:tool", ToolEvent{
+					ID:         toolID,
+					RequestID:  rid,
+					Phase:      "error",
+					Kind:       kind,
+					Name:       call.Name,
+					Arguments:  call.Arguments,
+					Error:      e.Error(),
+					DurationMs: elapsed,
+				})
+			} else {
+				preview := out
+				if r := []rune(preview); len(r) > 4000 {
+					preview = string(r[:4000]) + "…"
+				}
+				g.emit("llm:tool", ToolEvent{
+					ID:         toolID,
+					RequestID:  rid,
+					Phase:      "done",
+					Kind:       kind,
+					Name:       call.Name,
+					Arguments:  call.Arguments,
+					Result:     preview,
+					DurationMs: elapsed,
+				})
 			}
-			if r := []rune(out); len(r) > 800 {
-				out = string(r[:800]) + "…"
+			if r := []rune(out); len(r) > 12000 {
+				out = string(r[:12000]) + "…"
 			}
 			notes = append(notes, fmt.Sprintf("工具 %s 返回：%s", call.Name, out))
 		}
@@ -152,6 +223,7 @@ func (g *Gateway) ChatWithTools(req ChatRequest, tools []ToolDef, exec ToolExecu
 		cancelSecond()
 		if err2 != nil {
 			log.Printf("[tools] 工具结果回填请求失败，回退普通对话: %v", err2)
+			g.invalidateHealth(prov.ID())
 			g.emit("llm:fallback", map[string]any{"reason": err2.Error()})
 			return g.Chat(req)
 		}
@@ -192,12 +264,38 @@ func (g *Gateway) pick() (ChatProvider, error) {
 			lastErr = fmt.Errorf("provider %s 未注册", id)
 			continue
 		}
-		if p.Health(context.Background()) {
+		if g.healthy(p) {
 			return p, nil
 		}
 		lastErr = fmt.Errorf("provider %s 不可达", id)
 	}
 	return nil, fmt.Errorf("无可用 LLM provider: %w", lastErr)
+}
+
+// healthy 带 TTL 缓存的 Health 探测：命中缓存时省掉一次 HTTP 往返；
+// 流式/工具请求失败会 invalidateHealth，使下一条消息重新探测并触发回落。
+func (g *Gateway) healthy(p ChatProvider) bool {
+	id := p.ID()
+	g.healthMu.Lock()
+	e, ok := g.health[id]
+	g.healthMu.Unlock()
+	if ok && time.Since(e.at) < healthTTL {
+		return e.ok
+	}
+	res := p.Health(context.Background())
+	g.healthMu.Lock()
+	if g.health == nil {
+		g.health = map[string]healthEntry{}
+	}
+	g.health[id] = healthEntry{ok: res, at: time.Now()}
+	g.healthMu.Unlock()
+	return res
+}
+
+func (g *Gateway) invalidateHealth(id string) {
+	g.healthMu.Lock()
+	delete(g.health, id)
+	g.healthMu.Unlock()
 }
 
 // GetState 返回网关状态（API Key 脱敏）。
@@ -227,7 +325,9 @@ func (g *Gateway) SetProvider(id string) error {
 		g.mu.Unlock()
 		return fmt.Errorf("未知 provider: %s", id)
 	}
+	settings.Lock()
 	g.cfg.ActiveProvider = id
+	settings.Unlock()
 	g.mu.Unlock()
 	g.save()
 	return nil
@@ -253,7 +353,9 @@ func (g *Gateway) SetChannel(kind string) error {
 // SetOfflineOnly 隐私锁：开启后云端永久禁用。
 func (g *Gateway) SetOfflineOnly(b bool) {
 	g.mu.Lock()
+	settings.Lock()
 	g.cfg.OfflineOnly = b
+	settings.Unlock()
 	g.mu.Unlock()
 	g.save()
 }
@@ -280,16 +382,20 @@ func (g *Gateway) SaveProvider(pc settings.ProviderConfig) error {
 			return err
 		}
 		pc.APIKey = enc
-	} else {
-		// 未修改密钥：保留原加密值
+	}
+	g.mu.Lock()
+	if pc.APIKey == "" || pc.APIKey == "encrypted" {
+		// 未修改密钥：保留原加密值（在锁内读取，避免与并发保存竞争）
+		settings.RLock()
 		for _, old := range g.cfg.Providers {
 			if old.ID == pc.ID {
 				pc.APIKey = old.APIKey
 				break
 			}
 		}
+		settings.RUnlock()
 	}
-	g.mu.Lock()
+	settings.Lock()
 	found := false
 	for i := range g.cfg.Providers {
 		if g.cfg.Providers[i].ID == pc.ID {
@@ -301,6 +407,7 @@ func (g *Gateway) SaveProvider(pc settings.ProviderConfig) error {
 	if !found {
 		g.cfg.Providers = append(g.cfg.Providers, pc)
 	}
+	settings.Unlock()
 	g.mu.Unlock()
 	g.reload()
 	g.save()

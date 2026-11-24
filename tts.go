@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"vrm-companion/secrets"
-	"vrm-companion/settings"
+	"nowqsvrmcompanion/secrets"
+	"nowqsvrmcompanion/settings"
 )
 
 // VoicevoxStyleInfo 描述 VOICEVOX 的一个说话人风格。
@@ -26,7 +25,9 @@ type VoicevoxStyleInfo struct {
 
 // ListVoicevoxStyles 枚举本地 VOICEVOX 引擎的说话人与风格。
 func (v *VoiceService) ListVoicevoxStyles() ([]VoicevoxStyleInfo, error) {
+	settings.RLock()
 	vs := v.cfg.Voice
+	settings.RUnlock()
 	vs.Normalize()
 	base := strings.TrimRight(vs.Voicevox.URL, "/")
 
@@ -156,8 +157,9 @@ func doRequest(req *http.Request, timeout time.Duration, limit int64) ([]byte, e
 
 func snippet(s string) string {
 	s = strings.TrimSpace(s)
-	if len(s) > 200 {
-		return s[:200] + "…"
+	// 按 rune 截断，避免把多字节 UTF-8 字符切成半个产生乱码。
+	if r := []rune(s); len(r) > 200 {
+		return string(r[:200]) + "…"
 	}
 	return s
 }
@@ -174,61 +176,4 @@ func clampRate(rate float64) float64 {
 		return 2
 	}
 	return rate
-}
-
-// scaleWavVolume 按 volume(0-100) 缩放 16-bit PCM WAV 数据；其他格式原样返回。
-func scaleWavVolume(data []byte, volume int) []byte {
-	if volume >= 100 {
-		return data
-	}
-	if len(data) < 12 || string(data[0:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
-		return data
-	}
-	if volume < 0 {
-		volume = 0
-	}
-
-	pos := 12
-	bits := 0
-	dataOff, dataLen := 0, 0
-	for pos+8 <= len(data) {
-		id := string(data[pos : pos+4])
-		size := int(binary.LittleEndian.Uint32(data[pos+4 : pos+8]))
-		body := pos + 8
-		if size < 0 || body+size > len(data) {
-			if id == "data" {
-				dataOff, dataLen = body, len(data)-body
-			}
-			break
-		}
-		if id == "fmt " && size >= 16 {
-			bits = int(binary.LittleEndian.Uint16(data[body+14 : body+16]))
-		}
-		if id == "data" {
-			dataOff, dataLen = body, size
-			break
-		}
-		pos = body + size + size%2
-	}
-	if bits != 16 || dataOff == 0 || dataLen <= 0 {
-		return data
-	}
-
-	scale := float64(volume) / 100
-	end := dataOff + dataLen
-	if end > len(data) {
-		end = len(data)
-	}
-	for i := dataOff; i+1 < end; i += 2 {
-		s := int16(binary.LittleEndian.Uint16(data[i : i+2]))
-		n := int32(float64(s) * scale)
-		if n > 32767 {
-			n = 32767
-		}
-		if n < -32768 {
-			n = -32768
-		}
-		binary.LittleEndian.PutUint16(data[i:i+2], uint16(int16(n)))
-	}
-	return data
 }

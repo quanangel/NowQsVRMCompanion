@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"vrm-companion/secrets"
-	"vrm-companion/settings"
+	"nowqsvrmcompanion/secrets"
+	"nowqsvrmcompanion/settings"
 )
 
 // OpenAICompatProvider 云端 OpenAI 兼容 API：POST {baseURL}/v1/chat/completions（SSE）。
@@ -85,7 +85,7 @@ func (p *OpenAICompatProvider) ChatStream(ctx context.Context, req ChatRequest, 
 	}
 	payload, err := json.Marshal(map[string]any{
 		"model":    m,
-		"messages": req.Messages,
+		"messages": openAIMessages(req.Messages),
 		"stream":   true,
 	})
 	if err != nil {
@@ -160,6 +160,8 @@ func (p *OpenAICompatProvider) Health(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	resp.Body.Close()
-	return true
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body) // 排空 body 以复用连接
+	// 401/403（密钥失效）/5xx 视为不健康，触发云端→本地回落。
+	return resp.StatusCode == http.StatusOK
 }

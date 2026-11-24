@@ -14,8 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"vrm-companion/llm"
-	"vrm-companion/settings"
+	"nowqsvrmcompanion/llm"
+	"nowqsvrmcompanion/settings"
 )
 
 type listenState struct {
@@ -187,17 +187,23 @@ func (s *AsrService) Listen(seconds int) (string, error) {
 	if seconds <= 0 || seconds > 60 {
 		seconds = 15
 	}
+	settings.RLock()
 	id := strings.TrimSpace(s.cfg.Voice.ASRRecognizer)
+	settings.RUnlock()
 
-	// 结束上一轮（若存在），并让它按“取消”收尾
+	st := &listenState{}
+	// 结束上一轮（若存在），并先登记本轮占位再启动进程：
+	// 启动期间 s.cur 已指向本轮，StopListening/新一轮 Listen 能正确取消，
+	// 避免「s.cmd 尚为空」的窗口里漏杀进程导致两个录音机并存。
 	s.mu.Lock()
+	if s.cur != nil {
+		s.cur.cancelled.Store(true)
+	}
 	if s.cmd != nil {
-		if s.cur != nil {
-			s.cur.cancelled.Store(true)
-		}
 		_ = s.cmd.Kill()
 		s.cmd = nil
 	}
+	s.cur = st
 	s.mu.Unlock()
 
 	cmd := asrListenCmd(id, seconds)
@@ -205,18 +211,25 @@ func (s *AsrService) Listen(seconds int) (string, error) {
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		s.clearListen(st)
 		return "", err
 	}
 	if err := cmd.Start(); err != nil {
+		s.clearListen(st)
 		return "", fmt.Errorf("启动语音识别失败: %w", err)
 	}
 	log.Printf("[ASR] listen id=%q seconds=%d", id, seconds)
 
-	st := &listenState{}
 	handle := &cmdHandle{cmd: cmd}
 	s.mu.Lock()
+	if s.cur != st {
+		// 启动期间已被更新的 Listen/StopListening 取代：杀掉刚启动的进程并按取消收尾。
+		s.mu.Unlock()
+		_ = handle.Kill()
+		_ = cmd.Wait()
+		return "", nil
+	}
 	s.cmd = handle
-	s.cur = st
 	s.mu.Unlock()
 
 	out, readErr := io.ReadAll(stdout)
@@ -243,19 +256,29 @@ func (s *AsrService) Listen(seconds int) (string, error) {
 	if text == "" && stderr.Len() > 0 {
 		log.Printf("[ASR] empty result stderr=%s", snippet(stderr.String()))
 	}
-	log.Printf("[ASR] text=%q", text)
+	log.Printf("[ASR] textLen=%d", len(text))
 	return text, nil
+}
+
+// clearListen 启动失败时清理占位（仅当仍是本轮）。
+func (s *AsrService) clearListen(st *listenState) {
+	s.mu.Lock()
+	if s.cur == st {
+		s.cur = nil
+	}
+	s.mu.Unlock()
 }
 
 func (s *AsrService) StopListening() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// 即使进程句柄尚未登记（正在启动），也要标记取消，让启动方自行放弃。
+	if s.cur != nil {
+		s.cur.cancelled.Store(true)
+		s.cur = nil
+	}
 	if s.cmd != nil {
-		if s.cur != nil {
-			s.cur.cancelled.Store(true)
-		}
 		_ = s.cmd.Kill()
 		s.cmd = nil
-		s.cur = nil
 	}
 }

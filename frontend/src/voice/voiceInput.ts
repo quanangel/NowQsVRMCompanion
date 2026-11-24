@@ -2,7 +2,7 @@ import { store } from '../stores/app'
 import { sendUserMessage } from '../agent/core'
 import { listen, stopListening } from './asr'
 import { cancelRecording, startRecording, stopRecording } from './recorder'
-import * as AsrService from '../../bindings/vrm-companion/asrservice'
+import * as AsrService from '../../bindings/nowqsvrmcompanion/asrservice'
 
 let cancelled = false
 let activeMode: 'sapi' | 'cloud' = 'sapi'

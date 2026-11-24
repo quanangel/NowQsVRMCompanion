@@ -1,4 +1,4 @@
-module vrm-companion
+module nowqsvrmcompanion
 
 go 1.26.0
 

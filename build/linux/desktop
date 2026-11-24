@@ -1,13 +1,13 @@
 [Desktop Entry]
 Version=1.0
-Name=My Product
-Comment=A vrm-companion application
+Name=NowQsVRMCompanion
+Comment=VRM 桌面伴侣：本地/云端 LLM 对话、语音输入输出、技能与插件
 # The Exec line includes %u to pass the URL to the application
-Exec=/usr/local/bin/vrm-companion.exe %u
+Exec=/usr/local/bin/NowQsVRMCompanion %u
 Terminal=false
 Type=Application
-Icon=vrm-companion.exe
+Icon=NowQsVRMCompanion
 Categories=Utility;
-StartupWMClass=vrm-companion.exe
+StartupWMClass=NowQsVRMCompanion
 
  

@@ -67,7 +67,7 @@ export function Show(): $CancellablePromise<void> {
 }
 
 /**
- * ShowChat 打开对话窗口（可选定位到鼠标位置）。
+ * ShowChat 打开对话窗口（屏幕居中，避免大窗口超出工作区）。
  */
 export function ShowChat(): $CancellablePromise<void> {
     return $Call.ByID(696458062);

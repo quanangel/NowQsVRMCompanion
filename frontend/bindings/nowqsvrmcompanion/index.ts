@@ -4,29 +4,35 @@
 import * as AsrService from "./asrservice.js";
 import * as ClipboardService from "./clipboardservice.js";
 import * as ConfigService from "./configservice.js";
-import * as HistoryService from "./historyservice.js";
 import * as LLMService from "./llmservice.js";
 import * as PluginService from "./pluginservice.js";
 import * as SearchService from "./searchservice.js";
+import * as SessionService from "./sessionservice.js";
 import * as ShortcutService from "./shortcutservice.js";
+import * as SkillService from "./skillservice.js";
 import * as VoiceService from "./voiceservice.js";
+import * as WebSearchService from "./websearchservice.js";
 import * as WindowService from "./windowservice.js";
 export {
     AsrService,
     ClipboardService,
     ConfigService,
-    HistoryService,
     LLMService,
     PluginService,
     SearchService,
+    SessionService,
     ShortcutService,
+    SkillService,
     VoiceService,
+    WebSearchService,
     WindowService
 };
 
 export type {
     AppConfigView,
     AsrRecognizer,
+    HistoryActivity,
+    HistoryAttachment,
     HistoryItem,
     PluginCommand,
     PluginCommandEntry,
@@ -36,8 +42,13 @@ export type {
     PluginResult,
     PluginToolbarItem,
     SearchItem,
+    Session,
+    SessionList,
+    SessionSummary,
     ShortcutStatus,
+    SkillInfo,
     TranscribeRequest,
     VoiceInfo,
-    VoicevoxStyleInfo
+    VoicevoxStyleInfo,
+    WebSearchResult
 } from "./models.js";

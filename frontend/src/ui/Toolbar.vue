@@ -2,9 +2,9 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { store } from '../stores/app'
-import * as WindowService from '../../bindings/vrm-companion/windowservice'
-import * as PluginService from '../../bindings/vrm-companion/pluginservice'
-import type { PluginToolbarItem } from '../../bindings/vrm-companion/models'
+import * as WindowService from '../../bindings/nowqsvrmcompanion/windowservice'
+import * as PluginService from '../../bindings/nowqsvrmcompanion/pluginservice'
+import type { PluginToolbarItem } from '../../bindings/nowqsvrmcompanion/models'
 
 const pluginButtons = ref<PluginToolbarItem[]>([])
 const unsubs: Array<() => void> = []

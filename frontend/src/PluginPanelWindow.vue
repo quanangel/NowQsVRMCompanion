@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { Events } from '@wailsio/runtime'
-import * as PluginService from '../bindings/vrm-companion/pluginservice'
-import * as WindowService from '../bindings/vrm-companion/windowservice'
-import type { PluginInfo } from '../bindings/vrm-companion/models'
+import * as PluginService from '../bindings/nowqsvrmcompanion/pluginservice'
+import * as WindowService from '../bindings/nowqsvrmcompanion/windowservice'
+import type { PluginInfo } from '../bindings/nowqsvrmcompanion/models'
 
 const pluginId = new URLSearchParams(window.location.search).get('plugin') ?? ''
 const html = ref('')

@@ -39,6 +39,7 @@ export async function translateText(text: string): Promise<void> {
   })
 
   store.ui.busy = true
+  const requestId = `translate-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   let buffer = ''
 
   const off = subscribeDeltas((d) => {
@@ -47,13 +48,13 @@ export async function translateText(text: string): Promise<void> {
       store.translate.result = buffer
     }
     if (d.error) store.translate.error = d.error
-  })
+  }, requestId)
 
   try {
     await chat([
       { role: 'system', content: buildTranslatePrompt(target) },
       { role: 'user', content: source },
-    ])
+    ], '', requestId)
   } catch (e) {
     store.translate.error = e instanceof Error ? e.message : String(e)
   } finally {

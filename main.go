@@ -10,8 +10,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
-	"vrm-companion/llm"
-	"vrm-companion/settings"
+	"nowqsvrmcompanion/llm"
+	"nowqsvrmcompanion/settings"
 )
 
 //go:embed all:frontend/dist
@@ -45,6 +45,10 @@ func main() {
 	if err := os.MkdirAll(pluginsDir, 0o755); err != nil {
 		log.Printf("创建插件目录失败: %v", err)
 	}
+	skillsDir := filepath.Join(settings.ConfigDir(), "skills")
+	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
+		log.Printf("创建技能目录失败: %v", err)
+	}
 
 	var appRef *application.App
 	gateway := llm.NewGateway(&cfg.LLM, saveCfg, func(name string, data any) {
@@ -63,12 +67,14 @@ func main() {
 	pluginSvc.win = winSvc
 	pluginSvc.shortcuts = shortcutSvc
 	shortcutSvc.plugins = pluginSvc
-	historySvc := NewHistoryService(settings.ConfigDir())
+	skillSvc := NewSkillService(cfg, saveCfg, skillsDir)
+	webSearchSvc := NewWebSearchService(cfg, saveCfg)
+	sessionSvc := NewSessionService(settings.ConfigDir())
 	clipboardSvc := &ClipboardService{}
 	searchSvc := NewSearchService()
 
 	app := application.New(application.Options{
-		Name:        "vrm-companion",
+		Name:        "NowQsVRMCompanion",
 		Description: "VRM 桌面伴侣 Agent",
 		Services: []application.Service{
 			application.NewService(llmSvc),
@@ -78,7 +84,9 @@ func main() {
 			application.NewService(shortcutSvc),
 			application.NewService(asrSvc),
 			application.NewService(pluginSvc),
-			application.NewService(historySvc),
+			application.NewService(skillSvc),
+			application.NewService(webSearchSvc),
+			application.NewService(sessionSvc),
 			application.NewService(clipboardSvc),
 			application.NewService(searchSvc),
 		},
@@ -93,6 +101,8 @@ func main() {
 	shortcutSvc.app = app
 	pluginSvc.app = app
 	llmSvc.plugins = pluginSvc
+	llmSvc.skills = skillSvc
+	llmSvc.web = webSearchSvc
 	gateway.SetHook(pluginSvc.DispatchEvent)
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
@@ -105,7 +115,7 @@ func main() {
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:                       "companion",
-		Title:                      "VRM Companion",
+		Title:                      "NowQsVRMCompanion",
 		Width:                      cfg.Window.Width,
 		Height:                     cfg.Window.Height,
 		Frameless:                  true,
@@ -128,8 +138,10 @@ func main() {
 
 	win.OnWindowEvent(events.Common.WindowDidMove, func(e *application.WindowEvent) {
 		x, y := win.Position()
+		settings.Lock()
 		cfg.Window.X = x
 		cfg.Window.Y = y
+		settings.Unlock()
 		saveCfg()
 	})
 
@@ -174,7 +186,7 @@ func main() {
 
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIcon)
-	tray.SetTooltip("VRM 桌面伴侣 · 双击显示/隐藏")
+	tray.SetTooltip("NowQsVRMCompanion · 双击显示/隐藏")
 	tray.SetMenu(trayMenu)
 	tray.OnDoubleClick(func() {
 		winSvc.ToggleVisible()

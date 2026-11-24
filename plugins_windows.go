@@ -22,12 +22,17 @@ func newProcessJob() processJob {
 	}
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
 	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	_, _ = windows.SetInformationJobObject(
+	if _, err := windows.SetInformationJobObject(
 		h,
 		windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)),
 		uint32(unsafe.Sizeof(info)),
-	)
+	); err != nil {
+		// 设置失败则 KILL_ON_JOB_CLOSE 不生效：关闭句柄返回空 job，
+		// 让 stopLocked 退化为直接 Kill，避免插件进程杀不掉。
+		windows.CloseHandle(h)
+		return processJob{}
+	}
 	return processJob{h: h}
 }
 

@@ -1,26 +1,22 @@
-import { createApp } from 'vue'
+import { createApp, defineAsyncComponent } from 'vue'
 import App from './App.vue'
-import SettingsWindow from './SettingsWindow.vue'
-import ChatWindow from './ChatWindow.vue'
-import TranslateWindow from './TranslateWindow.vue'
-import PaletteWindow from './PaletteWindow.vue'
-import PluginPanelWindow from './PluginPanelWindow.vue'
-import PluginSettingsWindow from './PluginSettingsWindow.vue'
 
 const which = new URLSearchParams(window.location.search).get('window')
 
+// 按窗口懒加载：每个独立窗口只拉取自己的代码块，
+// 主窗口的 three.js/VRM 依赖不会进入设置/翻译/面板等窗口的加载路径。
 const root = which === 'settings'
-  ? SettingsWindow
+  ? defineAsyncComponent(() => import('./SettingsWindow.vue'))
   : which === 'chat'
-    ? ChatWindow
+    ? defineAsyncComponent(() => import('./ChatWindow.vue'))
     : which === 'translate'
-      ? TranslateWindow
+      ? defineAsyncComponent(() => import('./TranslateWindow.vue'))
       : which === 'palette'
-        ? PaletteWindow
+        ? defineAsyncComponent(() => import('./PaletteWindow.vue'))
         : which === 'plugin-panel'
-          ? PluginPanelWindow
+          ? defineAsyncComponent(() => import('./PluginPanelWindow.vue'))
           : which === 'plugin-settings'
-            ? PluginSettingsWindow
+            ? defineAsyncComponent(() => import('./PluginSettingsWindow.vue'))
             : App
 
 createApp(root).mount('#app')

@@ -10,6 +10,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// entropy 刻意保留改名前的旧值：DPAPI 附加熵一旦变化，已保存的 API Key 将无法解密。
 const entropy = "vrm-companion:llm-api-key"
 
 // Encrypt 使用 Windows DPAPI（用户级）加密文本，返回 base64。

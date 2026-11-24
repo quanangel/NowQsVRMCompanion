@@ -28,10 +28,12 @@ func (p *OllamaProvider) ChatOnce(ctx context.Context, req ChatRequest, tools []
 		model = list[0].ID
 	}
 
+	msgs := ollamaMessages(req.Messages)
 	body := map[string]any{
 		"model":    model,
-		"messages": req.Messages,
+		"messages": msgs,
 		"stream":   false,
+		"think":    false,
 	}
 	if len(tools) > 0 {
 		body["tools"] = toolPayload(tools)

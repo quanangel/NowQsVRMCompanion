@@ -11,6 +11,11 @@ import * as settings$0 from "../settings/models.js";
 export interface ChatRequest {
     "messages": Message[] | null;
     "model"?: string;
+
+    /**
+     * 前端生成，用于跨窗口流式事件过滤；为空时网关自动生成
+     */
+    "requestId"?: string;
 }
 
 export interface GatewayState {
@@ -23,7 +28,12 @@ export interface GatewayState {
 
 export interface Message {
     "role": string;
-    "content": string;
+    "content"?: string;
+
+    /**
+     * data URL（OpenAI）或 base64（Ollama），由 provider 转换
+     */
+    "images"?: string[] | null;
 }
 
 export interface ModelInfo {

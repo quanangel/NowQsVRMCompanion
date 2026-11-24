@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { store } from '../stores/app'
 import { translateText } from '../translate/translator'
 import { speak } from '../voice/tts'
-import * as WindowService from '../../bindings/vrm-companion/windowservice'
+import * as WindowService from '../../bindings/nowqsvrmcompanion/windowservice'
 
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
 
@@ -24,6 +24,8 @@ function submit() {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  // IME 组合输入（如中文拼音）期间的回车是确认候选词，不应提交翻译。
+  if (e.isComposing || e.keyCode === 229) return
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault()
     submit()

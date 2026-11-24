@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"vrm-companion/secrets"
-	"vrm-companion/settings"
+	"nowqsvrmcompanion/secrets"
+	"nowqsvrmcompanion/settings"
 )
 
 type AppConfigView struct {
@@ -34,11 +34,12 @@ func NewConfigService(cfg *settings.Config, save func(), modelsDir string) *Conf
 }
 
 func (s *ConfigService) GetView() AppConfigView {
+	settings.RLock()
 	voice := s.cfg.Voice
 	if voice.OpenAI.APIKey != "" {
 		voice.OpenAI.APIKey = "encrypted"
 	}
-	return AppConfigView{
+	view := AppConfigView{
 		ModelPath: s.cfg.ModelPath,
 		View:      s.cfg.View,
 		Idle:      s.cfg.Idle,
@@ -47,10 +48,14 @@ func (s *ConfigService) GetView() AppConfigView {
 		Voice:     voice,
 		Translate: s.cfg.Translate,
 	}
+	settings.RUnlock()
+	return view
 }
 
 func (s *ConfigService) SaveUI(ui settings.UISettings) {
+	settings.Lock()
 	s.cfg.UI = ui
+	settings.Unlock()
 	s.save()
 }
 
@@ -64,20 +69,26 @@ func (s *ConfigService) SetAutostart(on bool) error {
 	if err := setAutostart(on); err != nil {
 		return fmt.Errorf("设置开机自启失败: %w", err)
 	}
+	settings.Lock()
 	s.cfg.Autostart = on
+	settings.Unlock()
 	s.save()
 	return nil
 }
 
 func (s *ConfigService) SaveView(vs settings.ViewSettings) {
 	vs.Normalize()
+	settings.Lock()
 	s.cfg.View = vs
+	settings.Unlock()
 	s.save()
 }
 
 func (s *ConfigService) SaveIdle(is settings.IdleSettings) {
 	is.Normalize()
+	settings.Lock()
 	s.cfg.Idle = is
+	settings.Unlock()
 	s.save()
 }
 
@@ -118,7 +129,9 @@ func (s *ConfigService) ReadAvatarModel(name string) (string, error) {
 }
 
 func (s *ConfigService) SaveSelectedModel(name string) {
+	settings.Lock()
 	s.cfg.ModelPath = name
+	settings.Unlock()
 	s.save()
 }
 
@@ -133,7 +146,7 @@ func (s *ConfigService) ModelsDir() string {
 	return s.modelsDir
 }
 
-func (s *ConfigService) SaveVoice(vs settings.VoiceSettings) {
+func (s *ConfigService) SaveVoice(vs settings.VoiceSettings) error {
 	vs.Normalize()
 	vs.SAPI.VoiceName = strings.TrimSpace(vs.SAPI.VoiceName)
 	vs.ASRRecognizer = strings.TrimSpace(vs.ASRRecognizer)
@@ -145,18 +158,30 @@ func (s *ConfigService) SaveVoice(vs settings.VoiceSettings) {
 
 	key := strings.TrimSpace(vs.OpenAI.APIKey)
 	if key == "" || key == "encrypted" {
+		settings.RLock()
 		vs.OpenAI.APIKey = s.cfg.Voice.OpenAI.APIKey
-	} else if enc, err := secrets.Encrypt(key); err == nil {
+		settings.RUnlock()
+	} else {
+		enc, err := secrets.Encrypt(key)
+		if err != nil {
+			// 加密失败绝不能把明文 Key 落盘：直接返回错误，保留原配置。
+			return fmt.Errorf("加密 API Key 失败，未保存: %w", err)
+		}
 		vs.OpenAI.APIKey = enc
 	}
 
+	settings.Lock()
 	s.cfg.Voice = vs
+	settings.Unlock()
 	s.save()
+	return nil
 }
 
 func (s *ConfigService) SaveTranslate(targetLang string, autoSpeak bool) {
+	settings.Lock()
 	s.cfg.Translate.TargetLang = targetLang
 	s.cfg.Translate.AutoSpeak = autoSpeak
+	settings.Unlock()
 	s.save()
 }
 
