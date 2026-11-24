@@ -55,6 +55,13 @@ export function SaveIdle(is: settings$0.IdleSettings): $CancellablePromise<void>
     return $Call.ByID(1945556760, is);
 }
 
+/**
+ * SavePersona 保存角色人设（昵称/性格/补充设定），空值回退默认。
+ */
+export function SavePersona(ps: settings$0.PersonaSettings): $CancellablePromise<void> {
+    return $Call.ByID(4109568054, ps);
+}
+
 export function SaveSelectedModel(name: string): $CancellablePromise<void> {
     return $Call.ByID(1379287988, name);
 }

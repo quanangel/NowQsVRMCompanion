@@ -57,6 +57,11 @@ shortcuts: {
       translateClipboard: 'Ctrl+Alt+X',
     },
     ui: { openAtCursor: true },
+    persona: {
+      name: '小伴',
+      personality: '你性格温柔、好奇、略带俏皮，说话简短自然，像朋友聊天。',
+      extra: '',
+    },
     voice: {
       ttsEnabled: false,
       volume: 80,

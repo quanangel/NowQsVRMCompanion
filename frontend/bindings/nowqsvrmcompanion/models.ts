@@ -11,6 +11,7 @@ export interface AppConfigView {
     "idle": settings$0.IdleSettings;
     "shortcuts": settings$0.ShortcutSettings;
     "ui": settings$0.UISettings;
+    "persona": settings$0.PersonaSettings;
     "voice": settings$0.VoiceSettings;
     "translate": settings$0.TranslateSettings;
 }

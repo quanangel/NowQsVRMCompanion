@@ -1,5 +1,5 @@
 import { store, pushMessage } from '../stores/app'
-import { PERSONA } from './persona'
+import { buildPersona } from './persona'
 import { parseStream } from './protocol'
 import { chat, subscribeDeltas, subscribeToolEvents } from './llmClient'
 import { getStage } from '../three/current'
@@ -304,7 +304,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
   const offTool = subscribeToolEvents((e) => applyToolEvent(msg, e), requestId)
 
   try {
-    const messages: Message[] = [{ role: 'system', content: PERSONA }]
+    const messages: Message[] = [{ role: 'system', content: buildPersona(store.config.persona) }]
     if (skillPrompt) messages.push({ role: 'system', content: skillPrompt })
     messages.push(...history)
     messages.push({ role: 'user', content: outgoing, images: images.length > 0 ? images : undefined })

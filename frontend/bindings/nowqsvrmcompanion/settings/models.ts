@@ -20,6 +20,27 @@ export interface OpenAIVoice {
     "voice": string;
 }
 
+/**
+ * PersonaSettings 角色人设：昵称、性格描述与用户补充设定。
+ * 输出协议（emotion/motion 标签）由前端固定拼装，不开放编辑。
+ */
+export interface PersonaSettings {
+    /**
+     * 昵称，默认「小伴」
+     */
+    "name": string;
+
+    /**
+     * 性格与说话风格描述
+     */
+    "personality": string;
+
+    /**
+     * 补充设定（背景、口癖、边界等自由文本）
+     */
+    "extra": string;
+}
+
 export interface ProviderConfig {
     "id": string;
     "name": string;

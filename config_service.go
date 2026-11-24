@@ -18,6 +18,7 @@ type AppConfigView struct {
 	Idle      settings.IdleSettings      `json:"idle"`
 	Shortcuts settings.ShortcutSettings  `json:"shortcuts"`
 	UI        settings.UISettings        `json:"ui"`
+	Persona   settings.PersonaSettings   `json:"persona"`
 	Voice     settings.VoiceSettings     `json:"voice"`
 	Translate settings.TranslateSettings `json:"translate"`
 }
@@ -45,6 +46,7 @@ func (s *ConfigService) GetView() AppConfigView {
 		Idle:      s.cfg.Idle,
 		Shortcuts: s.cfg.Shortcuts,
 		UI:        s.cfg.UI,
+		Persona:   s.cfg.Persona,
 		Voice:     voice,
 		Translate: s.cfg.Translate,
 	}
@@ -55,6 +57,15 @@ func (s *ConfigService) GetView() AppConfigView {
 func (s *ConfigService) SaveUI(ui settings.UISettings) {
 	settings.Lock()
 	s.cfg.UI = ui
+	settings.Unlock()
+	s.save()
+}
+
+// SavePersona 保存角色人设（昵称/性格/补充设定），空值回退默认。
+func (s *ConfigService) SavePersona(ps settings.PersonaSettings) {
+	ps.Normalize()
+	settings.Lock()
+	s.cfg.Persona = ps
 	settings.Unlock()
 	s.save()
 }

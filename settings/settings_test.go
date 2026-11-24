@@ -42,6 +42,30 @@ func TestVoiceNewSchema(t *testing.T) {
 	}
 }
 
+func TestPersonaNormalize(t *testing.T) {
+	var p PersonaSettings
+	p.Normalize()
+	if p.Name != DefaultPersonaName || p.Personality != DefaultPersonaPersonality {
+		t.Fatalf("empty persona should fall back to defaults: %+v", p)
+	}
+
+	p = PersonaSettings{Name: "  阿伴  ", Personality: "你活泼爱笑。", Extra: " 喜欢晴天 "}
+	p.Normalize()
+	if p.Name != "阿伴" || p.Extra != "喜欢晴天" {
+		t.Fatalf("trim failed: %+v", p)
+	}
+
+	long := make([]rune, 5000)
+	for i := range long {
+		long[i] = '伴'
+	}
+	p = PersonaSettings{Name: string(long), Personality: string(long), Extra: string(long)}
+	p.Normalize()
+	if len([]rune(p.Name)) != 20 || len([]rune(p.Personality)) != 300 || len([]rune(p.Extra)) != 2000 {
+		t.Fatalf("rune limits not applied: %d %d %d", len([]rune(p.Name)), len([]rune(p.Personality)), len([]rune(p.Extra)))
+	}
+}
+
 func TestPluginToolbarAndShortcutSettings(t *testing.T) {
 	var p PluginSettings
 	if p.ShowInToolbar("demo.echo") {

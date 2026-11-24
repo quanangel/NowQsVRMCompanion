@@ -4,6 +4,7 @@
 export type {
     IdleSettings,
     OpenAIVoice,
+    PersonaSettings,
     ProviderConfig,
     SAPIVoice,
     ShortcutSettings,

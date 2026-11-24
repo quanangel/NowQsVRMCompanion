@@ -17,6 +17,7 @@ import type { VoiceInfo, VoicevoxStyleInfo, AsrRecognizer, PluginInfo, SkillInfo
 import { speak } from '../voice/tts'
 import { langLabel } from '../translate/translator'
 import { clearHistory } from '../history'
+import { DEFAULT_PERSONA } from '../agent/persona'
 
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
 
@@ -36,6 +37,18 @@ const webSearchEnabled = ref(true)
 const autostart = ref(false)
 const apiKeyInput = ref('')
 const unsubs: Array<() => void> = []
+
+// 人设草稿：多行文本用显式「保存」提交，避免每次失焦都写盘。
+const personaDraft = reactive({ name: '', personality: '', extra: '' })
+watch(
+  () => store.config.persona,
+  (p) => {
+    personaDraft.name = p?.name ?? DEFAULT_PERSONA.name
+    personaDraft.personality = p?.personality ?? DEFAULT_PERSONA.personality
+    personaDraft.extra = p?.extra ?? ''
+  },
+  { immediate: true, deep: true },
+)
 
 watch(
   () => props.standalone || store.ui.settingsOpen,
@@ -390,6 +403,26 @@ function flash(msg: string) {
   }, 2500)
 }
 
+async function savePersona() {
+  busy.value = true
+  try {
+    await ConfigService.SavePersona({ ...personaDraft })
+    store.config = await ConfigService.GetView()
+    notifyChanged()
+    flash('人设已保存，下一条消息生效')
+  } catch (e) {
+    flash(`保存人设失败：${e}`)
+  } finally {
+    busy.value = false
+  }
+}
+
+function resetPersona() {
+  personaDraft.name = DEFAULT_PERSONA.name
+  personaDraft.personality = DEFAULT_PERSONA.personality
+  personaDraft.extra = ''
+}
+
 async function pickAvatar(name: string) {
   if (!name || name === store.config.modelPath) return
   busy.value = true
@@ -504,7 +537,7 @@ async function testVoice() {
   if (!(await saveVoice())) return
   busy.value = true
   try {
-    await speak('你好，我是小伴。')
+    await speak(`你好，我是${personaDraft.name.trim() || DEFAULT_PERSONA.name}。`)
     flash('已发送播放（由主窗口播放；无声请检查系统音量）')
   } catch (e) {
     flash(`TTS 播放失败：${e}`)
@@ -659,6 +692,44 @@ async function pickAvatarFile() {
           <div v-if="!store.avatars.length" class="hint">
             models 目录暂无 .vrm 文件，点击「目录」放入模型后刷新
           </div>
+        </section>
+
+        <section class="sec">
+          <h3>人设</h3>
+          <div class="field">
+            <label>昵称</label>
+            <input
+              type="text"
+              maxlength="20"
+              v-model="personaDraft.name"
+              :disabled="busy"
+              placeholder="小伴"
+            />
+          </div>
+          <div class="field-col">
+            <label>性格与说话风格</label>
+            <textarea
+              rows="3"
+              maxlength="300"
+              v-model="personaDraft.personality"
+              :disabled="busy"
+            ></textarea>
+          </div>
+          <div class="field-col">
+            <label>补充设定（可选）</label>
+            <textarea
+              rows="4"
+              maxlength="2000"
+              v-model="personaDraft.extra"
+              :disabled="busy"
+              placeholder="背景故事、口癖、对用户的称呼、话题边界等"
+            ></textarea>
+          </div>
+          <div class="row">
+            <button class="mini-btn" :disabled="busy" @click="savePersona">保存人设</button>
+            <button class="mini-btn" :disabled="busy" @click="resetPersona">恢复默认</button>
+          </div>
+          <div class="hint">情绪/动作标签等回复格式固定，不受补充设定影响；保存后下一条消息生效</div>
         </section>
 
         <section class="sec">

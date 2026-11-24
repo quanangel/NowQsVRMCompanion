@@ -44,6 +44,7 @@ type Config struct {
 	Idle      IdleSettings      `json:"idle"`
 	Shortcuts ShortcutSettings  `json:"shortcuts"`
 	UI        UISettings        `json:"ui"`
+	Persona   PersonaSettings   `json:"persona"`
 	Plugins   PluginSettings    `json:"plugins"`
 	Skills    SkillSettings     `json:"skills"`
 	WebSearch WebSearchSettings `json:"webSearch"`
@@ -51,6 +52,41 @@ type Config struct {
 	LLM       LLMSettings       `json:"llm"`
 	Voice     VoiceSettings     `json:"voice"`
 	Translate TranslateSettings `json:"translate"`
+}
+
+// PersonaSettings 角色人设：昵称、性格描述与用户补充设定。
+// 输出协议（emotion/motion 标签）由前端固定拼装，不开放编辑。
+type PersonaSettings struct {
+	Name        string `json:"name"`        // 昵称，默认「小伴」
+	Personality string `json:"personality"` // 性格与说话风格描述
+	Extra       string `json:"extra"`       // 补充设定（背景、口癖、边界等自由文本）
+}
+
+const (
+	DefaultPersonaName        = "小伴"
+	DefaultPersonaPersonality = "你性格温柔、好奇、略带俏皮，说话简短自然，像朋友聊天。"
+)
+
+func (p *PersonaSettings) Normalize() {
+	p.Name = strings.TrimSpace(p.Name)
+	p.Personality = strings.TrimSpace(p.Personality)
+	p.Extra = strings.TrimSpace(p.Extra)
+	if p.Name == "" {
+		p.Name = DefaultPersonaName
+	}
+	if p.Personality == "" {
+		p.Personality = DefaultPersonaPersonality
+	}
+	// 按 rune 截断，避免超长人设挤占上下文或切断多字节字符。
+	if r := []rune(p.Name); len(r) > 20 {
+		p.Name = string(r[:20])
+	}
+	if r := []rune(p.Personality); len(r) > 300 {
+		p.Personality = string(r[:300])
+	}
+	if r := []rune(p.Extra); len(r) > 2000 {
+		p.Extra = string(r[:2000])
+	}
 }
 
 // PluginSettings 插件的启用状态与配置值（默认全部启用，禁用项列入 Disabled）。
@@ -452,6 +488,10 @@ func Default() *Config {
 			TranslateClipboard: "Ctrl+Alt+X",
 		},
 		UI:        UISettings{OpenAtCursor: true},
+		Persona: PersonaSettings{
+			Name:        DefaultPersonaName,
+			Personality: DefaultPersonaPersonality,
+		},
 		Skills:    SkillSettings{Disabled: []string{}, Seeded: []string{}},
 		WebSearch: WebSearchSettings{Enabled: true},
 		LLM: LLMSettings{
@@ -521,6 +561,7 @@ func Load() (*Config, error) {
 	cfg.View.Normalize()
 	cfg.Idle.Normalize()
 	cfg.Shortcuts.Normalize()
+	cfg.Persona.Normalize()
 	return cfg, nil
 }
 

@@ -39,6 +39,10 @@ const fileInputEl = ref<HTMLInputElement | null>(null)
 const dragging = ref(false)
 const attachError = ref('')
 
+// 人设昵称/头像字跟随设置（config:changed 时 store.config 整体刷新）。
+const personaName = computed(() => store.config.persona?.name?.trim() || '小伴')
+const personaChar = computed(() => Array.from(personaName.value)[0] || '伴')
+
 const MAX_ATTACHMENTS = 4
 const MAX_IMAGE_INPUT_BYTES = 20 * 1024 * 1024
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024
@@ -665,9 +669,9 @@ onBeforeUnmount(() => {
           <header class="oc-header">
             <button class="oc-icon-btn" title="收起/展开会话栏" @click="sidebarOpen = !sidebarOpen">☰</button>
             <div class="oc-brand">
-          <span class="oc-logo">伴</span>
+          <span class="oc-logo">{{ personaChar }}</span>
           <div class="oc-brand-text">
-            <div class="oc-title">小伴</div>
+            <div class="oc-title">{{ personaName }}</div>
             <div class="oc-subtitle">
               <span class="oc-dot" :class="store.gateway.activeKind"></span>
               {{ channelLabel }}
@@ -684,7 +688,7 @@ onBeforeUnmount(() => {
 
       <div ref="listEl" class="chat-list oc-list" @scroll="onScroll">
         <div v-if="messages.length === 0" class="oc-empty">
-          <div class="oc-empty-avatar">伴</div>
+          <div class="oc-empty-avatar">{{ personaChar }}</div>
           <h2>今天想一起做点什么？</h2>
           <p>聊天、使用技能、找插件，或输入 / 查看命令。</p>
           <div class="oc-suggestions">
@@ -695,10 +699,10 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-for="m in messages" :key="m.id" class="oc-row" :class="m.role">
-          <div v-if="m.role === 'assistant'" class="oc-avatar assistant">伴</div>
+          <div v-if="m.role === 'assistant'" class="oc-avatar assistant">{{ personaChar }}</div>
           <div class="oc-message">
             <div class="oc-meta">
-              <span class="oc-author">{{ m.role === 'user' ? '你' : '小伴' }}</span>
+              <span class="oc-author">{{ m.role === 'user' ? '你' : personaName }}</span>
               <span v-if="m.streaming" class="oc-working">思考中 · {{ workingSeconds }}s</span>
               <span v-else class="oc-time">{{ formatTime(m.ts) }}</span>
               <span v-if="m.role === 'assistant' && providerLabel(m)" class="msg-badge">{{ providerLabel(m) }}</span>
@@ -815,7 +819,7 @@ onBeforeUnmount(() => {
             v-model="store.chat.draft"
             class="oc-input"
             rows="1"
-            placeholder="给小伴发消息… 输入 / 查看命令"
+            :placeholder="`给${personaName}发消息… 输入 / 查看命令`"
             :disabled="store.ui.busy"
             @input="onInput"
             @keydown="onKeydown"
