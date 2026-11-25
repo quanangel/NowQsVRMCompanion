@@ -159,6 +159,12 @@ func main() {
 	trayMenu.Add("打开设置").OnClick(func(ctx *application.Context) {
 		winSvc.ShowSettings()
 	})
+	trayMenu.Add("插件管理").OnClick(func(ctx *application.Context) {
+		winSvc.ShowPlugins()
+	})
+	trayMenu.Add("技能管理").OnClick(func(ctx *application.Context) {
+		winSvc.ShowSkills()
+	})
 	trayMenu.AddSeparator()
 	trayMenu.Add("切换 本地/云端 通道").OnClick(func(ctx *application.Context) {
 		state := gateway.GetState()

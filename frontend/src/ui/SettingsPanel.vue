@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { store } from '../stores/app'
 import * as ConfigService from '../../bindings/nowqsvrmcompanion/configservice'
@@ -8,12 +8,10 @@ import * as VoiceService from '../../bindings/nowqsvrmcompanion/voiceservice'
 import * as WindowService from '../../bindings/nowqsvrmcompanion/windowservice'
 import * as ShortcutService from '../../bindings/nowqsvrmcompanion/shortcutservice'
 import * as AsrService from '../../bindings/nowqsvrmcompanion/asrservice'
-import * as PluginService from '../../bindings/nowqsvrmcompanion/pluginservice'
-import * as SkillService from '../../bindings/nowqsvrmcompanion/skillservice'
 import * as WebSearchService from '../../bindings/nowqsvrmcompanion/websearchservice'
 import { startRecording, stopRecording } from '../voice/recorder'
 import type { ProviderConfig } from '../../bindings/nowqsvrmcompanion/settings/models'
-import type { VoiceInfo, VoicevoxStyleInfo, AsrRecognizer, PluginInfo, SkillInfo } from '../../bindings/nowqsvrmcompanion/models'
+import type { VoiceInfo, VoicevoxStyleInfo, AsrRecognizer } from '../../bindings/nowqsvrmcompanion/models'
 import { speak } from '../voice/tts'
 import { langLabel } from '../translate/translator'
 import { clearHistory } from '../history'
@@ -33,16 +31,9 @@ const modelLoading = ref(false)
 const voices = ref<VoiceInfo[]>([])
 const voicevoxStyles = ref<VoicevoxStyleInfo[]>([])
 const recognizers = ref<AsrRecognizer[]>([])
-const plugins = ref<PluginInfo[]>([])
-const pluginError = ref('')
-const toolsEnabled = ref(false)
-const skills = ref<SkillInfo[]>([])
-const skillError = ref('')
-const skillsAutoUse = ref(false)
 const webSearchEnabled = ref(true)
 const autostart = ref(false)
 const apiKeyInput = ref('')
-const unsubs: Array<() => void> = []
 
 // 人设草稿：多行文本用显式「保存」提交，避免每次失焦都写盘。
 const personaDraft = reactive({ name: '', personality: '', extra: '' })
@@ -62,10 +53,6 @@ watch(
     if (!open) return
     if (voices.value.length === 0) void loadVoices()
     if (recognizers.value.length === 0) void loadRecognizers()
-    if (plugins.value.length === 0) void loadPlugins()
-    if (skills.value.length === 0) void loadSkills()
-    void PluginService.ToolsEnabled().then((v) => (toolsEnabled.value = !!v)).catch(() => undefined)
-    void SkillService.AutoUse().then((v) => (skillsAutoUse.value = !!v)).catch(() => undefined)
     void WebSearchService.Enabled().then((v) => (webSearchEnabled.value = !!v)).catch(() => undefined)
     void ConfigService.IsAutostart().then((v) => (autostart.value = !!v)).catch(() => undefined)
     if (store.config.voice.provider === 'voicevox') void loadVoicevoxStyles()
@@ -80,18 +67,6 @@ watch(
     if (provider === 'voicevox' && voicevoxStyles.value.length === 0) void loadVoicevoxStyles()
   },
 )
-
-onMounted(() => {
-  unsubs.push(
-    Events.On('plugins:changed', () => {
-      if (plugins.value.length > 0) void loadPlugins()
-    }),
-  )
-})
-
-onBeforeUnmount(() => {
-  for (const off of unsubs) off()
-})
 
 function notifyChanged() {
   void Events.Emit('config:changed', {})
@@ -178,150 +153,23 @@ function voicevoxLabel(s: VoicevoxStyleInfo): string {
   return `${s.speakerName} / ${s.styleName}`
 }
 
-async function loadPlugins(refresh = false) {
-  pluginError.value = ''
-  try {
-    plugins.value = (refresh ? await PluginService.Reload() : await PluginService.ListPlugins()) ?? []
-  } catch (e) {
-    pluginError.value = `读取插件失败：${e}`
-  }
-}
-
-async function openPluginSettings(p: PluginInfo) {
-  try {
-    await WindowService.ShowPluginSettings(p.id, p.name)
-  } catch (e) {
-    pluginError.value = `打开插件设置失败：${e}`
-  }
-}
-
-async function loadSkills(refresh = false) {
-  skillError.value = ''
-  try {
-    skills.value = (refresh ? await SkillService.Reload() : await SkillService.ListSkills()) ?? []
-  } catch (e) {
-    skillError.value = `读取技能失败：${e}`
-  }
-}
-
-async function toggleSkill(sk: SkillInfo, enabled: boolean) {
-  try {
-    await SkillService.SetEnabled(sk.id, enabled)
-    await loadSkills()
-  } catch (e) {
-    skillError.value = String(e)
-  }
-}
-
-async function saveSkillsAutoUse() {
-  try {
-    await SkillService.SetAutoUse(skillsAutoUse.value)
-  } catch (e) {
-    skillError.value = String(e)
-  }
-}
-
 async function saveWebSearchEnabled() {
   try {
     await WebSearchService.SetEnabled(webSearchEnabled.value)
     flash(webSearchEnabled.value ? '已开启联网搜索' : '已关闭联网搜索')
   } catch (e) {
     webSearchEnabled.value = !webSearchEnabled.value
-    skillError.value = String(e)
+    flash(`保存联网搜索设置失败：${e}`)
   }
 }
 
-async function openSkillsDir() {
-  try {
-    await SkillService.OpenSkillsDir()
-  } catch (e) {
-    skillError.value = String(e)
-  }
+// 插件/技能管理已拆为独立窗口，这里仅保留入口。
+function openPluginsManager() {
+  void WindowService.ShowPlugins()
 }
 
-async function installSkillZip(e: Event) {
-  const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  busy.value = true
-  try {
-    const buf = new Uint8Array(await file.arrayBuffer())
-    let bin = ''
-    const step = 0x8000
-    for (let i = 0; i < buf.length; i += step) {
-      bin += String.fromCharCode(...buf.subarray(i, i + step))
-    }
-    const id = await SkillService.InstallZipBase64(file.name, btoa(bin))
-    await loadSkills(true)
-    flash(`已安装技能：${id}`)
-  } catch (err) {
-    skillError.value = `安装失败：${err}`
-  } finally {
-    busy.value = false
-  }
-}
-
-async function deleteSkill(sk: SkillInfo) {
-  if (!window.confirm(`确定删除技能「${sk.name}」？此操作不可撤销。`)) return
-  busy.value = true
-  try {
-    await SkillService.DeleteSkill(sk.id)
-    await loadSkills()
-    flash(`已删除技能：${sk.name}`)
-  } catch (e) {
-    skillError.value = `删除失败：${e}`
-  } finally {
-    busy.value = false
-  }
-}
-
-async function saveToolsEnabled() {
-  try {
-    await PluginService.SetToolsEnabled(toolsEnabled.value)
-  } catch (e) {
-    pluginError.value = String(e)
-  }
-}
-
-async function togglePlugin(p: PluginInfo, enabled: boolean) {
-  try {
-    await PluginService.SetEnabled(p.id, enabled)
-    await loadPlugins()
-  } catch (e) {
-    pluginError.value = String(e)
-  }
-}
-
-async function openPluginsDir() {
-  try {
-    await PluginService.OpenPluginsDir()
-  } catch (e) {
-    pluginError.value = String(e)
-  }
-}
-
-async function installPluginZip(e: Event) {
-  const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  busy.value = true
-  try {
-    const buf = new Uint8Array(await file.arrayBuffer())
-    let bin = ''
-    const step = 0x8000
-    for (let i = 0; i < buf.length; i += step) {
-      bin += String.fromCharCode(...buf.subarray(i, i + step))
-    }
-    const id = await PluginService.InstallZipBase64(file.name, btoa(bin))
-    await loadPlugins(true)
-    flash(`已安装插件：${id}`)
-  } catch (err) {
-    pluginError.value = `安装失败：${err}`
-  } finally {
-    busy.value = false
-  }
+function openSkillsManager() {
+  void WindowService.ShowSkills()
 }
 
 async function saveAutostart() {
@@ -937,94 +785,12 @@ async function pickAvatarFile() {
         </section>
 
         <section class="sec">
-          <h3>插件</h3>
+          <h3>插件与技能</h3>
           <div class="row">
-            <label class="check">
-              <input type="checkbox" v-model="toolsEnabled" :disabled="busy" @change="saveToolsEnabled" />
-              启用 LLM 工具调用
-            </label>
-            <span class="hint">开启后插件命令可由模型自动调用（非流式；模型需支持 tools，90 秒无响应会自动回退普通对话）</span>
+            <button class="mini-btn" @click="openPluginsManager">插件管理…</button>
+            <button class="mini-btn" @click="openSkillsManager">技能管理…</button>
           </div>
-          <div class="row">
-            <button class="mini-btn" :disabled="busy" @click="loadPlugins(true)">刷新</button>
-            <button class="mini-btn" :disabled="busy" @click="openPluginsDir">打开目录</button>
-            <label class="mini-btn" :style="{ opacity: busy ? 0.5 : 1 }">
-              安装 zip
-              <input type="file" accept=".zip" style="display: none" :disabled="busy" @change="installPluginZip" />
-            </label>
-          </div>
-          <div v-if="plugins.length === 0" class="hint">
-            暂无插件。目录：%APPDATA%\NowQsVRMCompanion\plugins\&lt;id&gt;\manifest.json
-          </div>
-          <div v-for="p in plugins" :key="p.id" class="plugin-card">
-            <div class="provider-item" :class="{ on: p.enabled }">
-              <label class="check">
-                <input
-                  type="checkbox"
-                  :checked="p.enabled"
-                  :disabled="busy || !!p.error"
-                  @change="togglePlugin(p, ($event.target as HTMLInputElement).checked)"
-                />
-                {{ p.name }}
-                <span class="p-fb">v{{ p.version }}</span>
-              </label>
-              <span class="p-fb plugin-commands">{{ (p.commands ?? []).map((c) => '/' + c.name).join(' ') }}</span>
-              <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="openPluginSettings(p)">设置</button>
-            </div>
-          </div>
-          <div v-if="pluginError" class="hint" style="color: #ffb4b4">{{ pluginError }}</div>
-          <div v-for="p in plugins.filter((x) => x.error)" :key="p.id + '-err'" class="hint" style="color: #ffb4b4">
-            {{ p.name || p.id }}：{{ p.error }}
-          </div>
-          <div class="hint">
-            插件以独立进程运行；每个插件在主界面最多显示 1 个按钮（默认隐藏），可在插件「设置」中开启并绑定快捷键；命令可在对话输入 /命令 或命令面板（Ctrl+Shift+Space）执行
-          </div>
-        </section>
-
-        <section class="sec">
-          <h3>技能</h3>
-          <div class="row">
-            <label class="check">
-              <input type="checkbox" v-model="skillsAutoUse" :disabled="busy" @change="saveSkillsAutoUse" />
-              允许模型自动选择技能
-            </label>
-            <span class="hint">关闭后仍可在对话输入 /skill &lt;id&gt; &lt;请求&gt; 手动调用</span>
-          </div>
-          <div class="row">
-            <button class="mini-btn" :disabled="busy" @click="loadSkills(true)">刷新</button>
-            <button class="mini-btn" :disabled="busy" @click="openSkillsDir">打开目录</button>
-            <label class="mini-btn" :style="{ opacity: busy ? 0.5 : 1 }">
-              安装 zip
-              <input type="file" accept=".zip" style="display: none" :disabled="busy" @change="installSkillZip" />
-            </label>
-          </div>
-          <div v-if="skills.length === 0" class="hint">
-            暂无技能。技能是包含 SKILL.md 的目录，也可打包成 zip 安装到 %APPDATA%\NowQsVRMCompanion\skills\&lt;id&gt;\
-          </div>
-          <div v-for="sk in skills" :key="sk.id" class="plugin-card">
-            <div class="provider-item" :class="{ on: sk.enabled }">
-              <label class="check">
-                <input
-                  type="checkbox"
-                  :checked="sk.enabled"
-                  :disabled="busy || !!sk.error"
-                  @change="toggleSkill(sk, ($event.target as HTMLInputElement).checked)"
-                />
-                {{ sk.name }}
-                <span class="p-fb">v{{ sk.version }}</span>
-              </label>
-              <span class="p-fb plugin-commands">{{ sk.description }}</span>
-              <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="deleteSkill(sk)">删除</button>
-            </div>
-            <div class="hint">使用：/skill {{ sk.id }} &lt;你的请求&gt;</div>
-          </div>
-          <div v-if="skillError" class="hint" style="color: #ffb4b4">{{ skillError }}</div>
-          <div v-for="sk in skills.filter((x) => x.error)" :key="sk.id + '-err'" class="hint" style="color: #ffb4b4">
-            {{ sk.name || sk.id }}：{{ sk.error }}
-          </div>
-          <div class="hint">
-            技能格式：SKILL.md（YAML frontmatter：name/description/version）+ 正文说明；对话中用 /skill 调用，或开启自动选择后由模型决定
-          </div>
+          <div class="hint">插件/技能的启用、安装、删除与工具调用开关在独立窗口中管理（托盘菜单亦可打开）</div>
         </section>
 
         <section class="sec">

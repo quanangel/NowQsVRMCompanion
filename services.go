@@ -131,6 +131,8 @@ type WindowService struct {
 	mu             sync.Mutex
 	win            *application.WebviewWindow
 	settingsWin    *application.WebviewWindow
+	pluginsWin     *application.WebviewWindow
+	skillsWin      *application.WebviewWindow
 	chatWin        *application.WebviewWindow
 	translateWin   *application.WebviewWindow
 	paletteWin     *application.WebviewWindow
@@ -165,6 +167,26 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
 			URL:            "/?window=settings",
+		}
+	case "plugins":
+		target = &s.pluginsWin
+		opts = application.WebviewWindowOptions{
+			Name: "plugins", Title: "插件管理 · NowQsVRMCompanion",
+			Width: 460, Height: 640, MinWidth: 360, MinHeight: 400,
+			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			BackgroundType: application.BackgroundTypeTransparent,
+			Windows:        s.panelDefaults(),
+			URL:            "/?window=plugins",
+		}
+	case "skills":
+		target = &s.skillsWin
+		opts = application.WebviewWindowOptions{
+			Name: "skills", Title: "技能管理 · NowQsVRMCompanion",
+			Width: 460, Height: 640, MinWidth: 360, MinHeight: 400,
+			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			BackgroundType: application.BackgroundTypeTransparent,
+			Windows:        s.panelDefaults(),
+			URL:            "/?window=skills",
 		}
 	case "chat":
 		target = &s.chatWin
@@ -341,6 +363,10 @@ func (s *WindowService) panelWin(name string) *application.WebviewWindow {
 	switch name {
 	case "settings":
 		return s.settingsWin
+	case "plugins":
+		return s.pluginsWin
+	case "skills":
+		return s.skillsWin
 	case "chat":
 		return s.chatWin
 	case "translate":
@@ -363,6 +389,54 @@ func (s *WindowService) ToggleSettings() {
 		return
 	}
 	s.ShowSettings()
+}
+
+// ShowPlugins 打开独立的插件管理窗口。
+func (s *WindowService) ShowPlugins() {
+	w := s.ensureWindow("plugins")
+	if w == nil {
+		return
+	}
+	w.Show()
+	w.Focus()
+}
+
+func (s *WindowService) HidePlugins() {
+	if w := s.panelWin("plugins"); w != nil {
+		w.Hide()
+	}
+}
+
+func (s *WindowService) TogglePlugins() {
+	if w := s.panelWin("plugins"); w != nil && w.IsVisible() {
+		w.Hide()
+		return
+	}
+	s.ShowPlugins()
+}
+
+// ShowSkills 打开独立的技能管理窗口。
+func (s *WindowService) ShowSkills() {
+	w := s.ensureWindow("skills")
+	if w == nil {
+		return
+	}
+	w.Show()
+	w.Focus()
+}
+
+func (s *WindowService) HideSkills() {
+	if w := s.panelWin("skills"); w != nil {
+		w.Hide()
+	}
+}
+
+func (s *WindowService) ToggleSkills() {
+	if w := s.panelWin("skills"); w != nil && w.IsVisible() {
+		w.Hide()
+		return
+	}
+	s.ShowSkills()
 }
 
 // ShowChat 打开对话窗口：按设置定位（鼠标位置/上次位置），首次居中。

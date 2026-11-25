@@ -17,6 +17,10 @@ const root = which === 'settings'
           ? defineAsyncComponent(() => import('./PluginPanelWindow.vue'))
           : which === 'plugin-settings'
             ? defineAsyncComponent(() => import('./PluginSettingsWindow.vue'))
-            : App
+            : which === 'plugins'
+              ? defineAsyncComponent(() => import('./PluginsWindow.vue'))
+              : which === 'skills'
+                ? defineAsyncComponent(() => import('./SkillsWindow.vue'))
+                : App
 
 createApp(root).mount('#app')

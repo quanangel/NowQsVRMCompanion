@@ -50,8 +50,16 @@ export function HidePluginSettings(id: string): $CancellablePromise<void> {
     return $Call.ByID(4166814427, id);
 }
 
+export function HidePlugins(): $CancellablePromise<void> {
+    return $Call.ByID(4154565607);
+}
+
 export function HideSettings(): $CancellablePromise<void> {
     return $Call.ByID(981189636);
+}
+
+export function HideSkills(): $CancellablePromise<void> {
+    return $Call.ByID(1028349539);
 }
 
 export function HideTranslate(): $CancellablePromise<void> {
@@ -103,10 +111,24 @@ export function ShowPluginSettings(id: string, title: string): $CancellablePromi
 }
 
 /**
+ * ShowPlugins 打开独立的插件管理窗口。
+ */
+export function ShowPlugins(): $CancellablePromise<void> {
+    return $Call.ByID(1600798888);
+}
+
+/**
  * ShowSettings 打开独立的设置窗口（不影响主窗口/角色位置）。
  */
 export function ShowSettings(): $CancellablePromise<void> {
     return $Call.ByID(4122899541);
+}
+
+/**
+ * ShowSkills 打开独立的技能管理窗口。
+ */
+export function ShowSkills(): $CancellablePromise<void> {
+    return $Call.ByID(4233213266);
 }
 
 /**
@@ -124,8 +146,16 @@ export function TogglePalette(): $CancellablePromise<void> {
     return $Call.ByID(2779510476);
 }
 
+export function TogglePlugins(): $CancellablePromise<void> {
+    return $Call.ByID(772096751);
+}
+
 export function ToggleSettings(): $CancellablePromise<void> {
     return $Call.ByID(3252349420);
+}
+
+export function ToggleSkills(): $CancellablePromise<void> {
+    return $Call.ByID(1154716907);
 }
 
 export function ToggleTranslate(): $CancellablePromise<void> {
