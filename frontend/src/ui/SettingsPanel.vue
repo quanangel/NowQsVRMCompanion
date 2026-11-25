@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { store } from '../stores/app'
 import * as ConfigService from '../../bindings/nowqsvrmcompanion/configservice'
@@ -34,6 +34,22 @@ const recognizers = ref<AsrRecognizer[]>([])
 const webSearchEnabled = ref(true)
 const autostart = ref(false)
 const apiKeyInput = ref('')
+
+// 分类页签：每页只展示本类节，避免十几节排成一条长滚动列
+const tab = ref<'llm' | 'voice' | 'avatar' | 'persona' | 'general'>('llm')
+const tabs = [
+  { id: 'llm', label: '模型' },
+  { id: 'voice', label: '语音' },
+  { id: 'avatar', label: '形象' },
+  { id: 'persona', label: '人设' },
+  { id: 'general', label: '通用' },
+] as const
+const bodyEl = ref<HTMLElement | null>(null)
+watch(tab, () => {
+  void nextTick(() => {
+    if (bodyEl.value) bodyEl.value.scrollTop = 0
+  })
+})
 
 // 人设草稿：多行文本用显式「保存」提交，避免每次失焦都写盘。
 const personaDraft = reactive({ name: '', personality: '', extra: '' })
@@ -539,9 +555,13 @@ async function pickAvatarFile() {
         <button class="icon-btn" title="关闭" @click="closePanel">×</button>
       </div>
 
-      <div class="settings-body">
-        <section class="sec">
-          <h3>模型</h3>
+      <div class="settings-tabs">
+        <button v-for="t in tabs" :key="t.id" :class="{ on: tab === t.id }" @click="tab = t.id">{{ t.label }}</button>
+      </div>
+
+      <div ref="bodyEl" class="settings-body">
+        <section v-show="tab === 'avatar'" class="sec">
+          <h3>形象模型</h3>
           <div class="row">
             <select
               class="grow"
@@ -560,7 +580,7 @@ async function pickAvatarFile() {
           </div>
         </section>
 
-        <section class="sec">
+        <section v-show="tab === 'persona'" class="sec">
           <h3>人设</h3>
           <div class="field">
             <label>昵称</label>
@@ -598,7 +618,7 @@ async function pickAvatarFile() {
           <div class="hint">情绪/动作标签等回复格式固定，不受补充设定影响；保存后下一条消息生效</div>
         </section>
 
-        <section class="sec">
+        <section v-show="tab === 'avatar'" class="sec">
           <h3>显示</h3>
           <div class="field">
             <label>大小 {{ scalePct }}%</label>
@@ -639,7 +659,7 @@ async function pickAvatarFile() {
           </div>
         </section>
 
-        <section class="sec">
+        <section v-show="tab === 'avatar'" class="sec">
           <h3>待机</h3>
           <div class="row">
             <label class="check">
@@ -665,9 +685,9 @@ async function pickAvatarFile() {
           <div class="hint">超过设定时间无键鼠操作 → 低头闭眼打盹；一动就醒</div>
         </section>
 
-        <section class="sec">
+        <section v-show="tab === 'general'" class="sec">
           <h3>界面</h3>
-          <div class="row">
+          <div class="check-col">
             <label class="check">
               <input
                 type="checkbox"
@@ -692,7 +712,7 @@ async function pickAvatarFile() {
           </div>
         </section>
 
-        <section class="sec">
+        <section v-show="tab === 'general'" class="sec">
           <h3>快捷键</h3>
           <div class="row">
             <label class="check">
@@ -706,6 +726,7 @@ async function pickAvatarFile() {
             <button class="mini-btn" :disabled="busy" @click="resetShortcuts">重置默认</button>
           </div>
           <template v-if="store.config.shortcuts.enabled">
+            <div class="shortcut-grid">
             <div class="field">
               <label>显隐</label>
               <input
@@ -778,13 +799,14 @@ async function pickAvatarFile() {
                 @change="saveShortcuts"
               />
             </div>
+            </div>
           </template>
           <div class="hint">
             格式：Ctrl+Alt+H / Ctrl+Shift+Space；留空不绑定；被其他程序占用会提示失败
           </div>
         </section>
 
-        <section class="sec">
+        <section v-show="tab === 'general'" class="sec">
           <h3>插件与技能</h3>
           <div class="row">
             <button class="mini-btn" @click="openPluginsManager">插件管理…</button>
@@ -793,19 +815,7 @@ async function pickAvatarFile() {
           <div class="hint">插件/技能的启用、安装、删除与工具调用开关在独立窗口中管理（托盘菜单亦可打开）</div>
         </section>
 
-        <section class="sec">
-          <h3>联网搜索</h3>
-          <div class="row">
-            <label class="check">
-              <input type="checkbox" v-model="webSearchEnabled" :disabled="busy" @change="saveWebSearchEnabled" />
-              允许联网搜索（Bing）
-            </label>
-            <span class="hint">开启后模型可调用 web_search；也可在对话输入 /search 关键词</span>
-          </div>
-          <div class="hint">搜索请求会发送到 Bing；不需要 Chrome/Playwright，使用的是轻量 RSS 搜索。</div>
-        </section>
-
-        <section class="sec">
+        <section v-show="tab === 'llm'" class="sec">
           <h3>对话通道</h3>
           <div class="row">
             <label class="radio">
@@ -846,7 +856,7 @@ async function pickAvatarFile() {
           </div>
         </section>
 
-        <section v-if="editing.id" class="sec">
+        <section v-if="editing.id" v-show="tab === 'llm'" class="sec">
           <h3>提供商：{{ editing.name }}</h3>
           <div class="field">
             <label>地址</label>
@@ -880,7 +890,19 @@ async function pickAvatarFile() {
           </div>
         </section>
 
-        <section class="sec">
+        <section v-show="tab === 'llm'" class="sec">
+          <h3>联网搜索</h3>
+          <div class="row">
+            <label class="check">
+              <input type="checkbox" v-model="webSearchEnabled" :disabled="busy" @change="saveWebSearchEnabled" />
+              允许联网搜索（Bing）
+            </label>
+            <span class="hint">开启后模型可调用 web_search；也可在对话输入 /search 关键词</span>
+          </div>
+          <div class="hint">搜索请求会发送到 Bing；不需要 Chrome/Playwright，使用的是轻量 RSS 搜索。</div>
+        </section>
+
+        <section v-show="tab === 'voice'" class="sec">
           <h3>语音（TTS）</h3>
           <div class="field">
             <label>引擎</label>
@@ -1017,7 +1039,7 @@ async function pickAvatarFile() {
           </div>
         </section>
 
-        <section class="sec">
+        <section v-show="tab === 'voice'" class="sec">
           <h3>语音输入（ASR）</h3>
           <div class="field">
             <label>方式</label>
@@ -1093,7 +1115,7 @@ async function pickAvatarFile() {
           <div class="hint">聊天框点「话」开始录音，说完自动识别并发送（最长 60 秒）</div>
         </section>
 
-        <section class="sec">
+        <section v-show="tab === 'general'" class="sec">
           <h3>翻译</h3>
           <div class="row">
             <label>目标语言</label>

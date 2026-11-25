@@ -1684,6 +1684,57 @@ select option {
   color: #9be3b0;
 }
 
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 10px 0;
+}
+
+.settings-tabs button {
+  flex: 1;
+  padding: 6px 0;
+  font-size: 12px;
+  font-family: inherit;
+  color: #9aa3ba;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.settings-tabs button:hover {
+  color: #cdd4e6;
+}
+
+.settings-tabs button.on {
+  color: #7cc7ff;
+  background: rgba(124, 199, 255, 0.14);
+  border-color: rgba(124, 199, 255, 0.35);
+}
+
+.check-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.shortcut-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.shortcut-grid .field label {
+  width: 44px;
+}
+
+@media (max-width: 380px) {
+  .shortcut-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .settings-body {
   flex: 1;
   overflow-y: auto;
