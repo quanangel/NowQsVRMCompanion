@@ -131,9 +131,20 @@ const slashItems = computed<SlashItem[]>(() => {
 })
 
 const slashOpen = computed(() => !slashHidden.value && slashItems.value.length > 0)
+const slashEl = ref<HTMLElement | null>(null)
 
 watch(slashItems, () => {
   slashIndex.value = 0
+  void nextTick(() => {
+    if (slashEl.value) slashEl.value.scrollTop = 0
+  })
+})
+
+// 键盘移动时让选中项滚动到可视区域（与命令面板一致）
+watch(slashIndex, async (idx) => {
+  await nextTick()
+  const nodes = slashEl.value?.querySelectorAll<HTMLElement>('.oc-slash-item')
+  nodes?.[idx]?.scrollIntoView({ block: 'nearest' })
 })
 
 watch(
@@ -794,7 +805,7 @@ onBeforeUnmount(() => {
       <button v-if="!stickToBottom" class="oc-jump" @click="scrollToBottom('smooth')">↓ 回到底部</button>
 
       <div class="oc-composer-wrap">
-        <div v-if="slashOpen" class="oc-slash">
+        <div v-if="slashOpen" ref="slashEl" class="oc-slash">
           <div class="oc-slash-title">{{ slashMode?.kind === 'skill' ? '选择技能' : '命令' }}</div>
           <button
             v-for="(item, idx) in slashItems"

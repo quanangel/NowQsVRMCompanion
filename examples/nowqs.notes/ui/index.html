@@ -83,7 +83,7 @@
   <section id="page-todos" hidden>
     <div class="bar">
       <input id="td-text" type="text" placeholder="新待办…">
-      <input id="td-due" type="date" title="截止日期（可选）">
+      <input id="td-due" type="text" placeholder="截止 YYYY-MM-DD（可选）" style="flex:none;width:170px" title="截止日期（可选）">
       <button id="td-add" class="primary">添加</button>
     </div>
     <div class="bar">
@@ -100,7 +100,7 @@
   <section id="page-reminds" hidden>
     <div class="bar">
       <input id="rm-text" type="text" placeholder="提醒内容…">
-      <input id="rm-at" type="datetime-local" title="提醒时间">
+      <input id="rm-at" type="text" placeholder="YYYY-MM-DD HH:mm 或 +10m" style="flex:none;width:170px" title="提醒时间">
       <button id="rm-add" class="primary">添加</button>
     </div>
     <div id="remind-list" class="card"></div>
@@ -210,7 +210,6 @@ function renderNotes() {
     <div class="card">
       <div class="head">
         <span class="t">${esc(n.title)}</span>
-        <span class="hint">${n.id}</span>
         <button data-edit="${n.id}">编辑</button>
         <button data-del="${n.id}" class="danger">删除</button>
       </div>
@@ -228,7 +227,7 @@ function openEditor(id) {
   editingId = n ? n.id : null
   $('ne-title').value = n ? n.title : ''
   $('ne-body').value = n ? n.body : ''
-  $('ne-id').textContent = n ? n.id : '新建'
+  $('ne-id').textContent = n ? '编号 ' + n.id : '新建便签'
   $('ne-preview').hidden = true
   $('ne-body').hidden = false
   $('note-list-view').hidden = true
