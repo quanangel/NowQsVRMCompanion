@@ -1,0 +1,259 @@
+// nowqs.notes — 便签 / 待办 / 提醒 sidecar（NDJSON RPC，apiVersion 1）
+// 数据：%APPDATA%\NowQsVRMCompanion\plugin-data\nowqs.notes\data.json
+// 提醒到点经宿主 notify 推送（toast + 对话 + 可选朗读）；keepAlive 保证进程不被空闲回收。
+const readline = require('readline')
+const fs = require('fs')
+const path = require('path')
+const os = require('os')
+
+const DATA_DIR = path.join(
+  process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
+  'NowQsVRMCompanion', 'plugin-data', 'nowqs.notes',
+)
+const DATA_FILE = path.join(DATA_DIR, 'data.json')
+
+let config = {}
+let state = { seq: 1, notes: [], todos: [], reminders: [] }
+let outSeq = 1
+let timer = null
+
+const rl = readline.createInterface({ input: process.stdin, terminal: false })
+
+function send(obj) { process.stdout.write(JSON.stringify(obj) + '\n') }
+function log(m) { process.stderr.write(`[nowqs.notes] ${m}\n`) }
+
+function load() {
+  try {
+    const s = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'))
+    state = {
+      seq: Number(s.seq) || 1,
+      notes: Array.isArray(s.notes) ? s.notes : [],
+      todos: Array.isArray(s.todos) ? s.todos : [],
+      reminders: Array.isArray(s.reminders) ? s.reminders : [],
+    }
+  } catch { /* 首次运行 */ }
+}
+
+function save() {
+  fs.mkdirSync(DATA_DIR, { recursive: true })
+  const tmp = DATA_FILE + '.tmp'
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2))
+  fs.renameSync(tmp, DATA_FILE)
+}
+
+function nid(prefix) { return prefix + state.seq++ }
+function now() { return Date.now() }
+function pad(n) { return String(n).padStart(2, '0') }
+function fmt(ms) {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+// at 支持：+Ns/+Nm/+Nh、HH:mm（今天，已过则明天）、YYYY-MM-DD[ T]HH:mm、YYYY-MM-DD（默认 09:00）
+function parseAt(s) {
+  if (typeof s !== 'string' || !s.trim()) return null
+  const t = s.trim()
+  let m = t.match(/^\+(\d+)([smh])$/i)
+  if (m) {
+    const mult = { s: 1000, m: 60000, h: 3600000 }[m[2].toLowerCase()]
+    return now() + Number(m[1]) * mult
+  }
+  m = t.match(/^(\d{1,2}):(\d{2})$/)
+  if (m) {
+    const d = new Date()
+    d.setHours(Number(m[1]), Number(m[2]), 0, 0)
+    if (d.getTime() <= now()) d.setDate(d.getDate() + 1)
+    return d.getTime()
+  }
+  m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?$/)
+  if (m) {
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), m[4] ? Number(m[4]) : 9, m[5] ? Number(m[5]) : 0, 0, 0)
+    return d.getTime()
+  }
+  return null
+}
+
+function parseArgs(text) {
+  const t = String(text || '').trim()
+  if (!t) return {}
+  try {
+    const v = JSON.parse(t)
+    if (v && typeof v === 'object' && !Array.isArray(v)) return v
+  } catch { /* 纯文本回退 */ }
+  return { _raw: t }
+}
+
+function find(list, id) { return list.find((x) => x.id === id) }
+function excerpt(s, n) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim()
+  return t.length > n ? t.slice(0, n) + '…' : t
+}
+
+// ---------- 命令 ----------
+
+const handlers = {
+  note_add(a) {
+    const body = String(a.body ?? a._raw ?? '').trim()
+    if (!body) throw new Error('缺少正文：{"body":"Markdown 正文"}')
+    const title = String(a.title || '').trim() || excerpt(body.replace(/[#>*`-]/g, ''), 20) || '未命名便签'
+    const n = { id: nid('n'), title, body, createdAt: now(), updatedAt: now() }
+    state.notes.unshift(n)
+    save()
+    return `已创建便签 ${n.id}《${title}》`
+  },
+  note_list(a) {
+    const q = String(a.query || a._raw || '').trim().toLowerCase()
+    const list = state.notes.filter((n) => !q || (n.title + n.body).toLowerCase().includes(q))
+    if (!list.length) return q ? `没有匹配「${q}」的便签` : '暂无便签'
+    return `便签 ${list.length} 条：\n` + list.map((n) => `${n.id} | ${n.title} | ${fmt(n.updatedAt)} | ${excerpt(n.body, 30)}`).join('\n')
+  },
+  note_get(a) {
+    const n = find(state.notes, String(a.id || a._raw || ''))
+    if (!n) throw new Error(`便签不存在：${a.id || a._raw}`)
+    return `# ${n.title}\n\n${n.body}`
+  },
+  note_update(a) {
+    const n = find(state.notes, String(a.id || ''))
+    if (!n) throw new Error(`便签不存在：${a.id}`)
+    if (a.title !== undefined) n.title = String(a.title).trim() || n.title
+    if (a.body !== undefined) n.body = String(a.body)
+    n.updatedAt = now()
+    save()
+    return `已更新便签 ${n.id}《${n.title}》`
+  },
+  note_delete(a) {
+    const id = String(a.id || a._raw || '')
+    const i = state.notes.findIndex((x) => x.id === id)
+    if (i < 0) throw new Error(`便签不存在：${id}`)
+    const [n] = state.notes.splice(i, 1)
+    save()
+    return `已删除便签 ${n.id}《${n.title}》`
+  },
+
+  todo_add(a) {
+    const text = String(a.text ?? a._raw ?? '').trim()
+    if (!text) throw new Error('缺少事项：{"text":"待办内容"}')
+    let due = null
+    if (a.due) {
+      due = parseAt(String(a.due).includes(':') ? String(a.due) : String(a.due) + ' 09:00')
+      if (due == null) throw new Error(`日期无效：${a.due}`)
+    }
+    const t = { id: nid('t'), text, done: false, due, priority: String(a.priority || '').trim() || null, createdAt: now() }
+    state.todos.unshift(t)
+    save()
+    return `已创建待办 ${t.id}：${text}${due ? '（截止 ' + fmt(due).slice(0, 10) + '）' : ''}`
+  },
+  todo_list(a) {
+    const f = String(a.filter || a._raw || 'all').trim().toLowerCase()
+    const list = state.todos.filter((t) => (f === 'open' ? !t.done : f === 'done' ? t.done : true))
+    if (!list.length) return '暂无待办'
+    return `待办 ${list.length} 条：\n` + list.map((t) => `${t.done ? '[x]' : '[ ]'} ${t.id} | ${t.text}${t.due ? ' | 截止 ' + fmt(t.due).slice(0, 10) : ''}${t.priority ? ' | ' + t.priority : ''}`).join('\n')
+  },
+  todo_update(a) {
+    const t = find(state.todos, String(a.id || ''))
+    if (!t) throw new Error(`待办不存在：${a.id}`)
+    if (a.done !== undefined) t.done = !!a.done
+    if (a.text !== undefined) t.text = String(a.text).trim() || t.text
+    if (a.due !== undefined) {
+      if (!a.due) t.due = null
+      else {
+        const d = parseAt(String(a.due).includes(':') ? String(a.due) : String(a.due) + ' 09:00')
+        if (d == null) throw new Error(`日期无效：${a.due}`)
+        t.due = d
+      }
+    }
+    if (a.priority !== undefined) t.priority = String(a.priority).trim() || null
+    save()
+    return `已更新待办 ${t.id}：${t.done ? '完成' : '未完成'} ${t.text}`
+  },
+  todo_delete(a) {
+    const id = String(a.id || a._raw || '')
+    const i = state.todos.findIndex((x) => x.id === id)
+    if (i < 0) throw new Error(`待办不存在：${id}`)
+    const [t] = state.todos.splice(i, 1)
+    save()
+    return `已删除待办 ${t.id}：${t.text}`
+  },
+
+  remind_add(a) {
+    const text = String(a.text ?? a._raw ?? '').trim()
+    if (!text) throw new Error('缺少内容：{"text":"提醒内容","at":"时间"}')
+    const at = parseAt(a.at)
+    if (at == null) throw new Error('时间无效：支持 YYYY-MM-DD HH:mm / HH:mm / +10m / +2h')
+    if (at <= now()) throw new Error('时间已过，请设置未来时间')
+    const r = { id: nid('r'), text, at, firedAt: null, createdAt: now() }
+    state.reminders.unshift(r)
+    save()
+    return `已创建提醒 ${r.id}：${fmt(at)} ${text}`
+  },
+  remind_list() {
+    if (!state.reminders.length) return '暂无提醒'
+    const list = [...state.reminders].sort((x, y) => x.at - y.at)
+    return `提醒 ${list.length} 条：\n` + list.map((r) => `${r.id} | ${fmt(r.at)} | ${r.text} | ${r.firedAt ? '已提醒' : '待触发'}`).join('\n')
+  },
+  remind_delete(a) {
+    const id = String(a.id || a._raw || '')
+    const i = state.reminders.findIndex((x) => x.id === id)
+    if (i < 0) throw new Error(`提醒不存在：${id}`)
+    const [r] = state.reminders.splice(i, 1)
+    save()
+    return `已删除提醒 ${r.id}：${r.text}`
+  },
+
+  board() { return JSON.stringify(state) },
+}
+
+// ---------- 提醒触发 ----------
+
+function tick() {
+  const due = state.reminders.filter((r) => !r.firedAt && r.at <= now())
+  if (!due.length) return
+  for (const r of due) {
+    r.firedAt = now()
+    send({
+      id: outSeq++,
+      method: 'notify',
+      params: { text: `⏰ 提醒：${r.text}`, speak: config.speakReminders !== 'false', chat: true },
+    })
+  }
+  save()
+}
+
+// ---------- RPC ----------
+
+rl.on('line', (line) => {
+  let msg
+  try { msg = JSON.parse(line) } catch { return }
+  if (!msg || typeof msg.id !== 'number' || !msg.method) return
+
+  if (msg.method === 'initialize') {
+    config = (msg.params && msg.params.config) || {}
+    load()
+    if (!timer) timer = setInterval(tick, 10000)
+    send({ id: msg.id, result: { ok: true } })
+    return
+  }
+
+  if (msg.method === 'command.invoke') {
+    const name = msg.params && msg.params.name
+    const text = (msg.params && msg.params.args && msg.params.args.text) || ''
+    const fn = handlers[name]
+    if (!fn) { send({ id: msg.id, error: `未知命令：${name}` }); return }
+    try {
+      send({ id: msg.id, result: { text: String(fn(parseArgs(text))), speak: false } })
+    } catch (e) {
+      send({ id: msg.id, error: String(e && e.message ? e.message : e) })
+    }
+    return
+  }
+
+  if (msg.method === 'event') {
+    send({ id: msg.id, result: { ok: true } })
+    return
+  }
+
+  send({ id: msg.id, error: `未知方法：${msg.method}` })
+})
+
+process.on('SIGTERM', () => process.exit(0))
+process.on('disconnect', () => process.exit(0))

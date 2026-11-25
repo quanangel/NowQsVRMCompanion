@@ -121,6 +121,7 @@ type pluginManifest struct {
 		Args    []string `json:"args"`
 	} `json:"entry"`
 	Permissions []string                     `json:"permissions"`
+	KeepAlive   bool                         `json:"keepAlive"`
 	Config      map[string]pluginConfigField `json:"config"`
 	Contributes struct {
 		Commands []PluginCommand `json:"commands"`
@@ -152,11 +153,15 @@ type rpcResponse struct {
 	ID     int64           `json:"id"`
 	Result json.RawMessage `json:"result,omitempty"`
 	Error  string          `json:"error,omitempty"`
+	// 插件→宿主主动请求（如 notify）：带 method、id 不在 pending 中。
+	Method string          `json:"method,omitempty"`
+	Params json.RawMessage `json:"params,omitempty"`
 }
 
 type pluginRuntime struct {
 	dir      string
 	manifest *pluginManifest
+	svc      *PluginService
 
 	mu      sync.Mutex
 	cmd     *exec.Cmd
@@ -823,6 +828,51 @@ func (s *PluginService) ToolBridge() ([]llm.ToolDef, llm.ToolExecutor) {
 	return tools, exec
 }
 
+// hasPermission 检查清单是否声明了某权限。
+func hasPermission(pl *pluginManifest, perm string) bool {
+	for _, p := range pl.Permissions {
+		if p == perm {
+			return true
+		}
+	}
+	return false
+}
+
+// handlePluginRequest 处理插件→宿主的主动请求。
+// notify：托盘气泡式 toast + 可选追加到对话（可朗读），用于提醒等主动通知；
+// 需在 manifest.permissions 声明 "notify"。ping：仅保活回执。
+func (s *PluginService) handlePluginRequest(r *pluginRuntime, method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "ping":
+		return map[string]any{"ok": true}, nil
+	case "notify":
+		if !hasPermission(r.manifest, "notify") {
+			return nil, errors.New("权限不足：manifest.permissions 需声明 notify")
+		}
+		var p struct {
+			Text  string `json:"text"`
+			Speak bool   `json:"speak"`
+			Chat  *bool  `json:"chat"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, fmt.Errorf("notify 参数无效: %w", err)
+		}
+		text := strings.TrimSpace(p.Text)
+		if text == "" {
+			return nil, errors.New("notify 缺少 text")
+		}
+		if s.app != nil {
+			s.app.Event.Emit("ui:plugin-toast", map[string]any{"text": text})
+			if p.Chat == nil || *p.Chat {
+				s.app.Event.Emit("chat:append", map[string]any{"text": text, "speak": p.Speak})
+			}
+		}
+		return map[string]any{"ok": true}, nil
+	default:
+		return nil, fmt.Errorf("未知宿主方法: %s", method)
+	}
+}
+
 // BeforeSend 依次调用订阅 chat.before_send 的插件（单个 300ms 超时），返回可能被改写的文本。
 func (s *PluginService) BeforeSend(text string) (string, error) {
 	current := text
@@ -1003,7 +1053,7 @@ func (s *PluginService) StopAll() {
 func (s *PluginService) ensureRunning(pl *loadedPlugin) error {
 	s.mu.Lock()
 	if pl.rt == nil {
-		pl.rt = &pluginRuntime{dir: pl.dir, manifest: pl.manifest}
+		pl.rt = &pluginRuntime{dir: pl.dir, manifest: pl.manifest, svc: s}
 	}
 	rt := pl.rt
 	s.mu.Unlock()
@@ -1036,7 +1086,7 @@ func (s *PluginService) reapLoop() {
 				continue
 			}
 			pl.rt.mu.Lock()
-			idle := pl.rt.alive && time.Since(pl.rt.lastUse) > 5*time.Minute
+			idle := pl.rt.alive && !pl.manifest.KeepAlive && time.Since(pl.rt.lastUse) > 5*time.Minute
 			pl.rt.mu.Unlock()
 			if idle {
 				pl.rt.stop()
@@ -1149,6 +1199,24 @@ func (r *pluginRuntime) readLoop(stdout io.Reader, myGen uint64) {
 			case ch <- resp:
 			default:
 			}
+			continue
+		}
+		// 插件→宿主主动请求（notify/ping）：处理后回包，并视为活跃。
+		if resp.Method != "" && r.svc != nil {
+			result, err := r.svc.handlePluginRequest(r, resp.Method, resp.Params)
+			out := rpcResponse{ID: resp.ID}
+			if err != nil {
+				out.Error = err.Error()
+			} else {
+				out.Result, _ = json.Marshal(result)
+			}
+			line, merr := json.Marshal(out)
+			r.mu.Lock()
+			if merr == nil && r.alive && r.stdin != nil {
+				_, _ = r.stdin.Write(append(line, '\n'))
+			}
+			r.lastUse = time.Now()
+			r.mu.Unlock()
 		}
 	}
 	if err := scanner.Err(); err != nil {

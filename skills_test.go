@@ -35,7 +35,7 @@ func testSkillZip(t *testing.T) []byte {
 
 func TestSkillInstallUseAndDelete(t *testing.T) {
 	cfg := settings.Default()
-	cfg.Skills.Seeded = []string{"find-skills", "image-prompt", "web-search"} // 跳过内置技能，保持断言简单
+	cfg.Skills.Seeded = []string{"find-skills", "image-prompt", "web-search", "notes-todo"} // 跳过内置技能，保持断言简单
 	svc := NewSkillService(cfg, func() {}, t.TempDir())
 
 	raw := testSkillZip(t)
@@ -140,6 +140,15 @@ func TestBuiltinFindSkillsSeeded(t *testing.T) {
 	}
 	if !foundImagePrompt {
 		t.Fatalf("builtin image-prompt not seeded: %+v", list)
+	}
+	foundNotes := false
+	for _, sk := range list {
+		if sk.ID == "notes-todo" {
+			foundNotes = true
+		}
+	}
+	if !foundNotes {
+		t.Fatalf("builtin notes-todo not seeded: %+v", list)
 	}
 	if err := svc.DeleteSkill("find-skills"); err != nil {
 		t.Fatalf("delete builtin: %v", err)

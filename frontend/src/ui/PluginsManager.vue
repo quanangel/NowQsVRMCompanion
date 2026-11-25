@@ -36,6 +36,14 @@ async function openPluginSettings(p: PluginInfo) {
   }
 }
 
+async function openPluginPanel(p: PluginInfo) {
+  try {
+    await PluginService.OpenPanel(p.id)
+  } catch (e) {
+    pluginError.value = `打开插件面板失败：${e}`
+  }
+}
+
 async function saveToolsEnabled() {
   try {
     await PluginService.SetToolsEnabled(toolsEnabled.value)
@@ -134,6 +142,7 @@ onBeforeUnmount(() => {
           <span class="p-fb">v{{ p.version }}</span>
         </label>
         <span class="p-fb plugin-commands">{{ (p.commands ?? []).map((c) => '/' + c.name).join(' ') }}</span>
+        <button v-if="p.panel" class="mini-btn" :disabled="busy" @click="openPluginPanel(p)">面板</button>
         <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="openPluginSettings(p)">设置</button>
       </div>
     </div>

@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>便签 · 待办 · 提醒</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #0e111a; color: #cdd4e6; font: 12px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif; padding: 10px; }
+  button { font: inherit; color: #cdd4e6; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button:hover { background: rgba(255,255,255,.14); }
+  button.primary { color: #7cc7ff; border-color: rgba(124,199,255,.4); background: rgba(124,199,255,.12); }
+  button.danger { color: #ffb4b4; }
+  input, textarea, select { font: inherit; color: #e6ebf7; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 6px; padding: 5px 8px; min-width: 0; }
+  input:focus, textarea:focus { outline: 1px solid rgba(124,199,255,.5); }
+  textarea { width: 100%; resize: vertical; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+  .tabs button { flex: 1; }
+  .tabs button.on { color: #7cc7ff; border-color: rgba(124,199,255,.4); background: rgba(124,199,255,.14); }
+  .bar { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
+  .bar input[type="text"], .bar input:not([type]) { flex: 1; }
+  .card { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+  .card .head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .card .head .t { flex: 1; font-weight: 600; color: #aab6d4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .head button { padding: 2px 8px; }
+  .hint { color: #8891a8; font-size: 11px; }
+  .err { color: #ffb4b4; margin-bottom: 8px; white-space: pre-wrap; }
+  .row { display: flex; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px dashed rgba(255,255,255,.06); }
+  .row:last-child { border-bottom: none; }
+  .row .txt { flex: 1; }
+  .row.done .txt { text-decoration: line-through; color: #8891a8; }
+  .row input[type="checkbox"] { accent-color: #7aa2ff; }
+  .due { color: #8891a8; font-size: 11px; }
+  .due.over { color: #ffb4b4; }
+  .fired { color: #9be3b0; font-size: 11px; }
+  #ne-preview { max-height: 260px; overflow-y: auto; }
+  /* Markdown 渲染 */
+  .md { word-break: break-word; }
+  .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { color: #aab6d4; margin: 6px 0 4px; line-height: 1.4; }
+  .md h1 { font-size: 16px; } .md h2 { font-size: 14px; } .md h3 { font-size: 13px; }
+  .md h4, .md h5, .md h6 { font-size: 12px; }
+  .md p { margin: 3px 0; }
+  .md ul, .md ol { padding-left: 20px; margin: 3px 0; }
+  .md code { background: rgba(255,255,255,.1); border-radius: 4px; padding: 1px 4px; font-family: Consolas, monospace; font-size: 11px; }
+  .md pre { background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.08); border-radius: 6px; padding: 6px 8px; overflow-x: auto; margin: 4px 0; }
+  .md pre code { background: none; padding: 0; }
+  .md blockquote { border-left: 3px solid rgba(124,199,255,.4); padding-left: 8px; color: #9aa3ba; margin: 4px 0; }
+  .md hr { border: none; border-top: 1px solid rgba(255,255,255,.12); margin: 6px 0; }
+  .md a { color: #7cc7ff; }
+  .md del { color: #8891a8; }
+  .md .preview-limit { max-height: 150px; overflow-y: auto; }
+</style>
+</head>
+<body>
+  <div class="tabs">
+    <button id="tab-notes" class="on">便签</button>
+    <button id="tab-todos">待办</button>
+    <button id="tab-reminds">提醒</button>
+  </div>
+  <div id="err" class="err" hidden></div>
+
+  <section id="page-notes">
+    <div id="note-list-view">
+      <div class="bar">
+        <button id="note-new" class="primary">＋ 新建便签</button>
+        <input id="note-q" type="text" placeholder="搜索便签…">
+      </div>
+      <div id="note-list"></div>
+      <div class="hint">正文支持 Markdown：标题 / 列表 / 粗斜体 / 代码 / 引用 / 链接</div>
+    </div>
+    <div id="note-editor" hidden>
+      <div class="bar"><input id="ne-title" type="text" placeholder="标题（可选）"></div>
+      <div class="bar">
+        <button id="ne-save" class="primary">保存</button>
+        <button id="ne-preview">预览</button>
+        <button id="ne-cancel">取消</button>
+        <span class="hint" id="ne-id"></span>
+      </div>
+      <textarea id="ne-body" rows="10" placeholder="Markdown 正文…&#10;# 标题&#10;- 列表&#10;**粗体** `代码`"></textarea>
+      <div id="ne-preview" class="md card" hidden></div>
+    </div>
+  </section>
+
+  <section id="page-todos" hidden>
+    <div class="bar">
+      <input id="td-text" type="text" placeholder="新待办…">
+      <input id="td-due" type="date" title="截止日期（可选）">
+      <button id="td-add" class="primary">添加</button>
+    </div>
+    <div class="bar">
+      <select id="td-filter">
+        <option value="all">全部</option>
+        <option value="open">未完成</option>
+        <option value="done">已完成</option>
+      </select>
+      <span class="hint" id="td-count"></span>
+    </div>
+    <div id="todo-list" class="card"></div>
+  </section>
+
+  <section id="page-reminds" hidden>
+    <div class="bar">
+      <input id="rm-text" type="text" placeholder="提醒内容…">
+      <input id="rm-at" type="datetime-local" title="提醒时间">
+      <button id="rm-add" class="primary">添加</button>
+    </div>
+    <div id="remind-list" class="card"></div>
+    <div class="hint">到点会弹出气泡并在对话中通知（可朗读）；应用需保持运行</div>
+  </section>
+
+<script>
+'use strict'
+// ---------- 宿主桥 ----------
+let seq = 1
+const pend = new Map()
+function invoke(name, args) {
+  return new Promise((res, rej) => {
+    const id = seq++
+    pend.set(id, { res, rej })
+    parent.postMessage({ vrc: true, type: 'invoke', id, name, args: JSON.stringify(args || {}) }, '*')
+  })
+}
+window.addEventListener('message', (e) => {
+  const d = e.data
+  if (!d || d.vrc !== true) return
+  if (d.type === 'init') { void refresh() }
+  else if (d.type === 'result') {
+    const p = pend.get(d.id)
+    pend.delete(d.id)
+    if (!p) return
+    if (d.error) p.rej(new Error(d.error)); else p.res(d.text)
+  }
+})
+parent.postMessage({ vrc: true, type: 'ready' }, '*')
+
+// ---------- Markdown（先转义再变换，链接仅 http/https） ----------
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+function inline(s) {
+  return s
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+    .replace(/~~([^~]+)~~/g, '<del>$1</del>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
+}
+function md(src) {
+  const lines = esc(src || '').split(/\r?\n/)
+  const out = []
+  let list = null, code = null, quote = false
+  const closeList = () => { if (list) { out.push(list === 'ul' ? '</ul>' : '</ol>'); list = null } }
+  const closeQuote = () => { if (quote) { out.push('</blockquote>'); quote = false } }
+  for (const line of lines) {
+    if (code !== null) {
+      if (/^```/.test(line)) { out.push('</code></pre>'); code = null } else out.push(line + '\n')
+      continue
+    }
+    if (/^```/.test(line)) { closeList(); closeQuote(); out.push('<pre><code>'); code = ''; continue }
+    const h = line.match(/^(#{1,6})\s+(.*)$/)
+    if (h) { closeList(); closeQuote(); out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); continue }
+    if (/^(-{3,}|\*{3,})\s*$/.test(line)) { closeList(); closeQuote(); out.push('<hr>'); continue }
+    const q = line.match(/^&gt;\s?(.*)$/)
+    if (q) { closeList(); if (!quote) { out.push('<blockquote>'); quote = true } out.push(`<p>${inline(q[1])}</p>`); continue }
+    closeQuote()
+    const ul = line.match(/^[-*]\s+(.*)$/)
+    const ol = line.match(/^\d+[.)]\s+(.*)$/)
+    if (ul || ol) {
+      const want = ul ? 'ul' : 'ol'
+      if (list !== want) { closeList(); out.push(want === 'ul' ? '<ul>' : '<ol>'); list = want }
+      out.push(`<li>${inline((ul || ol)[1])}</li>`)
+      continue
+    }
+    closeList()
+    if (!line.trim()) continue
+    out.push(`<p>${inline(line)}</p>`)
+  }
+  if (code !== null) out.push('</code></pre>')
+  closeList(); closeQuote()
+  return out.join('')
+}
+
+// ---------- 状态与渲染 ----------
+let board = { notes: [], todos: [], reminders: [] }
+let editingId = null
+const $ = (id) => document.getElementById(id)
+function showErr(e) {
+  const el = $('err')
+  el.textContent = String(e && e.message ? e.message : e)
+  el.hidden = false
+  setTimeout(() => { el.hidden = true }, 4000)
+}
+function fmt(ms) {
+  const d = new Date(ms), p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+async function refresh() {
+  try {
+    board = JSON.parse(await invoke('board'))
+    renderNotes(); renderTodos(); renderReminds()
+  } catch (e) { showErr(e) }
+}
+async function act(name, args) {
+  try { await invoke(name, args); await refresh() } catch (e) { showErr(e) }
+}
+
+function renderNotes() {
+  const q = $('note-q').value.trim().toLowerCase()
+  const list = board.notes.filter((n) => !q || (n.title + n.body).toLowerCase().includes(q))
+  $('note-list').innerHTML = list.length ? list.map((n) => `
+    <div class="card">
+      <div class="head">
+        <span class="t">${esc(n.title)}</span>
+        <span class="hint">${n.id}</span>
+        <button data-edit="${n.id}">编辑</button>
+        <button data-del="${n.id}" class="danger">删除</button>
+      </div>
+      <div class="md preview-limit">${md(n.body)}</div>
+    </div>`).join('') : '<div class="hint">暂无便签</div>'
+}
+$('note-list').addEventListener('click', (e) => {
+  const b = e.target.closest('button')
+  if (!b) return
+  if (b.dataset.edit) openEditor(b.dataset.edit)
+  else if (b.dataset.del) void act('note_delete', { id: b.dataset.del })
+})
+function openEditor(id) {
+  const n = id ? board.notes.find((x) => x.id === id) : null
+  editingId = n ? n.id : null
+  $('ne-title').value = n ? n.title : ''
+  $('ne-body').value = n ? n.body : ''
+  $('ne-id').textContent = n ? n.id : '新建'
+  $('ne-preview').hidden = true
+  $('ne-body').hidden = false
+  $('note-list-view').hidden = true
+  $('note-editor').hidden = false
+}
+$('note-new').onclick = () => openEditor(null)
+$('ne-cancel').onclick = () => { $('note-editor').hidden = true; $('note-list-view').hidden = false }
+$('ne-preview').onclick = () => {
+  const pv = $('ne-preview')
+  pv.hidden = !pv.hidden
+  $('ne-body').hidden = !pv.hidden
+  if (!pv.hidden) pv.innerHTML = md($('ne-body').value)
+}
+$('ne-save').onclick = async () => {
+  const body = $('ne-body').value
+  if (!body.trim()) { showErr('正文不能为空'); return }
+  const args = { title: $('ne-title').value, body }
+  if (editingId) args.id = editingId
+  await act(editingId ? 'note_update' : 'note_add', args)
+  $('note-editor').hidden = true
+  $('note-list-view').hidden = false
+}
+$('note-q').addEventListener('input', renderNotes)
+
+function renderTodos() {
+  const f = $('td-filter').value
+  const list = board.todos.filter((t) => (f === 'open' ? !t.done : f === 'done' ? t.done : true))
+  $('td-count').textContent = `${board.todos.filter((t) => !t.done).length} 项未完成`
+  $('todo-list').innerHTML = list.length ? list.map((t) => `
+    <div class="row ${t.done ? 'done' : ''}">
+      <input type="checkbox" data-toggle="${t.id}" ${t.done ? 'checked' : ''}>
+      <span class="txt">${esc(t.text)}${t.priority ? ` <span class="due">[${esc(t.priority)}]</span>` : ''}</span>
+      ${t.due ? `<span class="due ${!t.done && t.due < Date.now() ? 'over' : ''}">${fmt(t.due).slice(0, 10)}</span>` : ''}
+      <button data-del="${t.id}" class="danger">×</button>
+    </div>`).join('') : '<div class="hint">暂无待办</div>'
+}
+$('todo-list').addEventListener('click', (e) => {
+  const b = e.target.closest('button')
+  if (b && b.dataset.del) { void act('todo_delete', { id: b.dataset.del }); return }
+  const c = e.target.closest('input[data-toggle]')
+  if (c) void act('todo_update', { id: c.dataset.toggle, done: c.checked })
+})
+$('td-add').onclick = async () => {
+  const text = $('td-text').value.trim()
+  if (!text) { showErr('待办内容不能为空'); return }
+  const args = { text }
+  if ($('td-due').value) args.due = $('td-due').value
+  await act('todo_add', args)
+  $('td-text').value = ''
+  $('td-due').value = ''
+}
+$('td-filter').onchange = renderTodos
+
+function renderReminds() {
+  const list = [...board.reminders].sort((a, b) => a.at - b.at)
+  $('remind-list').innerHTML = list.length ? list.map((r) => `
+    <div class="row">
+      <span class="due">${fmt(r.at)}</span>
+      <span class="txt">${esc(r.text)}</span>
+      ${r.firedAt ? '<span class="fired">已提醒</span>' : '<span class="due">待触发</span>'}
+      <button data-del="${r.id}" class="danger">×</button>
+    </div>`).join('') : '<div class="hint">暂无提醒</div>'
+}
+$('remind-list').addEventListener('click', (e) => {
+  const b = e.target.closest('button')
+  if (b && b.dataset.del) void act('remind_delete', { id: b.dataset.del })
+})
+$('rm-add').onclick = async () => {
+  const text = $('rm-text').value.trim()
+  const at = $('rm-at').value
+  if (!text || !at) { showErr('内容与时间都不能为空'); return }
+  await act('remind_add', { text, at: at.replace('T', ' ') })
+  $('rm-text').value = ''
+  $('rm-at').value = ''
+}
+
+// ---------- 页签 ----------
+const pages = { notes: 'page-notes', todos: 'page-todos', reminds: 'page-reminds' }
+for (const key of Object.keys(pages)) {
+  $('tab-' + key).onclick = () => {
+    for (const k of Object.keys(pages)) {
+      $('page-' + k).hidden = k !== key
+      $('tab-' + k).classList.toggle('on', k === key)
+    }
+  }
+}
+</script>
+</body>
+</html>
