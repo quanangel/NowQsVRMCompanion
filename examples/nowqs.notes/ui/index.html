@@ -104,7 +104,6 @@
     <div class="bar">
       <button id="ef-save" class="primary">保存</button>
       <button id="ef-cancel">取消</button>
-      <span class="opline" id="ef-op-wrap" hidden>可见度 <input id="ef-op" type="range" min="20" max="100" step="5" value="100"></span>
       <span class="hint" id="ef-id"></span>
     </div>
     <div id="ef-note" hidden>
@@ -132,7 +131,7 @@
     </div>
   </section>
 
-  <!-- 单便签独立视图窗口 -->
+  <!-- 独立视图窗口（便签/待办/提醒） -->
   <section id="page-view" hidden>
     <div class="bar">
       <button id="vw-edit" class="primary">编辑</button>
@@ -239,7 +238,7 @@ function postPin(on) {
   // 置顶按钮在宿主标题栏（关闭按钮旁），这里只声明状态
   post({ type: 'pin', on })
 }
-// 可见度：滑杆在本页，整窗透显由宿主根节点 opacity 实现；按便签 id 持久化
+// 可见度：滑杆在视图窗，整窗透显由宿主根节点 opacity 实现；按条目 id 持久化；编辑窗恒 100%
 function opFromPrefs() {
   const v = (board.prefs.opacity || {})[route.id]
   return Number.isFinite(v) ? v : 100
@@ -258,13 +257,13 @@ function applyOpacity(slider) {
     try { await invoke('prefs_set', { opacity: { [route.id]: val } }) } catch (e) { showErr(e) }
   })
 }
-// 尺寸：宿主拖角调整后经 size-save 下发，按便签 id 持久化；启动时恢复
+// 尺寸：宿主拖角调整后经 size-save 下发，按条目 id 持久化；启动时恢复
 function applySize() {
   const wh = (board.prefs.size || {})[route.id]
   if (Array.isArray(wh)) post({ type: 'size', width: wh[0], height: wh[1] })
 }
 async function saveSize(w, h) {
-  if (!route.id || route.kind !== 'note') return
+  if (!route.id) return
   if (!Number.isFinite(w) || !Number.isFinite(h)) return
   if (!board.prefs.size) board.prefs.size = {}
   board.prefs.size[route.id] = [w, h]
@@ -285,12 +284,13 @@ async function act(name, args) {
 function openPage(page, kind, id) {
   let title
   if (page === 'view') {
-    const n = board.notes.find((x) => x.id === id)
-    title = n ? n.title : '便签'
+    const arr = kind === 'note' ? board.notes : kind === 'todo' ? board.todos : board.reminders
+    const it = arr.find((x) => x.id === id)
+    title = it ? (kind === 'note' ? it.title : it.text) : KIND_LABEL[kind]
   } else {
     title = (id ? '编辑' : '新建') + KIND_LABEL[kind]
   }
-  const size = page === 'view' ? [460, 640] : kind === 'note' ? [460, 620] : [420, 380]
+  const size = page === 'view' ? (kind === 'note' ? [460, 640] : [420, 320]) : kind === 'note' ? [460, 620] : [420, 380]
   post({ type: 'open', page, kind, id, title, width: size[0], height: size[1] })
 }
 
@@ -307,7 +307,6 @@ async function boot(d) {
     $('ef-remind').hidden = route.kind !== 'remind'
     $('ef-id').textContent = route.id ? '编号 ' + route.id : '新建' + KIND_LABEL[route.kind]
     $('ef-done-wrap').hidden = !(route.kind === 'todo' && route.id)
-    $('ef-op-wrap').hidden = route.kind !== 'note'
     postPin(pinned)
     post({ type: 'title', text: (route.id ? '编辑' : '新建') + KIND_LABEL[route.kind] })
     try {
@@ -324,14 +323,13 @@ async function boot(d) {
         }
         if (route.kind === 'remind') { $('ef-rtext').value = item.text; $('ef-at').value = fmt(item.at) }
       }
-      if (route.kind === 'note') applyOpacity($('ef-op'))
-      if (route.kind === 'note') applySize()
+      applySize()
     } catch (e) { showErr(e) }
     return
   }
   if (route.page === 'view') {
     postPin(pinned)
-    post({ type: 'title', text: '便签' })
+    post({ type: 'title', text: KIND_LABEL[route.kind] || '便签' })
     await refresh()
     applyOpacity($('vw-op'))
     applySize()
@@ -378,12 +376,14 @@ function renderTodos() {
       <input type="checkbox" data-toggle="${t.id}" ${t.done ? 'checked' : ''}>
       <span class="txt">${esc(t.text)}${t.priority ? ` <span class="due">[${esc(t.priority)}]</span>` : ''}</span>
       ${t.due ? `<span class="due ${!t.done && t.due < Date.now() ? 'over' : ''}">${fmt(t.due).slice(0, 10)}</span>` : ''}
+      <button data-view="${t.id}" title="独立窗口显示">窗口</button>
       <button data-edit="${t.id}">编辑</button>
       <button data-del="${t.id}" class="danger">×</button>
     </div>`).join('') : '<div class="hint">暂无待办</div>'
 }
 $('todo-list').addEventListener('click', (e) => {
   const b = e.target.closest('button')
+  if (b && b.dataset.view) { openPage('view', 'todo', b.dataset.view); return }
   if (b && b.dataset.edit) { openPage('edit', 'todo', b.dataset.edit); return }
   if (b && b.dataset.del) { void act('todo_delete', { id: b.dataset.del }); return }
   const c = e.target.closest('input[data-toggle]')
@@ -399,6 +399,7 @@ function renderReminds() {
       <span class="due">${fmt(r.at)}</span>
       <span class="txt">${esc(r.text)}</span>
       ${r.firedAt ? '<span class="fired">已提醒</span>' : '<span class="due">待触发</span>'}
+      <button data-view="${r.id}" title="独立窗口显示">窗口</button>
       <button data-edit="${r.id}">编辑</button>
       <button data-del="${r.id}" class="danger">×</button>
     </div>`).join('') : '<div class="hint">暂无提醒</div>'
@@ -406,7 +407,8 @@ function renderReminds() {
 $('remind-list').addEventListener('click', (e) => {
   const b = e.target.closest('button')
   if (!b) return
-  if (b.dataset.edit) openPage('edit', 'remind', b.dataset.edit)
+  if (b.dataset.view) openPage('view', 'remind', b.dataset.view)
+  else if (b.dataset.edit) openPage('edit', 'remind', b.dataset.edit)
   else if (b.dataset.del) void act('remind_delete', { id: b.dataset.del })
 })
 $('remind-new').onclick = () => openPage('edit', 'remind', '')
@@ -466,20 +468,39 @@ $('ef-save').onclick = async () => {
   } catch (e) { showErr(e) }
 }
 
-// ---------- 单便签视图 ----------
+// ---------- 视图窗口（便签/待办/提醒） ----------
 function renderView() {
-  const n = board.notes.find((x) => x.id === route.id)
-  if (!n) {
-    $('vw-title').textContent = '便签不存在'
+  const miss = (label) => {
+    $('vw-title').textContent = label + '不存在'
     $('vw-body').innerHTML = '<div class="hint">可能已被删除</div>'
+    $('vw-upd').textContent = ''
+  }
+  if (route.kind === 'todo') {
+    const t = board.todos.find((x) => x.id === route.id)
+    if (!t) return miss('待办')
+    $('vw-title').textContent = t.text
+    $('vw-body').innerHTML = `<p>${t.done ? '✅ 已完成' : '⬜ 未完成'}${t.priority ? ' · 优先级 ' + esc(t.priority) : ''}${t.due ? ' · 截止 ' + fmt(t.due).slice(0, 10) : ''}</p>`
+    $('vw-upd').textContent = ''
+    post({ type: 'title', text: t.text })
     return
   }
+  if (route.kind === 'remind') {
+    const r = board.reminders.find((x) => x.id === route.id)
+    if (!r) return miss('提醒')
+    $('vw-title').textContent = r.text
+    $('vw-body').innerHTML = `<p>⏰ ${fmt(r.at)}${r.firedAt ? ' · 已提醒' : ' · 待触发'}</p>`
+    $('vw-upd').textContent = ''
+    post({ type: 'title', text: r.text })
+    return
+  }
+  const n = board.notes.find((x) => x.id === route.id)
+  if (!n) return miss('便签')
   $('vw-title').textContent = n.title
   $('vw-body').innerHTML = md(n.body)
   $('vw-upd').textContent = '更新于 ' + fmt(n.updatedAt)
   post({ type: 'title', text: n.title })
 }
-$('vw-edit').onclick = () => openPage('edit', 'note', route.id)
+$('vw-edit').onclick = () => openPage('edit', route.kind, route.id)
 
 // ---------- 页签 ----------
 const pages = { notes: 'sub-notes', todos: 'sub-todos', reminds: 'sub-reminds' }

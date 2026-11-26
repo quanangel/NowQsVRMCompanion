@@ -174,6 +174,8 @@ const handlers = {
     const i = state.todos.findIndex((x) => x.id === id)
     if (i < 0) throw new Error(`待办不存在：${id}`)
     const [t] = state.todos.splice(i, 1)
+    if (state.prefs.opacity) delete state.prefs.opacity[t.id]
+    if (state.prefs.size) delete state.prefs.size[t.id]
     save()
     return `已删除待办 ${t.id}：${t.text}`
   },
@@ -213,6 +215,8 @@ const handlers = {
     const i = state.reminders.findIndex((x) => x.id === id)
     if (i < 0) throw new Error(`提醒不存在：${id}`)
     const [r] = state.reminders.splice(i, 1)
+    if (state.prefs.opacity) delete state.prefs.opacity[r.id]
+    if (state.prefs.size) delete state.prefs.size[r.id]
     save()
     return `已删除提醒 ${r.id}：${r.text}`
   },
