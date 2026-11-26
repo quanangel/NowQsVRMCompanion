@@ -695,7 +695,7 @@ async function pickAvatarFile() {
               </select>
             </label>
           </div>
-          <div class="hint">主题作用于插件面板与弹窗：浅色=白底玻璃拟态，深色=与设置一致的暗色</div>
+          <div class="hint">主题作用于全部窗口：浅色=白底玻璃拟态，深色=现在的暗色；切换即时生效</div>
           <div class="check-col">
             <label class="check">
               <input

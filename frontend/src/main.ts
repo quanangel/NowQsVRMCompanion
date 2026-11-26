@@ -1,5 +1,20 @@
 import { createApp, defineAsyncComponent } from 'vue'
+import { Events } from '@wailsio/runtime'
 import App from './App.vue'
+import * as ConfigService from '../bindings/nowqsvrmcompanion/configservice'
+
+// 全局主题（设置→通用）：light 白底玻璃 / dark 现暗色；html dataset 驱动 style.css 浅色覆盖。
+// 所有窗口共用本入口，故一处注入全窗口生效；config:changed 时实时切换无需重开。
+async function applyTheme() {
+  try {
+    const v = await ConfigService.GetView()
+    document.documentElement.dataset.theme = v.ui.theme === 'dark' ? 'dark' : 'light'
+  } catch {
+    /* 取不到配置时保持深色基线 */
+  }
+}
+void applyTheme()
+Events.On('config:changed', () => void applyTheme())
 
 const which = new URLSearchParams(window.location.search).get('window')
 
