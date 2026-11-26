@@ -10,7 +10,6 @@
   button:hover { background: rgba(255,255,255,.14); }
   button.primary { color: #7cc7ff; border-color: rgba(124,199,255,.4); background: rgba(124,199,255,.12); }
   button.danger { color: #ffb4b4; }
-  button.pin.on { color: #9be3b0; border-color: rgba(155,227,176,.4); background: rgba(155,227,176,.12); }
   input, textarea, select { font: inherit; color: #e6ebf7; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 6px; padding: 5px 8px; min-width: 0; }
   input:focus, textarea:focus { outline: 1px solid rgba(124,199,255,.5); }
   textarea { width: 100%; resize: vertical; }
@@ -67,7 +66,6 @@
         <button id="tab-todos">待办</button>
         <button id="tab-reminds">提醒</button>
       </div>
-      <button id="pin" class="pin" title="列表窗口是否置顶">📌 置顶</button>
     </div>
 
     <section id="sub-notes">
@@ -104,7 +102,6 @@
     <div class="bar">
       <button id="ef-save" class="primary">保存</button>
       <button id="ef-cancel">取消</button>
-      <button id="ef-pin" class="pin" title="本窗口是否置顶">📌 置顶</button>
       <span class="hint" id="ef-id"></span>
     </div>
     <div id="ef-note" hidden>
@@ -136,7 +133,6 @@
   <section id="page-view" hidden>
     <div class="bar">
       <button id="vw-edit" class="primary">编辑</button>
-      <button id="vw-pin" class="pin" title="本窗口是否置顶">📌 置顶</button>
       <span class="hint" id="vw-upd"></span>
     </div>
     <h2 id="vw-title" class="vw-title"></h2>
@@ -160,6 +156,7 @@ window.addEventListener('message', (e) => {
   const d = e.data
   if (!d || d.vrc !== true) return
   if (d.type === 'init') { void boot(d) }
+  else if (d.type === 'pin-toggle') { void togglePin() }
   else if (d.type === 'result') {
     const p = pend.get(d.id)
     pend.delete(d.id)
@@ -233,9 +230,9 @@ function fmt(ms) {
   const d = new Date(ms), p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
-function setPin(btn, on) {
-  btn.classList.toggle('on', on)
-  btn.textContent = on ? '📌 已置顶' : '📌 置顶'
+function postPin(on) {
+  // 置顶按钮在宿主标题栏（关闭按钮旁），这里只声明状态
+  post({ type: 'pin', on })
 }
 async function refresh() {
   try {
@@ -243,7 +240,7 @@ async function refresh() {
     if (!board.prefs) board.prefs = { panelTopmost: true }
     renderNotes(); renderTodos(); renderReminds()
     if (route.page === 'view') renderView()
-    if (route.page === 'list') setPin($('pin'), !!board.prefs.panelTopmost)
+    if (route.page === 'list') postPin(!!board.prefs.panelTopmost)
   } catch (e) { showErr(e) }
 }
 async function act(name, args) {
@@ -274,7 +271,7 @@ async function boot(d) {
     $('ef-remind').hidden = route.kind !== 'remind'
     $('ef-id').textContent = route.id ? '编号 ' + route.id : '新建' + KIND_LABEL[route.kind]
     $('ef-done-wrap').hidden = !(route.kind === 'todo' && route.id)
-    setPin($('ef-pin'), pinned)
+    postPin(pinned)
     post({ type: 'title', text: (route.id ? '编辑' : '新建') + KIND_LABEL[route.kind] })
     try {
       board = JSON.parse(await invoke('board'))
@@ -294,7 +291,7 @@ async function boot(d) {
     return
   }
   if (route.page === 'view') {
-    setPin($('vw-pin'), pinned)
+    postPin(pinned)
     post({ type: 'title', text: '便签' })
     await refresh()
     setInterval(() => { void refresh() }, 5000)
@@ -373,25 +370,22 @@ $('remind-list').addEventListener('click', (e) => {
 })
 $('remind-new').onclick = () => openPage('edit', 'remind', '')
 
-// ---------- 置顶开关 ----------
-$('pin').onclick = async () => {
-  const on = !board.prefs.panelTopmost
-  try {
-    await invoke('prefs_set', { panelTopmost: on })
-    board.prefs.panelTopmost = on
-    setPin($('pin'), on)
-    post({ type: 'topmost', on })
-  } catch (e) { showErr(e) }
-}
-function bindLocalPin(btn) {
-  btn.onclick = () => {
+// ---------- 置顶开关（按钮在宿主标题栏，点击经 pin-toggle 消息下发） ----------
+async function togglePin() {
+  if (route.page === 'list') {
+    const on = !board.prefs.panelTopmost
+    try {
+      await invoke('prefs_set', { panelTopmost: on })
+      board.prefs.panelTopmost = on
+      post({ type: 'topmost', on })
+      postPin(on)
+    } catch (e) { showErr(e) }
+  } else {
     pinned = !pinned
-    setPin(btn, pinned)
     post({ type: 'topmost', on: pinned })
+    postPin(pinned)
   }
 }
-bindLocalPin($('ef-pin'))
-bindLocalPin($('vw-pin'))
 
 // ---------- 编辑窗口 ----------
 $('ef-preview').onclick = () => {

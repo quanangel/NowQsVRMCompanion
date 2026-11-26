@@ -13,6 +13,9 @@ const kind = query.get('kind') ?? ''
 const itemId = query.get('id') ?? ''
 const html = ref('')
 const title = ref(page ? '插件窗口' : '插件面板')
+// 置顶按钮渲染在标题栏关闭按钮旁；状态由插件 UI 经 pin 消息声明（面板偏好持久化在插件侧）
+const pinVisible = ref(false)
+const pinOn = ref(false)
 const iframeEl = ref<HTMLIFrameElement | null>(null)
 let plugin: PluginInfo | null = null
 
@@ -63,6 +66,10 @@ async function onMessage(e: MessageEvent) {
       else void WindowService.SetPluginPanelTopmost(pluginId, on)
       break
     }
+    case 'pin':
+      pinVisible.value = true
+      pinOn.value = !!d.on
+      break
     case 'open':
       void WindowService.ShowPluginPage(
         pluginId,
@@ -123,6 +130,14 @@ onBeforeUnmount(() => {
   <div class="plugin-panel">
     <div class="plugin-titlebar">
       <span class="plugin-title">{{ title }}</span>
+      <button
+        v-if="pinVisible"
+        class="icon-btn pin-btn"
+        :class="{ on: pinOn }"
+        :aria-label="pinOn ? '取消置顶' : '置顶'"
+        :title="pinOn ? '取消置顶' : '置顶'"
+        @click="post({ vrc: true, type: 'pin-toggle' })"
+      >📌</button>
       <button class="icon-btn" title="关闭" @click="closeSelf">×</button>
     </div>
     <iframe
