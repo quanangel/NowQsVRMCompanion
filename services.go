@@ -137,6 +137,7 @@ type WindowService struct {
 	translateWin   *application.WebviewWindow
 	paletteWin     *application.WebviewWindow
 	pluginPanels   map[string]*application.WebviewWindow
+	pluginPages    map[string]*application.WebviewWindow
 	pluginSettings map[string]*application.WebviewWindow
 	chatGeomTimer  *time.Timer
 }
@@ -558,6 +559,108 @@ func (s *WindowService) HidePluginPanel(id string) {
 		win.Hide()
 	}
 	s.emitPanel("plugin:"+id, false)
+}
+
+// SetPluginPanelTopmost 设置插件面板窗口置顶（面板 UI 的置顶开关，偏好由插件自行持久化）。
+func (s *WindowService) SetPluginPanelTopmost(id string, on bool) {
+	s.mu.Lock()
+	win := s.pluginPanels[id]
+	s.mu.Unlock()
+	if win != nil {
+		win.SetAlwaysOnTop(on)
+	}
+}
+
+// pluginPageKey 插件子页面窗口（编辑/单便签视图等）的唯一键。
+func pluginPageKey(pluginID, page, kind, id string) string {
+	return pluginID + "|" + page + "|" + kind + "|" + id
+}
+
+// ShowPluginPage 打开插件子页面窗口（与面板同协议沙箱 iframe；同键复用聚焦）。
+// width/height 传 0 时用默认 460x600；标题由调用方（面板桥）给出。
+func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, width, height int) {
+	if pluginID == "" || page == "" || s.app == nil {
+		return
+	}
+	if width <= 0 {
+		width = 460
+	}
+	if height <= 0 {
+		height = 600
+	}
+	if width < 260 {
+		width = 260
+	}
+	if height < 260 {
+		height = 260
+	}
+	if width > 1600 {
+		width = 1600
+	}
+	if height > 1200 {
+		height = 1200
+	}
+	key := pluginPageKey(pluginID, page, kind, id)
+	s.mu.Lock()
+	if s.pluginPages == nil {
+		s.pluginPages = map[string]*application.WebviewWindow{}
+	}
+	win := s.pluginPages[key]
+	if win == nil {
+		winTitle := strings.TrimSpace(title)
+		if winTitle == "" {
+			winTitle = "插件窗口"
+		}
+		win = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Name: "pluginpage-" + pluginID + "-" + page + "-" + kind + "-" + id, Title: winTitle,
+			Width: width, Height: height, MinWidth: 260, MinHeight: 260,
+			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			BackgroundType: application.BackgroundTypeTransparent,
+			Windows:        s.panelDefaults(),
+			URL: "/?window=plugin-panel&plugin=" + url.QueryEscape(pluginID) +
+				"&page=" + url.QueryEscape(page) + "&kind=" + url.QueryEscape(kind) + "&id=" + url.QueryEscape(id),
+		})
+		s.pluginPages[key] = win
+	}
+	s.mu.Unlock()
+	win.Show()
+	win.Focus()
+	s.emitPanel("plugin:"+key, true)
+}
+
+func (s *WindowService) HidePluginPage(pluginID, page, kind, id string) {
+	key := pluginPageKey(pluginID, page, kind, id)
+	s.mu.Lock()
+	win := s.pluginPages[key]
+	s.mu.Unlock()
+	if win != nil {
+		win.Hide()
+	}
+	s.emitPanel("plugin:"+key, false)
+}
+
+// ClosePluginPage 关闭并销毁插件子页面窗口（下次打开重建，避免编辑表单残留旧状态）。
+func (s *WindowService) ClosePluginPage(pluginID, page, kind, id string) {
+	key := pluginPageKey(pluginID, page, kind, id)
+	s.mu.Lock()
+	win := s.pluginPages[key]
+	delete(s.pluginPages, key)
+	s.mu.Unlock()
+	if win != nil {
+		win.Close()
+	}
+	s.emitPanel("plugin:"+key, false)
+}
+
+// SetPluginPageTopmost 设置插件子页面窗口置顶（编辑/视图窗口的置顶开关，不持久化）。
+func (s *WindowService) SetPluginPageTopmost(pluginID, page, kind, id string, on bool) {
+	key := pluginPageKey(pluginID, page, kind, id)
+	s.mu.Lock()
+	win := s.pluginPages[key]
+	s.mu.Unlock()
+	if win != nil {
+		win.SetAlwaysOnTop(on)
+	}
 }
 
 // ShowPluginSettings 打开单个插件的独立设置窗口（懒创建，每个插件一个）。

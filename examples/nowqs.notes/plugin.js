@@ -13,7 +13,7 @@ const DATA_DIR = path.join(
 const DATA_FILE = path.join(DATA_DIR, 'data.json')
 
 let config = {}
-let state = { seq: 1, notes: [], todos: [], reminders: [] }
+let state = { seq: 1, notes: [], todos: [], reminders: [], prefs: { panelTopmost: true } }
 let outSeq = 1
 let timer = null
 
@@ -30,6 +30,7 @@ function load() {
       notes: Array.isArray(s.notes) ? s.notes : [],
       todos: Array.isArray(s.todos) ? s.todos : [],
       reminders: Array.isArray(s.reminders) ? s.reminders : [],
+      prefs: { panelTopmost: true, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
     }
   } catch { /* 首次运行 */ }
 }
@@ -191,6 +192,20 @@ const handlers = {
     const list = [...state.reminders].sort((x, y) => x.at - y.at)
     return `提醒 ${list.length} 条：\n` + list.map((r) => `${r.id} | ${fmt(r.at)} | ${r.text} | ${r.firedAt ? '已提醒' : '待触发'}`).join('\n')
   },
+  remind_update(a) {
+    const r = find(state.reminders, String(a.id || ''))
+    if (!r) throw new Error(`提醒不存在：${a.id}`)
+    if (a.text !== undefined) r.text = String(a.text).trim() || r.text
+    if (a.at !== undefined) {
+      const at = parseAt(a.at)
+      if (at == null) throw new Error('时间无效：支持 YYYY-MM-DD HH:mm / HH:mm / +10m / +2h')
+      if (at <= now()) throw new Error('时间已过，请设置未来时间')
+      r.at = at
+      r.firedAt = null // 改时间后重新待触发
+    }
+    save()
+    return `已更新提醒 ${r.id}：${fmt(r.at)} ${r.text}`
+  },
   remind_delete(a) {
     const id = String(a.id || a._raw || '')
     const i = state.reminders.findIndex((x) => x.id === id)
@@ -198,6 +213,13 @@ const handlers = {
     const [r] = state.reminders.splice(i, 1)
     save()
     return `已删除提醒 ${r.id}：${r.text}`
+  },
+
+  // 面板偏好（置顶等），面板 UI 使用；随 board 下发
+  prefs_set(a) {
+    if (a.panelTopmost !== undefined) state.prefs.panelTopmost = !!a.panelTopmost
+    save()
+    return `已保存面板偏好：置顶 ${state.prefs.panelTopmost ? '开' : '关'}`
   },
 
   board() { return JSON.stringify(state) },

@@ -1,15 +1,25 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { Events } from '@wailsio/runtime'
+import { Events, Window } from '@wailsio/runtime'
 import * as PluginService from '../bindings/nowqsvrmcompanion/pluginservice'
 import * as WindowService from '../bindings/nowqsvrmcompanion/windowservice'
 import type { PluginInfo } from '../bindings/nowqsvrmcompanion/models'
 
-const pluginId = new URLSearchParams(window.location.search).get('plugin') ?? ''
+const query = new URLSearchParams(window.location.search)
+const pluginId = query.get('plugin') ?? ''
+// 子页面窗口（编辑/单便签视图）与面板共用本组件，靠 page/kind/id 区分
+const page = query.get('page') ?? ''
+const kind = query.get('kind') ?? ''
+const itemId = query.get('id') ?? ''
 const html = ref('')
-const title = ref('插件面板')
+const title = ref(page ? '插件窗口' : '插件面板')
 const iframeEl = ref<HTMLIFrameElement | null>(null)
 let plugin: PluginInfo | null = null
+
+function closeSelf() {
+  if (page) void WindowService.ClosePluginPage(pluginId, page, kind, itemId)
+  else void WindowService.HidePluginPanel(pluginId)
+}
 
 async function init() {
   try {
@@ -31,7 +41,7 @@ function post(msg: unknown) {
 }
 
 function onIframeLoad() {
-  post({ vrc: true, type: 'init', pluginId })
+  post({ vrc: true, type: 'init', pluginId, page, kind, id: itemId })
 }
 
 async function onMessage(e: MessageEvent) {
@@ -41,7 +51,28 @@ async function onMessage(e: MessageEvent) {
 
   switch (d.type) {
     case 'ready':
-      post({ vrc: true, type: 'init', pluginId })
+      post({ vrc: true, type: 'init', pluginId, page, kind, id: itemId })
+      break
+    case 'title':
+      title.value = String(d.text ?? '') || title.value
+      void Window.SetTitle(title.value)
+      break
+    case 'topmost': {
+      const on = !!d.on
+      if (page) void WindowService.SetPluginPageTopmost(pluginId, page, kind, itemId, on)
+      else void WindowService.SetPluginPanelTopmost(pluginId, on)
+      break
+    }
+    case 'open':
+      void WindowService.ShowPluginPage(
+        pluginId,
+        String(d.page ?? ''),
+        String(d.kind ?? ''),
+        String(d.id ?? ''),
+        String(d.title ?? ''),
+        Number(d.width) || 0,
+        Number(d.height) || 0,
+      )
       break
     case 'invoke': {
       const name = String(d.name ?? '')
@@ -73,7 +104,7 @@ async function onMessage(e: MessageEvent) {
       break
     }
     case 'close':
-      void WindowService.HidePluginPanel(pluginId)
+      closeSelf()
       break
   }
 }
@@ -92,7 +123,7 @@ onBeforeUnmount(() => {
   <div class="plugin-panel">
     <div class="plugin-titlebar">
       <span class="plugin-title">{{ title }}</span>
-      <button class="icon-btn" title="关闭" @click="WindowService.HidePluginPanel(pluginId)">×</button>
+      <button class="icon-btn" title="关闭" @click="closeSelf">×</button>
     </div>
     <iframe
       ref="iframeEl"

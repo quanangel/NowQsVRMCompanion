@@ -26,6 +26,13 @@ export function Center(): $CancellablePromise<void> {
     return $Call.ByID(3361375856);
 }
 
+/**
+ * ClosePluginPage 关闭并销毁插件子页面窗口（下次打开重建，避免编辑表单残留旧状态）。
+ */
+export function ClosePluginPage(pluginID: string, page: string, kind: string, id: string): $CancellablePromise<void> {
+    return $Call.ByID(4105791951, pluginID, page, kind, id);
+}
+
 export function GetPosition(): $CancellablePromise<[number, number]> {
     return $Call.ByID(201079168);
 }
@@ -40,6 +47,10 @@ export function HideChat(): $CancellablePromise<void> {
 
 export function HidePalette(): $CancellablePromise<void> {
     return $Call.ByID(659956164);
+}
+
+export function HidePluginPage(pluginID: string, page: string, kind: string, id: string): $CancellablePromise<void> {
+    return $Call.ByID(2673992245, pluginID, page, kind, id);
 }
 
 export function HidePluginPanel(id: string): $CancellablePromise<void> {
@@ -77,6 +88,20 @@ export function SetClickThrough(on: boolean): $CancellablePromise<void> {
     return $Call.ByID(3061981846, on);
 }
 
+/**
+ * SetPluginPageTopmost 设置插件子页面窗口置顶（编辑/视图窗口的置顶开关，不持久化）。
+ */
+export function SetPluginPageTopmost(pluginID: string, page: string, kind: string, id: string, on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2810169469, pluginID, page, kind, id, on);
+}
+
+/**
+ * SetPluginPanelTopmost 设置插件面板窗口置顶（面板 UI 的置顶开关，偏好由插件自行持久化）。
+ */
+export function SetPluginPanelTopmost(id: string, on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3835196458, id, on);
+}
+
 export function SetPosition(x: number, y: number): $CancellablePromise<void> {
     return $Call.ByID(598637460, x, y);
 }
@@ -97,6 +122,14 @@ export function ShowChat(): $CancellablePromise<void> {
  */
 export function ShowPalette(): $CancellablePromise<void> {
     return $Call.ByID(98586951);
+}
+
+/**
+ * ShowPluginPage 打开插件子页面窗口（与面板同协议沙箱 iframe；同键复用聚焦）。
+ * width/height 传 0 时用默认 460x600；标题由调用方（面板桥）给出。
+ */
+export function ShowPluginPage(pluginID: string, page: string, kind: string, id: string, title: string, width: number, height: number): $CancellablePromise<void> {
+    return $Call.ByID(3997186272, pluginID, page, kind, id, title, width, height);
 }
 
 /**

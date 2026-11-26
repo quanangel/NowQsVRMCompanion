@@ -10,6 +10,7 @@
   button:hover { background: rgba(255,255,255,.14); }
   button.primary { color: #7cc7ff; border-color: rgba(124,199,255,.4); background: rgba(124,199,255,.12); }
   button.danger { color: #ffb4b4; }
+  button.pin.on { color: #9be3b0; border-color: rgba(155,227,176,.4); background: rgba(155,227,176,.12); }
   input, textarea, select { font: inherit; color: #e6ebf7; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 6px; padding: 5px 8px; min-width: 0; }
   input:focus, textarea:focus { outline: 1px solid rgba(124,199,255,.5); }
   textarea { width: 100%; resize: vertical; }
@@ -18,6 +19,7 @@
   .tabs button.on { color: #7cc7ff; border-color: rgba(124,199,255,.4); background: rgba(124,199,255,.14); }
   .bar { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
   .bar input[type="text"], .bar input:not([type]) { flex: 1; }
+  .topbar .tabs { flex: 1; margin-bottom: 0; }
   .card { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
   .card .head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .card .head .t { flex: 1; font-weight: 600; color: #aab6d4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -29,10 +31,14 @@
   .row .txt { flex: 1; }
   .row.done .txt { text-decoration: line-through; color: #8891a8; }
   .row input[type="checkbox"] { accent-color: #7aa2ff; }
+  .row button { padding: 2px 8px; }
   .due { color: #8891a8; font-size: 11px; }
   .due.over { color: #ffb4b4; }
   .fired { color: #9be3b0; font-size: 11px; }
-  #ne-preview { max-height: 260px; overflow-y: auto; }
+  .checkline { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .checkline input { accent-color: #7aa2ff; }
+  .vw-title { color: #aab6d4; font-size: 15px; margin: 4px 0 8px; word-break: break-word; }
+  #ef-pv { max-height: 260px; overflow-y: auto; }
   /* Markdown 渲染 */
   .md { word-break: break-word; }
   .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { color: #aab6d4; margin: 6px 0 4px; line-height: 1.4; }
@@ -51,60 +57,90 @@
 </style>
 </head>
 <body>
-  <div class="tabs">
-    <button id="tab-notes" class="on">便签</button>
-    <button id="tab-todos">待办</button>
-    <button id="tab-reminds">提醒</button>
-  </div>
   <div id="err" class="err" hidden></div>
 
-  <section id="page-notes">
-    <div id="note-list-view">
+  <!-- 列表面板 -->
+  <section id="page-list">
+    <div class="bar topbar">
+      <div class="tabs">
+        <button id="tab-notes" class="on">便签</button>
+        <button id="tab-todos">待办</button>
+        <button id="tab-reminds">提醒</button>
+      </div>
+      <button id="pin" class="pin" title="列表窗口是否置顶">📌 置顶</button>
+    </div>
+
+    <section id="sub-notes">
       <div class="bar">
         <button id="note-new" class="primary">＋ 新建便签</button>
         <input id="note-q" type="text" placeholder="搜索便签…">
       </div>
       <div id="note-list"></div>
-      <div class="hint">正文支持 Markdown：标题 / 列表 / 粗斜体 / 代码 / 引用 / 链接</div>
-    </div>
-    <div id="note-editor" hidden>
-      <div class="bar"><input id="ne-title" type="text" placeholder="标题（可选）"></div>
+      <div class="hint">正文支持 Markdown；「窗口」把便签开到独立窗口，「编辑」开独立编辑窗</div>
+    </section>
+
+    <section id="sub-todos" hidden>
       <div class="bar">
-        <button id="ne-save" class="primary">保存</button>
-        <button id="ne-preview">预览</button>
-        <button id="ne-cancel">取消</button>
-        <span class="hint" id="ne-id"></span>
+        <button id="todo-new" class="primary">＋ 新建待办</button>
+        <select id="td-filter">
+          <option value="all">全部</option>
+          <option value="open">未完成</option>
+          <option value="done">已完成</option>
+        </select>
+        <span class="hint" id="td-count"></span>
       </div>
-      <textarea id="ne-body" rows="10" placeholder="Markdown 正文…&#10;# 标题&#10;- 列表&#10;**粗体** `代码`"></textarea>
-      <div id="ne-preview" class="md card" hidden></div>
+      <div id="todo-list" class="card"></div>
+    </section>
+
+    <section id="sub-reminds" hidden>
+      <div class="bar"><button id="remind-new" class="primary">＋ 新建提醒</button></div>
+      <div id="remind-list" class="card"></div>
+      <div class="hint">到点会弹出气泡并在对话中通知（可朗读）；应用需保持运行</div>
+    </section>
+  </section>
+
+  <!-- 独立编辑窗口（便签/待办/提醒 新建与编辑） -->
+  <section id="page-edit" hidden>
+    <div class="bar">
+      <button id="ef-save" class="primary">保存</button>
+      <button id="ef-cancel">取消</button>
+      <button id="ef-pin" class="pin" title="本窗口是否置顶">📌 置顶</button>
+      <span class="hint" id="ef-id"></span>
+    </div>
+    <div id="ef-note" hidden>
+      <div class="bar"><input id="ef-title" type="text" placeholder="标题（可选）"></div>
+      <textarea id="ef-body" rows="12" placeholder="Markdown 正文…&#10;# 标题&#10;- 列表&#10;**粗体** `代码`"></textarea>
+      <div class="bar"><button id="ef-preview">预览</button></div>
+      <div id="ef-pv" class="md card" hidden></div>
+    </div>
+    <div id="ef-todo" hidden>
+      <div class="bar"><input id="ef-text" type="text" placeholder="待办内容…"></div>
+      <div class="bar">
+        <input id="ef-due" type="text" placeholder="截止 YYYY-MM-DD（可选）">
+        <select id="ef-priority">
+          <option value="">无优先级</option>
+          <option value="高">高</option>
+          <option value="中">中</option>
+          <option value="低">低</option>
+        </select>
+      </div>
+      <label class="checkline" id="ef-done-wrap" hidden><input type="checkbox" id="ef-done"> 已完成</label>
+    </div>
+    <div id="ef-remind" hidden>
+      <div class="bar"><input id="ef-rtext" type="text" placeholder="提醒内容…"></div>
+      <div class="bar"><input id="ef-at" type="text" placeholder="YYYY-MM-DD HH:mm 或 +10m"></div>
     </div>
   </section>
 
-  <section id="page-todos" hidden>
+  <!-- 单便签独立视图窗口 -->
+  <section id="page-view" hidden>
     <div class="bar">
-      <input id="td-text" type="text" placeholder="新待办…">
-      <input id="td-due" type="text" placeholder="截止 YYYY-MM-DD（可选）" style="flex:none;width:170px" title="截止日期（可选）">
-      <button id="td-add" class="primary">添加</button>
+      <button id="vw-edit" class="primary">编辑</button>
+      <button id="vw-pin" class="pin" title="本窗口是否置顶">📌 置顶</button>
+      <span class="hint" id="vw-upd"></span>
     </div>
-    <div class="bar">
-      <select id="td-filter">
-        <option value="all">全部</option>
-        <option value="open">未完成</option>
-        <option value="done">已完成</option>
-      </select>
-      <span class="hint" id="td-count"></span>
-    </div>
-    <div id="todo-list" class="card"></div>
-  </section>
-
-  <section id="page-reminds" hidden>
-    <div class="bar">
-      <input id="rm-text" type="text" placeholder="提醒内容…">
-      <input id="rm-at" type="text" placeholder="YYYY-MM-DD HH:mm 或 +10m" style="flex:none;width:170px" title="提醒时间">
-      <button id="rm-add" class="primary">添加</button>
-    </div>
-    <div id="remind-list" class="card"></div>
-    <div class="hint">到点会弹出气泡并在对话中通知（可朗读）；应用需保持运行</div>
+    <h2 id="vw-title" class="vw-title"></h2>
+    <div id="vw-body" class="md"></div>
   </section>
 
 <script>
@@ -119,10 +155,11 @@ function invoke(name, args) {
     parent.postMessage({ vrc: true, type: 'invoke', id, name, args: JSON.stringify(args || {}) }, '*')
   })
 }
+function post(msg) { parent.postMessage(Object.assign({ vrc: true }, msg), '*') }
 window.addEventListener('message', (e) => {
   const d = e.data
   if (!d || d.vrc !== true) return
-  if (d.type === 'init') { void refresh() }
+  if (d.type === 'init') { void boot(d) }
   else if (d.type === 'result') {
     const p = pend.get(d.id)
     pend.delete(d.id)
@@ -130,7 +167,7 @@ window.addEventListener('message', (e) => {
     if (d.error) p.rej(new Error(d.error)); else p.res(d.text)
   }
 })
-parent.postMessage({ vrc: true, type: 'ready' }, '*')
+post({ type: 'ready' })
 
 // ---------- Markdown（先转义再变换，链接仅 http/https） ----------
 function esc(s) {
@@ -179,10 +216,13 @@ function md(src) {
   return out.join('')
 }
 
-// ---------- 状态与渲染 ----------
-let board = { notes: [], todos: [], reminders: [] }
-let editingId = null
+// ---------- 状态与路由 ----------
+let board = { notes: [], todos: [], reminders: [], prefs: { panelTopmost: true } }
+let route = { page: 'list', kind: '', id: '' }
+let booted = false
+let pinned = true // 编辑/视图窗口自身置顶（不持久化）
 const $ = (id) => document.getElementById(id)
+const KIND_LABEL = { note: '便签', todo: '待办', remind: '提醒' }
 function showErr(e) {
   const el = $('err')
   el.textContent = String(e && e.message ? e.message : e)
@@ -193,16 +233,80 @@ function fmt(ms) {
   const d = new Date(ms), p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
+function setPin(btn, on) {
+  btn.classList.toggle('on', on)
+  btn.textContent = on ? '📌 已置顶' : '📌 置顶'
+}
 async function refresh() {
   try {
     board = JSON.parse(await invoke('board'))
+    if (!board.prefs) board.prefs = { panelTopmost: true }
     renderNotes(); renderTodos(); renderReminds()
+    if (route.page === 'view') renderView()
+    if (route.page === 'list') setPin($('pin'), !!board.prefs.panelTopmost)
   } catch (e) { showErr(e) }
 }
 async function act(name, args) {
   try { await invoke(name, args); await refresh() } catch (e) { showErr(e) }
 }
+function openPage(page, kind, id) {
+  let title
+  if (page === 'view') {
+    const n = board.notes.find((x) => x.id === id)
+    title = n ? n.title : '便签'
+  } else {
+    title = (id ? '编辑' : '新建') + KIND_LABEL[kind]
+  }
+  const size = page === 'view' ? [460, 640] : kind === 'note' ? [460, 620] : [420, 380]
+  post({ type: 'open', page, kind, id, title, width: size[0], height: size[1] })
+}
 
+async function boot(d) {
+  route = { page: d.page || 'list', kind: d.kind || '', id: d.id || '' }
+  if (booted) { await refresh(); return }
+  booted = true
+  $('page-list').hidden = route.page !== 'list'
+  $('page-edit').hidden = route.page !== 'edit'
+  $('page-view').hidden = route.page !== 'view'
+  if (route.page === 'edit') {
+    $('ef-note').hidden = route.kind !== 'note'
+    $('ef-todo').hidden = route.kind !== 'todo'
+    $('ef-remind').hidden = route.kind !== 'remind'
+    $('ef-id').textContent = route.id ? '编号 ' + route.id : '新建' + KIND_LABEL[route.kind]
+    $('ef-done-wrap').hidden = !(route.kind === 'todo' && route.id)
+    setPin($('ef-pin'), pinned)
+    post({ type: 'title', text: (route.id ? '编辑' : '新建') + KIND_LABEL[route.kind] })
+    try {
+      board = JSON.parse(await invoke('board'))
+      const item = route.id ? (board[route.kind === 'note' ? 'notes' : route.kind === 'todo' ? 'todos' : 'reminders'] || []).find((x) => x.id === route.id) : null
+      if (route.id && !item) showErr('条目不存在：' + route.id)
+      if (item) {
+        if (route.kind === 'note') { $('ef-title').value = item.title; $('ef-body').value = item.body }
+        if (route.kind === 'todo') {
+          $('ef-text').value = item.text
+          $('ef-due').value = item.due ? fmt(item.due).slice(0, 10) : ''
+          $('ef-priority').value = item.priority || ''
+          $('ef-done').checked = !!item.done
+        }
+        if (route.kind === 'remind') { $('ef-rtext').value = item.text; $('ef-at').value = fmt(item.at) }
+      }
+    } catch (e) { showErr(e) }
+    return
+  }
+  if (route.page === 'view') {
+    setPin($('vw-pin'), pinned)
+    post({ type: 'title', text: '便签' })
+    await refresh()
+    setInterval(() => { void refresh() }, 5000)
+    return
+  }
+  // 列表面板：应用持久化置顶偏好 + 定时刷新（编辑在别的窗口发生时同步）
+  await refresh()
+  post({ type: 'topmost', on: !!board.prefs.panelTopmost })
+  setInterval(() => { void refresh() }, 5000)
+}
+
+// ---------- 列表渲染 ----------
 function renderNotes() {
   const q = $('note-q').value.trim().toLowerCase()
   const list = board.notes.filter((n) => !q || (n.title + n.body).toLowerCase().includes(q))
@@ -210,6 +314,7 @@ function renderNotes() {
     <div class="card">
       <div class="head">
         <span class="t">${esc(n.title)}</span>
+        <button data-view="${n.id}" title="独立窗口显示">窗口</button>
         <button data-edit="${n.id}">编辑</button>
         <button data-del="${n.id}" class="danger">删除</button>
       </div>
@@ -219,37 +324,11 @@ function renderNotes() {
 $('note-list').addEventListener('click', (e) => {
   const b = e.target.closest('button')
   if (!b) return
-  if (b.dataset.edit) openEditor(b.dataset.edit)
+  if (b.dataset.view) openPage('view', 'note', b.dataset.view)
+  else if (b.dataset.edit) openPage('edit', 'note', b.dataset.edit)
   else if (b.dataset.del) void act('note_delete', { id: b.dataset.del })
 })
-function openEditor(id) {
-  const n = id ? board.notes.find((x) => x.id === id) : null
-  editingId = n ? n.id : null
-  $('ne-title').value = n ? n.title : ''
-  $('ne-body').value = n ? n.body : ''
-  $('ne-id').textContent = n ? '编号 ' + n.id : '新建便签'
-  $('ne-preview').hidden = true
-  $('ne-body').hidden = false
-  $('note-list-view').hidden = true
-  $('note-editor').hidden = false
-}
-$('note-new').onclick = () => openEditor(null)
-$('ne-cancel').onclick = () => { $('note-editor').hidden = true; $('note-list-view').hidden = false }
-$('ne-preview').onclick = () => {
-  const pv = $('ne-preview')
-  pv.hidden = !pv.hidden
-  $('ne-body').hidden = !pv.hidden
-  if (!pv.hidden) pv.innerHTML = md($('ne-body').value)
-}
-$('ne-save').onclick = async () => {
-  const body = $('ne-body').value
-  if (!body.trim()) { showErr('正文不能为空'); return }
-  const args = { title: $('ne-title').value, body }
-  if (editingId) args.id = editingId
-  await act(editingId ? 'note_update' : 'note_add', args)
-  $('note-editor').hidden = true
-  $('note-list-view').hidden = false
-}
+$('note-new').onclick = () => openPage('edit', 'note', '')
 $('note-q').addEventListener('input', renderNotes)
 
 function renderTodos() {
@@ -261,24 +340,18 @@ function renderTodos() {
       <input type="checkbox" data-toggle="${t.id}" ${t.done ? 'checked' : ''}>
       <span class="txt">${esc(t.text)}${t.priority ? ` <span class="due">[${esc(t.priority)}]</span>` : ''}</span>
       ${t.due ? `<span class="due ${!t.done && t.due < Date.now() ? 'over' : ''}">${fmt(t.due).slice(0, 10)}</span>` : ''}
+      <button data-edit="${t.id}">编辑</button>
       <button data-del="${t.id}" class="danger">×</button>
     </div>`).join('') : '<div class="hint">暂无待办</div>'
 }
 $('todo-list').addEventListener('click', (e) => {
   const b = e.target.closest('button')
+  if (b && b.dataset.edit) { openPage('edit', 'todo', b.dataset.edit); return }
   if (b && b.dataset.del) { void act('todo_delete', { id: b.dataset.del }); return }
   const c = e.target.closest('input[data-toggle]')
   if (c) void act('todo_update', { id: c.dataset.toggle, done: c.checked })
 })
-$('td-add').onclick = async () => {
-  const text = $('td-text').value.trim()
-  if (!text) { showErr('待办内容不能为空'); return }
-  const args = { text }
-  if ($('td-due').value) args.due = $('td-due').value
-  await act('todo_add', args)
-  $('td-text').value = ''
-  $('td-due').value = ''
-}
+$('todo-new').onclick = () => openPage('edit', 'todo', '')
 $('td-filter').onchange = renderTodos
 
 function renderReminds() {
@@ -288,28 +361,97 @@ function renderReminds() {
       <span class="due">${fmt(r.at)}</span>
       <span class="txt">${esc(r.text)}</span>
       ${r.firedAt ? '<span class="fired">已提醒</span>' : '<span class="due">待触发</span>'}
+      <button data-edit="${r.id}">编辑</button>
       <button data-del="${r.id}" class="danger">×</button>
     </div>`).join('') : '<div class="hint">暂无提醒</div>'
 }
 $('remind-list').addEventListener('click', (e) => {
   const b = e.target.closest('button')
-  if (b && b.dataset.del) void act('remind_delete', { id: b.dataset.del })
+  if (!b) return
+  if (b.dataset.edit) openPage('edit', 'remind', b.dataset.edit)
+  else if (b.dataset.del) void act('remind_delete', { id: b.dataset.del })
 })
-$('rm-add').onclick = async () => {
-  const text = $('rm-text').value.trim()
-  const at = $('rm-at').value
-  if (!text || !at) { showErr('内容与时间都不能为空'); return }
-  await act('remind_add', { text, at: at.replace('T', ' ') })
-  $('rm-text').value = ''
-  $('rm-at').value = ''
+$('remind-new').onclick = () => openPage('edit', 'remind', '')
+
+// ---------- 置顶开关 ----------
+$('pin').onclick = async () => {
+  const on = !board.prefs.panelTopmost
+  try {
+    await invoke('prefs_set', { panelTopmost: on })
+    board.prefs.panelTopmost = on
+    setPin($('pin'), on)
+    post({ type: 'topmost', on })
+  } catch (e) { showErr(e) }
+}
+function bindLocalPin(btn) {
+  btn.onclick = () => {
+    pinned = !pinned
+    setPin(btn, pinned)
+    post({ type: 'topmost', on: pinned })
+  }
+}
+bindLocalPin($('ef-pin'))
+bindLocalPin($('vw-pin'))
+
+// ---------- 编辑窗口 ----------
+$('ef-preview').onclick = () => {
+  const pv = $('ef-pv')
+  pv.hidden = !pv.hidden
+  $('ef-body').hidden = !pv.hidden
+  if (!pv.hidden) pv.innerHTML = md($('ef-body').value)
+}
+$('ef-cancel').onclick = () => post({ type: 'close' })
+$('ef-save').onclick = async () => {
+  try {
+    let text
+    if (route.kind === 'note') {
+      const body = $('ef-body').value
+      if (!body.trim()) { showErr('正文不能为空'); return }
+      const args = { title: $('ef-title').value, body }
+      if (route.id) args.id = route.id
+      text = await invoke(route.id ? 'note_update' : 'note_add', args)
+    } else if (route.kind === 'todo') {
+      const t = $('ef-text').value.trim()
+      if (!t) { showErr('待办内容不能为空'); return }
+      const args = { text: t }
+      if ($('ef-due').value) args.due = $('ef-due').value
+      if ($('ef-priority').value) args.priority = $('ef-priority').value
+      if (route.id) { args.id = route.id; args.done = $('ef-done').checked }
+      text = await invoke(route.id ? 'todo_update' : 'todo_add', args)
+    } else {
+      const t = $('ef-rtext').value.trim()
+      const at = $('ef-at').value
+      if (!t || !at) { showErr('内容与时间都不能为空'); return }
+      const args = { text: t, at: at.replace('T', ' ') }
+      if (route.id) args.id = route.id
+      text = await invoke(route.id ? 'remind_update' : 'remind_add', args)
+    }
+    post({ type: 'toast', text })
+    post({ type: 'close' })
+  } catch (e) { showErr(e) }
 }
 
+// ---------- 单便签视图 ----------
+function renderView() {
+  const n = board.notes.find((x) => x.id === route.id)
+  if (!n) {
+    $('vw-title').textContent = '便签不存在'
+    $('vw-body').innerHTML = '<div class="hint">可能已被删除</div>'
+    return
+  }
+  $('vw-title').textContent = n.title
+  $('vw-body').innerHTML = md(n.body)
+  $('vw-upd').textContent = '更新于 ' + fmt(n.updatedAt)
+  post({ type: 'title', text: n.title })
+}
+$('vw-edit').onclick = () => openPage('edit', 'note', route.id)
+
 // ---------- 页签 ----------
-const pages = { notes: 'page-notes', todos: 'page-todos', reminds: 'page-reminds' }
+const pages = { notes: 'sub-notes', todos: 'sub-todos', reminds: 'sub-reminds' }
 for (const key of Object.keys(pages)) {
   $('tab-' + key).onclick = () => {
     for (const k of Object.keys(pages)) {
-      $('page-' + k).hidden = k !== key
+      $(pages[k]).hidden = k !== key
       $('tab-' + k).classList.toggle('on', k === key)
     }
   }

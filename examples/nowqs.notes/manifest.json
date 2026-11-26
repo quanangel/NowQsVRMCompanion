@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "nowqs.notes",
   "name": "便签待办提醒",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": "1",
   "description": "Markdown 便签、待办清单、定时提醒；增删查改齐全，支持命令面板 / LLM 工具 / 技能调用",
   "author": "NowQs",
@@ -22,8 +22,10 @@
       { "name": "todo_delete", "usage": "/todo_delete {\"id\":\"t1\"}", "description": "删除待办。text 传 JSON {\"id\":\"待办id\"} 或直接传 id" },
       { "name": "remind_add", "usage": "/remind_add {\"text\":\"喝水\",\"at\":\"2026-11-26 15:00\"}", "description": "新建定时提醒，到点主动通知并朗读。text 传 JSON：{\"text\":\"必填\",\"at\":\"必填：YYYY-MM-DD HH:mm / HH:mm / +10m / +2h\"}" },
       { "name": "remind_list", "usage": "/remind_list", "description": "列出提醒（时间/内容/是否已提醒）。text 留空或 {}" },
+      { "name": "remind_update", "usage": "/remind_update {\"id\":\"r1\",\"at\":\"+10m\"}", "description": "修改提醒。text 传 JSON：{\"id\":\"必填\",\"text\":\"可选\",\"at\":\"可选，改时间后重新待触发\"}" },
       { "name": "remind_delete", "usage": "/remind_delete {\"id\":\"r1\"}", "description": "删除提醒。text 传 JSON {\"id\":\"提醒id\"} 或直接传 id" },
-      { "name": "board", "usage": "/board", "description": "返回便签/待办/提醒全量状态 JSON（面板 UI 使用）" }
+      { "name": "prefs_set", "usage": "/prefs_set {\"panelTopmost\":true}", "description": "保存面板偏好（置顶开关等），面板 UI 使用。text 传 JSON {\"panelTopmost\":true/false}" },
+      { "name": "board", "usage": "/board", "description": "返回便签/待办/提醒全量状态与面板偏好 JSON（面板 UI 使用）" }
     ],
     "events": ["app.startup"],
     "ui": {

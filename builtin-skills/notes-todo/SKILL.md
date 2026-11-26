@@ -28,6 +28,7 @@ version: 1.0.0
 
 - `remind_add`：`{"text":"内容","at":"时间"}`；at 支持 `YYYY-MM-DD HH:mm`、`HH:mm`（今天，已过则明天）、`+10m`、`+2h`
 - `remind_list`：`{}`
+- `remind_update`：`{"id":"r1","text":"可选","at":"可选"}`；改时间后重新待触发
 - `remind_delete`：`{"id":"r1"}`
 
 ## 使用约定
