@@ -5,55 +5,68 @@
 <title>便签 · 待办 · 提醒</title>
 <style>
   * { box-sizing: border-box; margin: 0; }
-  body { background: #0e111a; color: #cdd4e6; font: 12px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif; padding: 10px; }
-  button { font: inherit; color: #cdd4e6; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
-  button:hover { background: rgba(255,255,255,.14); }
-  button.primary { color: #7cc7ff; border-color: rgba(124,199,255,.4); background: rgba(124,199,255,.12); }
-  button.danger { color: #ffb4b4; }
-  input, textarea, select { font: inherit; color: #e6ebf7; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 6px; padding: 5px 8px; min-width: 0; }
-  input:focus, textarea:focus { outline: 1px solid rgba(124,199,255,.5); }
+  [hidden] { display: none !important; }
+  body { background: transparent; color: #2b3242; font: 12px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif; padding: 12px; min-height: 100vh; display: flex; flex-direction: column; }
+  button { font: inherit; color: #3c4356; background: rgba(255,255,255,.85); border: 1px solid rgba(30,40,90,.14); border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+  button:hover { background: #fff; border-color: rgba(30,40,90,.22); }
+  button.primary { color: #fff; background: linear-gradient(135deg,#6a7bff,#8b5cf6); border: none; box-shadow: 0 2px 8px rgba(124,92,255,.35); }
+  button.primary:hover { filter: brightness(1.06); }
+  button.danger { color: #e05a6a; background: #fdecec; border-color: rgba(224,90,106,.3); }
+  button.danger:hover { background: #fbdcdc; }
+  #note-new, #todo-new, #remind-new { color: #6a6ff0; background: #eef0ff; border-color: rgba(106,111,240,.35); }
+  #note-new:hover, #todo-new:hover, #remind-new:hover { background: #e4e7ff; }
+  input, textarea, select { font: inherit; color: #2b3242; background: rgba(255,255,255,.9); border: 1px solid rgba(30,40,90,.14); border-radius: 8px; padding: 5px 8px; min-width: 0; }
+  input:focus, textarea:focus { outline: 1px solid rgba(124,92,255,.5); }
   textarea { width: 100%; resize: vertical; }
-  .tabs { display: flex; gap: 4px; margin-bottom: 10px; }
-  .tabs button { flex: 1; }
-  .tabs button.on { color: #7cc7ff; border-color: rgba(124,199,255,.4); background: rgba(124,199,255,.14); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .tabs button { flex: 1; border-radius: 10px; padding: 6px 10px; }
+  .tabs button.on { color: #fff; background: linear-gradient(135deg,#6a7bff,#8b5cf6); border: none; box-shadow: 0 2px 8px rgba(124,92,255,.35); }
   .bar { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
   .bar input[type="text"], .bar input:not([type]) { flex: 1; }
   .topbar .tabs { flex: 1; margin-bottom: 0; }
-  .card { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+  #note-q { background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%238a91a3'%20stroke-width='2'%20stroke-linecap='round'%3E%3Ccircle%20cx='11'%20cy='11'%20r='7'/%3E%3Cline%20x1='16.5'%20y1='16.5'%20x2='21'%20y2='21'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 8px center; background-size: 14px; padding-left: 28px; }
+  .card { background: rgba(255,255,255,.7); border: 1px solid rgba(30,40,90,.08); border-radius: 12px; padding: 10px; margin-bottom: 8px; box-shadow: 0 2px 10px rgba(70,80,160,.08); }
   .card .head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
-  .card .head .t { flex: 1; font-weight: 600; color: #aab6d4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .head .t { flex: 1; font-weight: 600; color: #1c2333; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .card .head button { padding: 2px 8px; }
-  .hint { color: #8891a8; font-size: 11px; }
-  .err { color: #ffb4b4; margin-bottom: 8px; white-space: pre-wrap; }
-  .row { display: flex; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px dashed rgba(255,255,255,.06); }
+  .hint { color: #8a91a3; font-size: 11px; }
+  .err { color: #e05a6a; margin-bottom: 8px; white-space: pre-wrap; }
+  .row { display: flex; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px dashed rgba(30,40,90,.1); }
   .row:last-child { border-bottom: none; }
   .row .txt { flex: 1; }
-  .row.done .txt { text-decoration: line-through; color: #8891a8; }
-  .row input[type="checkbox"] { accent-color: #7aa2ff; }
+  .row.done .txt { text-decoration: line-through; color: #8a91a3; }
+  .row input[type="checkbox"] { accent-color: #7c5cff; }
   .row button { padding: 2px 8px; }
-  .due { color: #8891a8; font-size: 11px; }
-  .due.over { color: #ffb4b4; }
-  .fired { color: #9be3b0; font-size: 11px; }
+  .due { color: #8a91a3; font-size: 11px; }
+  .due.over { color: #e05a6a; }
+  .fired { color: #3aa76d; font-size: 11px; }
   .checkline { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
-  .checkline input { accent-color: #7aa2ff; }
-  .opline { display: flex; align-items: center; gap: 6px; color: #8891a8; font-size: 11px; }
-  .opline input[type="range"] { width: 90px; padding: 0; background: transparent; border: none; accent-color: #7aa2ff; }
-  .vw-title { color: #aab6d4; font-size: 15px; margin: 4px 0 8px; word-break: break-word; }
+  .checkline input { accent-color: #7c5cff; }
+  .opline { display: flex; align-items: center; gap: 6px; color: #8a91a3; font-size: 11px; }
+  .opline input[type="range"] { -webkit-appearance: none; appearance: none; width: 110px; height: 14px; padding: 0; border: none; border-radius: 7px; background: linear-gradient(90deg,#6a7bff,#8b5cf6); }
+  .opline input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin-top: -2px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(30,40,90,.35); cursor: pointer; }
+  #vw-upd { margin-left: auto; }
+  .vw-title { color: #1c2333; font-size: 15px; margin: 4px 0 8px; word-break: break-word; }
   #ef-pv { max-height: 260px; overflow-y: auto; }
+  /* 列表占满剩余高度，提示沉底 */
+  #page-list { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  #page-list > section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  #note-list, #todo-list, #remind-list { flex: 1; overflow-y: auto; min-height: 0; }
+  #page-list > section > .hint:last-child { margin-top: 8px; }
   /* Markdown 渲染 */
-  .md { word-break: break-word; }
-  .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { color: #aab6d4; margin: 6px 0 4px; line-height: 1.4; }
+  .md { word-break: break-word; color: #3c4356; }
+  .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { color: #1c2333; margin: 6px 0 4px; line-height: 1.4; }
   .md h1 { font-size: 16px; } .md h2 { font-size: 14px; } .md h3 { font-size: 13px; }
   .md h4, .md h5, .md h6 { font-size: 12px; }
   .md p { margin: 3px 0; }
   .md ul, .md ol { padding-left: 20px; margin: 3px 0; }
-  .md code { background: rgba(255,255,255,.1); border-radius: 4px; padding: 1px 4px; font-family: Consolas, monospace; font-size: 11px; }
-  .md pre { background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.08); border-radius: 6px; padding: 6px 8px; overflow-x: auto; margin: 4px 0; }
+  .md code { background: rgba(30,40,90,.08); border-radius: 4px; padding: 1px 4px; font-family: Consolas, monospace; font-size: 11px; }
+  .md pre { background: rgba(30,40,90,.05); border: 1px solid rgba(30,40,90,.1); border-radius: 6px; padding: 6px 8px; overflow-x: auto; margin: 4px 0; }
   .md pre code { background: none; padding: 0; }
-  .md blockquote { border-left: 3px solid rgba(124,199,255,.4); padding-left: 8px; color: #9aa3ba; margin: 4px 0; }
-  .md hr { border: none; border-top: 1px solid rgba(255,255,255,.12); margin: 6px 0; }
-  .md a { color: #7cc7ff; }
-  .md del { color: #8891a8; }
+  .md blockquote { border-left: 3px solid #7c5cff; background: #eef0ff; border-radius: 0 6px 6px 0; padding: 4px 8px; color: #5a6172; margin: 4px 0; }
+  .md hr { border: none; border-top: 1px solid rgba(30,40,90,.12); margin: 6px 0; }
+  .md a { color: #6a6ff0; }
+  .md del { color: #8a91a3; }
   .md .preview-limit { max-height: 150px; overflow-y: auto; }
 </style>
 </head>
@@ -72,7 +85,7 @@
 
     <section id="sub-notes">
       <div class="bar">
-        <button id="note-new" class="primary">＋ 新建便签</button>
+        <button id="note-new">＋ 新建便签</button>
         <input id="note-q" type="text" placeholder="搜索便签…">
       </div>
       <div id="note-list"></div>
@@ -81,7 +94,7 @@
 
     <section id="sub-todos" hidden>
       <div class="bar">
-        <button id="todo-new" class="primary">＋ 新建待办</button>
+        <button id="todo-new">＋ 新建待办</button>
         <select id="td-filter">
           <option value="all">全部</option>
           <option value="open">未完成</option>
@@ -93,7 +106,7 @@
     </section>
 
     <section id="sub-reminds" hidden>
-      <div class="bar"><button id="remind-new" class="primary">＋ 新建提醒</button></div>
+      <div class="bar"><button id="remind-new">＋ 新建提醒</button></div>
       <div id="remind-list" class="card"></div>
       <div class="hint">到点会弹出气泡并在对话中通知（可朗读）；应用需保持运行</div>
     </section>

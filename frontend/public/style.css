@@ -1444,14 +1444,19 @@ select option {
   color: #bcd0ff;
 }
 
-/* ---------- 插件 UI 面板 ---------- */
+/* ---------- 插件 UI 面板（白底玻璃拟态） ---------- */
 
 .plugin-panel {
   position: fixed;
-  inset: 0;
+  inset: 10px;
   display: flex;
   flex-direction: column;
-  background: #0e111a;
+  background: rgba(250, 251, 255, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  border-radius: 18px;
+  backdrop-filter: blur(20px);
+  box-shadow: 0 16px 40px rgba(70, 80, 160, 0.25);
+  overflow: hidden;
   --wails-draggable: no-drag;
 }
 
@@ -1459,9 +1464,9 @@ select option {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
-  background: rgba(20, 24, 36, 0.95);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.6);
+  border-bottom: 1px solid rgba(30, 40, 90, 0.08);
   --wails-draggable: drag;
   cursor: grab;
 }
@@ -1472,17 +1477,30 @@ select option {
 
 .plugin-titlebar .icon-btn {
   --wails-draggable: no-drag;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(30, 40, 90, 0.12);
+  color: #5a6478;
+}
+
+.plugin-titlebar .icon-btn:hover {
+  background: #fff;
+  color: #2b3242;
 }
 
 .plugin-titlebar .pin-btn.on {
-  color: #9be3b0;
-  background: rgba(155, 227, 176, 0.12);
+  color: #7c5cff;
+  background: #ece9ff;
+  border-color: rgba(124, 92, 255, 0.35);
 }
 
 .plugin-title {
   flex: 1;
   font-size: 12px;
-  color: #cdd4e6;
+  font-weight: 600;
+  color: #1c2333;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1493,7 +1511,7 @@ select option {
   width: 100%;
   border: none;
   display: block;
-  background: #0e111a;
+  background: transparent;
 }
 
 /* 子页面窗口右下拖角：调整大小（frameless 无原生边 resize） */
@@ -1505,8 +1523,8 @@ select option {
   height: 16px;
   cursor: nwse-resize;
   --wails-draggable: no-drag;
-  background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, 0.28) 50%);
-  border-bottom-right-radius: 10px;
+  background: linear-gradient(135deg, transparent 50%, rgba(30, 40, 90, 0.25) 50%);
+  border-bottom-right-radius: 16px;
 }
 
 /* ---------- 命令面板 ---------- */
