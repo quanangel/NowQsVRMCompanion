@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { Events, Window } from '@wailsio/runtime'
 import * as PluginService from '../bindings/nowqsvrmcompanion/pluginservice'
 import * as WindowService from '../bindings/nowqsvrmcompanion/windowservice'
+import * as ConfigService from '../bindings/nowqsvrmcompanion/configservice'
 import type { PluginInfo } from '../bindings/nowqsvrmcompanion/models'
 
 const query = new URLSearchParams(window.location.search)
@@ -18,6 +19,18 @@ const pinVisible = ref(false)
 const pinOn = ref(false)
 // 窗口可见度（插件 UI 滑杆下发）：窗口背景透明，根节点 CSS opacity 即整窗透显程度
 const opacity = ref(1)
+// 主题（设置→通用）：light 白底玻璃 / dark 深色；宿主与插件 UI 同步跟随
+const theme = ref('light')
+const unsubs: Array<() => void> = []
+async function loadTheme() {
+  try {
+    const v = await ConfigService.GetView()
+    theme.value = v.ui.theme === 'dark' ? 'dark' : 'light'
+    post({ vrc: true, type: 'theme', theme: theme.value })
+  } catch {
+    /* 保持默认浅色 */
+  }
+}
 const iframeEl = ref<HTMLIFrameElement | null>(null)
 let plugin: PluginInfo | null = null
 
@@ -73,7 +86,7 @@ function post(msg: unknown) {
 }
 
 function onIframeLoad() {
-  post({ vrc: true, type: 'init', pluginId, page, kind, id: itemId })
+  post({ vrc: true, type: 'init', pluginId, page, kind, id: itemId, theme: theme.value })
 }
 
 async function onMessage(e: MessageEvent) {
@@ -83,7 +96,7 @@ async function onMessage(e: MessageEvent) {
 
   switch (d.type) {
     case 'ready':
-      post({ vrc: true, type: 'init', pluginId, page, kind, id: itemId })
+      post({ vrc: true, type: 'init', pluginId, page, kind, id: itemId, theme: theme.value })
       break
     case 'title':
       title.value = String(d.text ?? '') || title.value
@@ -160,16 +173,19 @@ async function onMessage(e: MessageEvent) {
 
 onMounted(() => {
   window.addEventListener('message', onMessage)
+  unsubs.push(Events.On('config:changed', () => void loadTheme()))
+  void loadTheme()
   void init()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage)
+  unsubs.forEach((u) => u())
 })
 </script>
 
 <template>
-  <div class="plugin-panel" :style="{ opacity }">
+  <div class="plugin-panel" :class="{ 'theme-dark': theme === 'dark' }" :style="{ opacity }">
     <div class="plugin-titlebar">
       <span class="plugin-title">{{ title }}</span>
       <button

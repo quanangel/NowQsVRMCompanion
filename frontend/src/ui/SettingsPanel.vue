@@ -687,6 +687,15 @@ async function pickAvatarFile() {
 
         <section v-show="tab === 'general'" class="sec">
           <h3>界面</h3>
+          <div class="row">
+            <label class="check">主题
+              <select v-model="store.config.ui.theme" :disabled="busy" @change="saveUI">
+                <option value="light">浅色</option>
+                <option value="dark">深色</option>
+              </select>
+            </label>
+          </div>
+          <div class="hint">主题作用于插件面板与弹窗：浅色=白底玻璃拟态，深色=与设置一致的暗色</div>
           <div class="check-col">
             <label class="check">
               <input

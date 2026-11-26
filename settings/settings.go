@@ -220,10 +220,18 @@ func (s *SkillSettings) SetDisabled(id string, disabled bool) {
 
 // UISettings 面板窗口行为。
 type UISettings struct {
-	OpenAtCursor    bool `json:"openAtCursor"`    // 打开对话/翻译窗口时定位到鼠标位置
-	ChatAlwaysOnTop bool `json:"chatAlwaysOnTop"` // 对话窗口置顶（默认 true，保持旧行为）
-	MainAlwaysOnTop bool `json:"mainAlwaysOnTop"` // 主窗口置顶（默认 true，保持旧行为）
-	ClickThrough    bool `json:"clickThrough"`    // 主窗口鼠标穿透（默认 false；设置/快捷键/面板/托盘共用）
+	OpenAtCursor    bool   `json:"openAtCursor"`    // 打开对话/翻译窗口时定位到鼠标位置
+	ChatAlwaysOnTop bool   `json:"chatAlwaysOnTop"` // 对话窗口置顶（默认 true，保持旧行为）
+	MainAlwaysOnTop bool   `json:"mainAlwaysOnTop"` // 主窗口置顶（默认 true，保持旧行为）
+	ClickThrough    bool   `json:"clickThrough"`    // 主窗口鼠标穿透（默认 false；设置/快捷键/面板/托盘共用）
+	Theme           string `json:"theme"`           // 插件面板/弹窗主题：light 白底玻璃 | dark 深色（默认 light）
+}
+
+// Normalize 主题仅允许 light/dark，其余回退 light。
+func (u *UISettings) Normalize() {
+	if u.Theme != "dark" && u.Theme != "light" {
+		u.Theme = "light"
+	}
 }
 
 // ShortcutSettings 全局快捷键（空字符串=禁用该动作）。
@@ -491,7 +499,7 @@ func Default() *Config {
 			Palette:            "Ctrl+Shift+Space",
 			TranslateClipboard: "Ctrl+Alt+X",
 		},
-		UI: UISettings{OpenAtCursor: true, ChatAlwaysOnTop: true, MainAlwaysOnTop: true},
+		UI: UISettings{OpenAtCursor: true, ChatAlwaysOnTop: true, MainAlwaysOnTop: true, Theme: "light"},
 		Persona: PersonaSettings{
 			Name:        DefaultPersonaName,
 			Personality: DefaultPersonaPersonality,
@@ -566,6 +574,7 @@ func Load() (*Config, error) {
 	cfg.Idle.Normalize()
 	cfg.Shortcuts.Normalize()
 	cfg.Persona.Normalize()
+	cfg.UI.Normalize()
 	return cfg, nil
 }
 

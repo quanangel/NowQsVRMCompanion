@@ -111,6 +111,11 @@ export interface UISettings {
      * 主窗口鼠标穿透（默认 false；设置/快捷键/面板/托盘共用）
      */
     "clickThrough": boolean;
+
+    /**
+     * 插件面板/弹窗主题：light 白底玻璃 | dark 深色（默认 light）
+     */
+    "theme": string;
 }
 
 /**

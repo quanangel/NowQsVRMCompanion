@@ -55,6 +55,7 @@ func (s *ConfigService) GetView() AppConfigView {
 }
 
 func (s *ConfigService) SaveUI(ui settings.UISettings) {
+	ui.Normalize()
 	settings.Lock()
 	s.cfg.UI = ui
 	settings.Unlock()

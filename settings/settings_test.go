@@ -86,6 +86,25 @@ func TestUIChatTopmostAndChatWindowDefaults(t *testing.T) {
 	}
 }
 
+func TestUIThemeNormalize(t *testing.T) {
+	cfg := Default()
+	if cfg.UI.Theme != "light" {
+		t.Fatalf("theme should default to light: %q", cfg.UI.Theme)
+	}
+	u := UISettings{Theme: "dark"}
+	u.Normalize()
+	if u.Theme != "dark" {
+		t.Fatalf("dark should be kept: %q", u.Theme)
+	}
+	for _, bad := range []string{"", "blue", "LIGHT"} {
+		u = UISettings{Theme: bad}
+		u.Normalize()
+		if u.Theme != "light" {
+			t.Fatalf("invalid theme %q should fall back to light: %q", bad, u.Theme)
+		}
+	}
+}
+
 func TestPluginToolbarAndShortcutSettings(t *testing.T) {
 	var p PluginSettings
 	if p.ShowInToolbar("demo.echo") {

@@ -68,6 +68,39 @@
   .md a { color: #6a6ff0; }
   .md del { color: #8a91a3; }
   .md .preview-limit { max-height: 150px; overflow-y: auto; }
+  /* 深色主题（设置→通用→主题）：与设置界面一致的暗色 */
+  body[data-theme="dark"] { background: #0e111a; color: #cdd4e6; }
+  body[data-theme="dark"] button { color: #cdd4e6; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); }
+  body[data-theme="dark"] button:hover { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.2); }
+  body[data-theme="dark"] button.primary { color: #7cc7ff; background: rgba(124,199,255,.12); border: 1px solid rgba(124,199,255,.4); box-shadow: none; }
+  body[data-theme="dark"] button.primary:hover { filter: none; background: rgba(124,199,255,.2); }
+  body[data-theme="dark"] button.danger { color: #ffb4b4; background: rgba(255,180,180,.1); border-color: rgba(255,180,180,.3); }
+  body[data-theme="dark"] button.danger:hover { background: rgba(255,180,180,.18); }
+  body[data-theme="dark"] #note-new, body[data-theme="dark"] #todo-new, body[data-theme="dark"] #remind-new { color: #7cc7ff; background: rgba(124,199,255,.12); border-color: rgba(124,199,255,.4); }
+  body[data-theme="dark"] #note-new:hover, body[data-theme="dark"] #todo-new:hover, body[data-theme="dark"] #remind-new:hover { background: rgba(124,199,255,.2); }
+  body[data-theme="dark"] input, body[data-theme="dark"] textarea, body[data-theme="dark"] select { color: #e6ebf7; background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.12); }
+  body[data-theme="dark"] input:focus, body[data-theme="dark"] textarea:focus { outline-color: rgba(124,199,255,.5); }
+  body[data-theme="dark"] .tabs button.on { color: #7cc7ff; background: rgba(124,199,255,.14); border: 1px solid rgba(124,199,255,.4); box-shadow: none; }
+  body[data-theme="dark"] .card { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.08); box-shadow: none; }
+  body[data-theme="dark"] .card .head .t { color: #aab6d4; }
+  body[data-theme="dark"] .hint { color: #8891a8; }
+  body[data-theme="dark"] .err { color: #ffb4b4; }
+  body[data-theme="dark"] .row { border-bottom-color: rgba(255,255,255,.06); }
+  body[data-theme="dark"] .row.done .txt { color: #8891a8; }
+  body[data-theme="dark"] .row input[type="checkbox"], body[data-theme="dark"] .checkline input { accent-color: #7aa2ff; }
+  body[data-theme="dark"] .due { color: #8891a8; }
+  body[data-theme="dark"] .due.over { color: #ffb4b4; }
+  body[data-theme="dark"] .fired { color: #9be3b0; }
+  body[data-theme="dark"] .opline { color: #8891a8; }
+  body[data-theme="dark"] .vw-title { color: #aab6d4; }
+  body[data-theme="dark"] .md { color: #cdd4e6; }
+  body[data-theme="dark"] .md h1, body[data-theme="dark"] .md h2, body[data-theme="dark"] .md h3, body[data-theme="dark"] .md h4, body[data-theme="dark"] .md h5, body[data-theme="dark"] .md h6 { color: #aab6d4; }
+  body[data-theme="dark"] .md code { background: rgba(255,255,255,.1); }
+  body[data-theme="dark"] .md pre { background: rgba(0,0,0,.4); border-color: rgba(255,255,255,.08); }
+  body[data-theme="dark"] .md blockquote { border-left-color: rgba(124,199,255,.4); background: transparent; color: #9aa3ba; }
+  body[data-theme="dark"] .md hr { border-top-color: rgba(255,255,255,.12); }
+  body[data-theme="dark"] .md a { color: #7cc7ff; }
+  body[data-theme="dark"] .md del { color: #8891a8; }
 </style>
 </head>
 <body>
@@ -172,6 +205,7 @@ window.addEventListener('message', (e) => {
   const d = e.data
   if (!d || d.vrc !== true) return
   if (d.type === 'init') { void boot(d) }
+  else if (d.type === 'theme') { document.body.dataset.theme = d.theme === 'dark' ? 'dark' : 'light' }
   else if (d.type === 'pin-toggle') { void togglePin() }
   else if (d.type === 'size-save') { void saveSize(Number(d.width), Number(d.height)) }
   else if (d.type === 'result') {
@@ -309,6 +343,7 @@ function openPage(page, kind, id) {
 
 async function boot(d) {
   route = { page: d.page || 'list', kind: d.kind || '', id: d.id || '' }
+  document.body.dataset.theme = d.theme === 'dark' ? 'dark' : 'light'
   if (booted) { await refresh(); return }
   booted = true
   $('page-list').hidden = route.page !== 'list'

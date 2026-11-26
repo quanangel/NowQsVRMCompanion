@@ -1527,6 +1527,50 @@ select option {
   border-bottom-right-radius: 16px;
 }
 
+/* 深色主题：与设置界面一致的暗色（直角、实色、无玻璃） */
+.plugin-panel.theme-dark {
+  inset: 0;
+  background: #0e111a;
+  border: none;
+  border-radius: 0;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.plugin-panel.theme-dark .plugin-titlebar {
+  background: rgba(20, 24, 36, 0.95);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.plugin-panel.theme-dark .plugin-titlebar .icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  color: #aab2c8;
+}
+
+.plugin-panel.theme-dark .plugin-titlebar .icon-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.plugin-panel.theme-dark .plugin-titlebar .pin-btn.on {
+  color: #9be3b0;
+  background: rgba(155, 227, 176, 0.12);
+}
+
+.plugin-panel.theme-dark .plugin-title {
+  color: #cdd4e6;
+  font-weight: 400;
+}
+
+.plugin-panel.theme-dark .plugin-grip {
+  background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, 0.28) 50%);
+  border-bottom-right-radius: 0;
+}
+
 /* ---------- 命令面板 ---------- */
 
 .palette {
