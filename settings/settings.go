@@ -222,6 +222,8 @@ func (s *SkillSettings) SetDisabled(id string, disabled bool) {
 type UISettings struct {
 	OpenAtCursor    bool `json:"openAtCursor"`    // 打开对话/翻译窗口时定位到鼠标位置
 	ChatAlwaysOnTop bool `json:"chatAlwaysOnTop"` // 对话窗口置顶（默认 true，保持旧行为）
+	MainAlwaysOnTop bool `json:"mainAlwaysOnTop"` // 主窗口置顶（默认 true，保持旧行为）
+	ClickThrough    bool `json:"clickThrough"`    // 主窗口鼠标穿透（默认 false；设置/快捷键/面板/托盘共用）
 }
 
 // ShortcutSettings 全局快捷键（空字符串=禁用该动作）。
@@ -489,7 +491,7 @@ func Default() *Config {
 			Palette:            "Ctrl+Shift+Space",
 			TranslateClipboard: "Ctrl+Alt+X",
 		},
-		UI: UISettings{OpenAtCursor: true, ChatAlwaysOnTop: true},
+		UI: UISettings{OpenAtCursor: true, ChatAlwaysOnTop: true, MainAlwaysOnTop: true},
 		Persona: PersonaSettings{
 			Name:        DefaultPersonaName,
 			Personality: DefaultPersonaPersonality,

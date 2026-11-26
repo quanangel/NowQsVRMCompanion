@@ -703,9 +703,24 @@ async function pickAvatarFile() {
               /> 对话窗口置顶
             </label>
             <label class="check">
+              <input
+                type="checkbox"
+                v-model="store.config.ui.mainAlwaysOnTop"
+                @change="saveUI"
+              /> 主窗口置顶
+            </label>
+            <label class="check">
+              <input
+                type="checkbox"
+                v-model="store.config.ui.clickThrough"
+                @change="saveUI"
+              /> 主窗口鼠标穿透
+            </label>
+            <label class="check">
               <input type="checkbox" v-model="autostart" @change="saveAutostart" /> 开机自启
             </label>
           </div>
+          <div class="hint">穿透开启后鼠标点击穿过主窗口；快捷键与命令面板仍可切换</div>
           <div class="hint">两个窗口均可拖动、调整大小，内容自适应布局</div>
           <div class="row">
             <button class="mini-btn" :disabled="busy" @click="wipeHistory">清空对话历史</button>

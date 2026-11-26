@@ -15,7 +15,7 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
- * ApplyUI 按当前配置刷新面板窗口行为（对话置顶）；保存界面设置后由前端调用。
+ * ApplyUI 按当前配置刷新窗口行为（对话置顶、主窗口置顶与穿透）；保存界面设置后由前端调用。
  * 窗口未创建时无需处理——ensureWindow 创建时即读取配置。
  */
 export function ApplyUI(): $CancellablePromise<void> {
@@ -70,6 +70,9 @@ export function IsClickThrough(): $CancellablePromise<boolean> {
     return $Call.ByID(767514216);
 }
 
+/**
+ * SetClickThrough 设置主窗口鼠标穿透并持久化（设置页/快捷键/命令面板/托盘共用同一状态）。
+ */
 export function SetClickThrough(on: boolean): $CancellablePromise<void> {
     return $Call.ByID(3061981846, on);
 }

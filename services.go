@@ -272,9 +272,20 @@ func (s *WindowService) persistChatGeom(w *application.WebviewWindow) {
 	s.mu.Unlock()
 }
 
+// SetClickThrough 设置主窗口鼠标穿透并持久化（设置页/快捷键/命令面板/托盘共用同一状态）。
 func (s *WindowService) SetClickThrough(on bool) {
+	settings.Lock()
+	s.cfg.UI.ClickThrough = on
+	settings.Unlock()
+	if s.save != nil {
+		s.save()
+	}
 	if s.win != nil {
 		s.win.SetIgnoreMouseEvents(on)
+	}
+	if s.app != nil {
+		s.app.Event.Emit("ui:click-through-changed", on)
+		s.app.Event.Emit("config:changed", struct{}{})
 	}
 }
 
@@ -285,15 +296,31 @@ func (s *WindowService) chatTopmost() bool {
 	return s.cfg.UI.ChatAlwaysOnTop
 }
 
-// ApplyUI 按当前配置刷新面板窗口行为（对话置顶）；保存界面设置后由前端调用。
+// mainUI 读取主窗口置顶与穿透配置（调用方持 s.mu；锁顺序 服务锁→cfgMu）。
+func (s *WindowService) mainUI() (topmost bool, clickThrough bool) {
+	settings.RLock()
+	defer settings.RUnlock()
+	return s.cfg.UI.MainAlwaysOnTop, s.cfg.UI.ClickThrough
+}
+
+// ApplyUI 按当前配置刷新窗口行为（对话置顶、主窗口置顶与穿透）；保存界面设置后由前端调用。
 // 窗口未创建时无需处理——ensureWindow 创建时即读取配置。
 func (s *WindowService) ApplyUI() {
 	s.mu.Lock()
 	win := s.chatWin
+	main := s.win
 	on := s.chatTopmost()
+	mainOn, ct := s.mainUI()
 	s.mu.Unlock()
 	if win != nil {
 		win.SetAlwaysOnTop(on)
+	}
+	if main != nil {
+		main.SetAlwaysOnTop(mainOn)
+		main.SetIgnoreMouseEvents(ct)
+	}
+	if s.app != nil {
+		s.app.Event.Emit("ui:click-through-changed", ct)
 	}
 }
 

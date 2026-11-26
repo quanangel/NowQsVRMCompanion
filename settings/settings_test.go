@@ -71,6 +71,9 @@ func TestUIChatTopmostAndChatWindowDefaults(t *testing.T) {
 	if !cfg.UI.ChatAlwaysOnTop {
 		t.Fatal("chat window should default to always-on-top")
 	}
+	if !cfg.UI.MainAlwaysOnTop || cfg.UI.ClickThrough {
+		t.Fatalf("main window should default to always-on-top without click-through: %+v", cfg.UI)
+	}
 	if cfg.ChatWindow.Width != 0 || cfg.ChatWindow.Height != 0 {
 		t.Fatalf("chat geometry should default to zero (unsaved): %+v", cfg.ChatWindow)
 	}
@@ -78,7 +81,7 @@ func TestUIChatTopmostAndChatWindowDefaults(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"ui":{"openAtCursor":false}}`), cfg); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if !cfg.UI.ChatAlwaysOnTop || cfg.UI.OpenAtCursor {
+	if !cfg.UI.ChatAlwaysOnTop || !cfg.UI.MainAlwaysOnTop || cfg.UI.OpenAtCursor || cfg.UI.ClickThrough {
 		t.Fatalf("legacy ui merge failed: %+v", cfg.UI)
 	}
 }

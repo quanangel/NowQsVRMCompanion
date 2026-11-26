@@ -120,7 +120,7 @@ func main() {
 		Width:                      cfg.Window.Width,
 		Height:                     cfg.Window.Height,
 		Frameless:                  true,
-		AlwaysOnTop:                true,
+		AlwaysOnTop:                cfg.UI.MainAlwaysOnTop,
 		DisableResize:              true,
 		DefaultContextMenuDisabled: true,
 		BackgroundType:             application.BackgroundTypeTransparent,
@@ -132,6 +132,9 @@ func main() {
 		URL: "/",
 	})
 	winSvc.win = win
+	if cfg.UI.ClickThrough {
+		win.SetIgnoreMouseEvents(true)
+	}
 
 	if cfg.Window.X != 0 || cfg.Window.Y != 0 {
 		win.SetPosition(cfg.Window.X, cfg.Window.Y)
@@ -180,8 +183,7 @@ func main() {
 		}
 	})
 	trayMenu.Add("开启 / 关闭 点击穿透").OnClick(func(ctx *application.Context) {
-		win.SetIgnoreMouseEvents(!win.IsIgnoreMouseEvents())
-		app.Event.Emit("ui:click-through-changed", win.IsIgnoreMouseEvents())
+		winSvc.SetClickThrough(!winSvc.IsClickThrough())
 	})
 	trayMenu.Add("重置位置").OnClick(func(ctx *application.Context) {
 		app.Event.Emit("ui:reset-position")

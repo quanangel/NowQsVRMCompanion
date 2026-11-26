@@ -101,6 +101,16 @@ export interface UISettings {
      * 对话窗口置顶（默认 true，保持旧行为）
      */
     "chatAlwaysOnTop": boolean;
+
+    /**
+     * 主窗口置顶（默认 true，保持旧行为）
+     */
+    "mainAlwaysOnTop": boolean;
+
+    /**
+     * 主窗口鼠标穿透（默认 false；设置/快捷键/面板/托盘共用）
+     */
+    "clickThrough": boolean;
 }
 
 /**

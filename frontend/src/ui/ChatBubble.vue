@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { lastAssistant } from '../stores/app'
+import { lastAssistant, store } from '../stores/app'
 
 const dismissed = ref(0)
 const current = computed(() => {
+  // 对话窗口开启时回复只在对话里展示，主窗口不再叠气泡
+  if (store.ui.chatOpen) return null
   const msg = lastAssistant()
   if (!msg || msg.id === dismissed.value || !msg.text.trim()) return null
   return msg

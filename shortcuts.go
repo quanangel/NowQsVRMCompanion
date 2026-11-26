@@ -136,7 +136,6 @@ func (s *ShortcutService) apply() []ShortcutStatus {
 			return
 		}
 		s.win.SetClickThrough(!s.win.win.IsIgnoreMouseEvents())
-		s.app.Event.Emit("ui:click-through-changed", s.win.win.IsIgnoreMouseEvents())
 	}))
 
 	register("voiceInput", sc.VoiceInput, s.guard("voiceInput", func() {

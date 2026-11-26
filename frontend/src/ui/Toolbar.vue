@@ -27,15 +27,6 @@ const items = [
       void WindowService.ShowSettings()
     },
   },
-  {
-    key: 'click',
-    label: '穿',
-    title: '鼠标穿透',
-    action: async () => {
-      store.ui.clickThrough = !store.ui.clickThrough
-      await WindowService.SetClickThrough(store.ui.clickThrough)
-    },
-  },
   { key: 'hide', label: '藏', title: '隐藏窗口', action: () => WindowService.Hide() },
 ]
 
@@ -85,8 +76,7 @@ onBeforeUnmount(() => {
       class="tool-btn"
       :class="{
         active: (item.key === 'chat' && store.ui.chatOpen)
-          || (item.key === 'settings' && store.ui.settingsOpen)
-          || (item.key === 'click' && store.ui.clickThrough),
+          || (item.key === 'settings' && store.ui.settingsOpen),
       }"
       :title="item.title"
       @click="item.action"
