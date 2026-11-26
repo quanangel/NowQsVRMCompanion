@@ -1668,10 +1668,10 @@ select option {
 .settings {
   position: absolute;
   inset: 10px;
-  background: rgba(14, 17, 26, 0.92);
+  /* 实色：半透明/背景模糊会把桌面、任务栏、背后窗口边缘透成色带与灰条，观感像 DOM 损坏 */
+  background: #0e111a;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 14px;
-  backdrop-filter: blur(20px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1721,7 +1721,8 @@ select option {
 
 .shortcut-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0,1fr)：1fr 的 auto 下限会被 input 固有宽度撑破容器，产生横向滚动/裁切 */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -1731,13 +1732,14 @@ select option {
 
 @media (max-width: 380px) {
   .shortcut-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .settings-body {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -2039,6 +2041,7 @@ select option {
 /* 滚动条 */
 ::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -2047,5 +2050,9 @@ select option {
 }
 
 ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-corner {
   background: transparent;
 }
