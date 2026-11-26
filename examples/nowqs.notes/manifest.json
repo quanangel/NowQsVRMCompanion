@@ -24,7 +24,7 @@
       { "name": "remind_list", "usage": "/remind_list", "description": "列出提醒（时间/内容/是否已提醒）。text 留空或 {}" },
       { "name": "remind_update", "usage": "/remind_update {\"id\":\"r1\",\"at\":\"+10m\"}", "description": "修改提醒。text 传 JSON：{\"id\":\"必填\",\"text\":\"可选\",\"at\":\"可选，改时间后重新待触发\"}" },
       { "name": "remind_delete", "usage": "/remind_delete {\"id\":\"r1\"}", "description": "删除提醒。text 传 JSON {\"id\":\"提醒id\"} 或直接传 id" },
-      { "name": "prefs_set", "usage": "/prefs_set {\"panelTopmost\":true,\"opacity\":{\"n1\":80}}", "description": "保存面板偏好（置顶开关、便签弹窗可见度 20-100 按便签 id 独立持久化），面板 UI 使用" },
+      { "name": "prefs_set", "usage": "/prefs_set {\"panelTopmost\":true,\"opacity\":{\"n1\":80},\"size\":{\"n1\":[500,700]}}", "description": "保存面板偏好（置顶开关、便签弹窗可见度 20-100、弹窗尺寸 260-1600x260-1200，均按便签 id 独立持久化），面板 UI 使用" },
       { "name": "board", "usage": "/board", "description": "返回便签/待办/提醒全量状态与面板偏好 JSON（面板 UI 使用）" }
     ],
     "events": ["app.startup"],

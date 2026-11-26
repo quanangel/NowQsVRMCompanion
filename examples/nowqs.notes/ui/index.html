@@ -161,6 +161,7 @@ window.addEventListener('message', (e) => {
   if (!d || d.vrc !== true) return
   if (d.type === 'init') { void boot(d) }
   else if (d.type === 'pin-toggle') { void togglePin() }
+  else if (d.type === 'size-save') { void saveSize(Number(d.width), Number(d.height)) }
   else if (d.type === 'result') {
     const p = pend.get(d.id)
     pend.delete(d.id)
@@ -218,7 +219,7 @@ function md(src) {
 }
 
 // ---------- 状态与路由 ----------
-let board = { notes: [], todos: [], reminders: [], prefs: { panelTopmost: true, opacity: {} } }
+let board = { notes: [], todos: [], reminders: [], prefs: { panelTopmost: true, opacity: {}, size: {} } }
 let route = { page: 'list', kind: '', id: '' }
 let booted = false
 let pinned = true // 编辑/视图窗口自身置顶（不持久化）
@@ -256,6 +257,18 @@ function applyOpacity(slider) {
     board.prefs.opacity[route.id] = val
     try { await invoke('prefs_set', { opacity: { [route.id]: val } }) } catch (e) { showErr(e) }
   })
+}
+// 尺寸：宿主拖角调整后经 size-save 下发，按便签 id 持久化；启动时恢复
+function applySize() {
+  const wh = (board.prefs.size || {})[route.id]
+  if (Array.isArray(wh)) post({ type: 'size', width: wh[0], height: wh[1] })
+}
+async function saveSize(w, h) {
+  if (!route.id || route.kind !== 'note') return
+  if (!Number.isFinite(w) || !Number.isFinite(h)) return
+  if (!board.prefs.size) board.prefs.size = {}
+  board.prefs.size[route.id] = [w, h]
+  try { await invoke('prefs_set', { size: { [route.id]: [w, h] } }) } catch (e) { showErr(e) }
 }
 async function refresh() {
   try {
@@ -312,6 +325,7 @@ async function boot(d) {
         if (route.kind === 'remind') { $('ef-rtext').value = item.text; $('ef-at').value = fmt(item.at) }
       }
       if (route.kind === 'note') applyOpacity($('ef-op'))
+      if (route.kind === 'note') applySize()
     } catch (e) { showErr(e) }
     return
   }
@@ -320,6 +334,7 @@ async function boot(d) {
     post({ type: 'title', text: '便签' })
     await refresh()
     applyOpacity($('vw-op'))
+    applySize()
     setInterval(() => { void refresh() }, 5000)
     return
   }

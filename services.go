@@ -663,6 +663,29 @@ func (s *WindowService) SetPluginPageTopmost(pluginID, page, kind, id string, on
 	}
 }
 
+// SetPluginPageSize 设置插件子页面窗口尺寸（拖角调整大小；钳制范围与创建时一致）。
+func (s *WindowService) SetPluginPageSize(pluginID, page, kind, id string, width, height int) {
+	if width < 260 {
+		width = 260
+	}
+	if height < 260 {
+		height = 260
+	}
+	if width > 1600 {
+		width = 1600
+	}
+	if height > 1200 {
+		height = 1200
+	}
+	key := pluginPageKey(pluginID, page, kind, id)
+	s.mu.Lock()
+	win := s.pluginPages[key]
+	s.mu.Unlock()
+	if win != nil {
+		win.SetSize(width, height)
+	}
+}
+
 // ShowPluginSettings 打开单个插件的独立设置窗口（懒创建，每个插件一个）。
 func (s *WindowService) ShowPluginSettings(id, title string) {
 	if id == "" || s.app == nil {

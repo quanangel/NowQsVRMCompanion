@@ -26,6 +26,33 @@ function closeSelf() {
   else void WindowService.HidePluginPanel(pluginId)
 }
 
+// 右下拖角调整窗口大小：pointermove 实时 SetSize，pointerup 经 size-save 交插件持久化
+function onGripDown(e: PointerEvent) {
+  if (!page) return
+  e.preventDefault()
+  // 捕获指针：拖拽经过 iframe 时 move/up 仍回到宿主
+  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  const sx = e.screenX
+  const sy = e.screenY
+  const sw = window.innerWidth
+  const sh = window.innerHeight
+  let cw = sw
+  let ch = sh
+  const move = (ev: PointerEvent) => {
+    // screenX 在高 DPI 下为小数，Go int 参数拒收小数→必须取整
+    cw = Math.round(Math.min(1600, Math.max(260, sw + ev.screenX - sx)))
+    ch = Math.round(Math.min(1200, Math.max(260, sh + ev.screenY - sy)))
+    void WindowService.SetPluginPageSize(pluginId, page, kind, itemId, cw, ch)
+  }
+  const up = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+    post({ vrc: true, type: 'size-save', width: cw, height: ch })
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+}
+
 async function init() {
   try {
     const list = (await PluginService.ListPlugins()) ?? []
@@ -75,6 +102,14 @@ async function onMessage(e: MessageEvent) {
     case 'opacity': {
       const v = Number(d.value)
       if (Number.isFinite(v)) opacity.value = Math.min(1, Math.max(0.2, v))
+      break
+    }
+    case 'size': {
+      const w = Number(d.width)
+      const h = Number(d.height)
+      if (page && Number.isFinite(w) && Number.isFinite(h)) {
+        void WindowService.SetPluginPageSize(pluginId, page, kind, itemId, w, h)
+      }
       break
     }
     case 'open':
@@ -155,5 +190,6 @@ onBeforeUnmount(() => {
       referrerpolicy="no-referrer"
       @load="onIframeLoad"
     />
+    <div v-if="page" class="plugin-grip" title="拖拽调整大小" @pointerdown="onGripDown"></div>
   </div>
 </template>

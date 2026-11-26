@@ -1496,6 +1496,19 @@ select option {
   background: #0e111a;
 }
 
+/* 子页面窗口右下拖角：调整大小（frameless 无原生边 resize） */
+.plugin-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  --wails-draggable: no-drag;
+  background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, 0.28) 50%);
+  border-bottom-right-radius: 10px;
+}
+
 /* ---------- 命令面板 ---------- */
 
 .palette {

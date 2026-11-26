@@ -89,6 +89,13 @@ export function SetClickThrough(on: boolean): $CancellablePromise<void> {
 }
 
 /**
+ * SetPluginPageSize 设置插件子页面窗口尺寸（拖角调整大小；钳制范围与创建时一致）。
+ */
+export function SetPluginPageSize(pluginID: string, page: string, kind: string, id: string, width: number, height: number): $CancellablePromise<void> {
+    return $Call.ByID(2271881710, pluginID, page, kind, id, width, height);
+}
+
+/**
  * SetPluginPageTopmost 设置插件子页面窗口置顶（编辑/视图窗口的置顶开关，不持久化）。
  */
 export function SetPluginPageTopmost(pluginID: string, page: string, kind: string, id: string, on: boolean): $CancellablePromise<void> {

@@ -13,7 +13,7 @@ const DATA_DIR = path.join(
 const DATA_FILE = path.join(DATA_DIR, 'data.json')
 
 let config = {}
-let state = { seq: 1, notes: [], todos: [], reminders: [], prefs: { panelTopmost: true, opacity: {} } }
+let state = { seq: 1, notes: [], todos: [], reminders: [], prefs: { panelTopmost: true, opacity: {}, size: {} } }
 let outSeq = 1
 let timer = null
 
@@ -30,7 +30,7 @@ function load() {
       notes: Array.isArray(s.notes) ? s.notes : [],
       todos: Array.isArray(s.todos) ? s.todos : [],
       reminders: Array.isArray(s.reminders) ? s.reminders : [],
-      prefs: { panelTopmost: true, opacity: {}, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
+      prefs: { panelTopmost: true, opacity: {}, size: {}, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
     }
   } catch { /* 首次运行 */ }
 }
@@ -128,6 +128,7 @@ const handlers = {
     if (i < 0) throw new Error(`便签不存在：${id}`)
     const [n] = state.notes.splice(i, 1)
     if (state.prefs.opacity) delete state.prefs.opacity[n.id]
+    if (state.prefs.size) delete state.prefs.size[n.id]
     save()
     return `已删除便签 ${n.id}《${n.title}》`
   },
@@ -225,6 +226,16 @@ const handlers = {
         const n = Math.round(Number(v))
         if (!id || !Number.isFinite(n)) continue
         state.prefs.opacity[id] = Math.min(100, Math.max(20, n))
+      }
+    }
+    if (a.size && typeof a.size === 'object') {
+      if (!state.prefs.size) state.prefs.size = {}
+      for (const [id, wh] of Object.entries(a.size)) {
+        if (!id || !Array.isArray(wh) || wh.length !== 2) continue
+        const w = Math.round(Number(wh[0]))
+        const h = Math.round(Number(wh[1]))
+        if (!Number.isFinite(w) || !Number.isFinite(h)) continue
+        state.prefs.size[id] = [Math.min(1600, Math.max(260, w)), Math.min(1200, Math.max(260, h))]
       }
     }
     save()
