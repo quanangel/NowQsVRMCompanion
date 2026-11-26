@@ -36,6 +36,8 @@
   .fired { color: #9be3b0; font-size: 11px; }
   .checkline { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
   .checkline input { accent-color: #7aa2ff; }
+  .opline { display: flex; align-items: center; gap: 6px; color: #8891a8; font-size: 11px; }
+  .opline input[type="range"] { width: 90px; padding: 0; background: transparent; border: none; accent-color: #7aa2ff; }
   .vw-title { color: #aab6d4; font-size: 15px; margin: 4px 0 8px; word-break: break-word; }
   #ef-pv { max-height: 260px; overflow-y: auto; }
   /* Markdown 渲染 */
@@ -102,6 +104,7 @@
     <div class="bar">
       <button id="ef-save" class="primary">保存</button>
       <button id="ef-cancel">取消</button>
+      <span class="opline" id="ef-op-wrap" hidden>可见度 <input id="ef-op" type="range" min="20" max="100" step="5" value="100"></span>
       <span class="hint" id="ef-id"></span>
     </div>
     <div id="ef-note" hidden>
@@ -133,6 +136,7 @@
   <section id="page-view" hidden>
     <div class="bar">
       <button id="vw-edit" class="primary">编辑</button>
+      <span class="opline">可见度 <input id="vw-op" type="range" min="20" max="100" step="5" value="100"></span>
       <span class="hint" id="vw-upd"></span>
     </div>
     <h2 id="vw-title" class="vw-title"></h2>
@@ -214,7 +218,7 @@ function md(src) {
 }
 
 // ---------- 状态与路由 ----------
-let board = { notes: [], todos: [], reminders: [], prefs: { panelTopmost: true } }
+let board = { notes: [], todos: [], reminders: [], prefs: { panelTopmost: true, opacity: {} } }
 let route = { page: 'list', kind: '', id: '' }
 let booted = false
 let pinned = true // 编辑/视图窗口自身置顶（不持久化）
@@ -233,6 +237,25 @@ function fmt(ms) {
 function postPin(on) {
   // 置顶按钮在宿主标题栏（关闭按钮旁），这里只声明状态
   post({ type: 'pin', on })
+}
+// 可见度：滑杆在本页，整窗透显由宿主根节点 opacity 实现；按便签 id 持久化
+function opFromPrefs() {
+  const v = (board.prefs.opacity || {})[route.id]
+  return Number.isFinite(v) ? v : 100
+}
+function applyOpacity(slider) {
+  const v = opFromPrefs()
+  slider.value = v
+  post({ type: 'opacity', value: v / 100 })
+  slider.addEventListener('input', () => post({ type: 'opacity', value: Number(slider.value) / 100 }))
+  slider.addEventListener('change', async () => {
+    const val = Number(slider.value)
+    post({ type: 'opacity', value: val / 100 })
+    if (!route.id) return
+    if (!board.prefs.opacity) board.prefs.opacity = {}
+    board.prefs.opacity[route.id] = val
+    try { await invoke('prefs_set', { opacity: { [route.id]: val } }) } catch (e) { showErr(e) }
+  })
 }
 async function refresh() {
   try {
@@ -271,6 +294,7 @@ async function boot(d) {
     $('ef-remind').hidden = route.kind !== 'remind'
     $('ef-id').textContent = route.id ? '编号 ' + route.id : '新建' + KIND_LABEL[route.kind]
     $('ef-done-wrap').hidden = !(route.kind === 'todo' && route.id)
+    $('ef-op-wrap').hidden = route.kind !== 'note'
     postPin(pinned)
     post({ type: 'title', text: (route.id ? '编辑' : '新建') + KIND_LABEL[route.kind] })
     try {
@@ -287,6 +311,7 @@ async function boot(d) {
         }
         if (route.kind === 'remind') { $('ef-rtext').value = item.text; $('ef-at').value = fmt(item.at) }
       }
+      if (route.kind === 'note') applyOpacity($('ef-op'))
     } catch (e) { showErr(e) }
     return
   }
@@ -294,6 +319,7 @@ async function boot(d) {
     postPin(pinned)
     post({ type: 'title', text: '便签' })
     await refresh()
+    applyOpacity($('vw-op'))
     setInterval(() => { void refresh() }, 5000)
     return
   }

@@ -16,6 +16,8 @@ const title = ref(page ? '插件窗口' : '插件面板')
 // 置顶按钮渲染在标题栏关闭按钮旁；状态由插件 UI 经 pin 消息声明（面板偏好持久化在插件侧）
 const pinVisible = ref(false)
 const pinOn = ref(false)
+// 窗口可见度（插件 UI 滑杆下发）：窗口背景透明，根节点 CSS opacity 即整窗透显程度
+const opacity = ref(1)
 const iframeEl = ref<HTMLIFrameElement | null>(null)
 let plugin: PluginInfo | null = null
 
@@ -70,6 +72,11 @@ async function onMessage(e: MessageEvent) {
       pinVisible.value = true
       pinOn.value = !!d.on
       break
+    case 'opacity': {
+      const v = Number(d.value)
+      if (Number.isFinite(v)) opacity.value = Math.min(1, Math.max(0.2, v))
+      break
+    }
     case 'open':
       void WindowService.ShowPluginPage(
         pluginId,
@@ -127,7 +134,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="plugin-panel">
+  <div class="plugin-panel" :style="{ opacity }">
     <div class="plugin-titlebar">
       <span class="plugin-title">{{ title }}</span>
       <button

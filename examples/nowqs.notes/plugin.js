@@ -13,7 +13,7 @@ const DATA_DIR = path.join(
 const DATA_FILE = path.join(DATA_DIR, 'data.json')
 
 let config = {}
-let state = { seq: 1, notes: [], todos: [], reminders: [], prefs: { panelTopmost: true } }
+let state = { seq: 1, notes: [], todos: [], reminders: [], prefs: { panelTopmost: true, opacity: {} } }
 let outSeq = 1
 let timer = null
 
@@ -30,7 +30,7 @@ function load() {
       notes: Array.isArray(s.notes) ? s.notes : [],
       todos: Array.isArray(s.todos) ? s.todos : [],
       reminders: Array.isArray(s.reminders) ? s.reminders : [],
-      prefs: { panelTopmost: true, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
+      prefs: { panelTopmost: true, opacity: {}, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
     }
   } catch { /* 首次运行 */ }
 }
@@ -127,6 +127,7 @@ const handlers = {
     const i = state.notes.findIndex((x) => x.id === id)
     if (i < 0) throw new Error(`便签不存在：${id}`)
     const [n] = state.notes.splice(i, 1)
+    if (state.prefs.opacity) delete state.prefs.opacity[n.id]
     save()
     return `已删除便签 ${n.id}《${n.title}》`
   },
@@ -215,9 +216,17 @@ const handlers = {
     return `已删除提醒 ${r.id}：${r.text}`
   },
 
-  // 面板偏好（置顶等），面板 UI 使用；随 board 下发
+  // 面板偏好（置顶、便签弹窗可见度等），面板 UI 使用；随 board 下发
   prefs_set(a) {
     if (a.panelTopmost !== undefined) state.prefs.panelTopmost = !!a.panelTopmost
+    if (a.opacity && typeof a.opacity === 'object') {
+      if (!state.prefs.opacity) state.prefs.opacity = {}
+      for (const [id, v] of Object.entries(a.opacity)) {
+        const n = Math.round(Number(v))
+        if (!id || !Number.isFinite(n)) continue
+        state.prefs.opacity[id] = Math.min(100, Math.max(20, n))
+      }
+    }
     save()
     return `已保存面板偏好：置顶 ${state.prefs.panelTopmost ? '开' : '关'}`
   },
