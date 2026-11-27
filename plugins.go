@@ -868,6 +868,30 @@ func (s *PluginService) handlePluginRequest(r *pluginRuntime, method string, par
 			}
 		}
 		return map[string]any{"ok": true}, nil
+	case "open":
+		// 插件主动打开自己的子页面窗口（截屏完成后自动贴图等）；须声明 UI 面板。
+		if r.manifest.Contributes.UI.Panel == nil {
+			return nil, errors.New("open 需要 manifest 声明 ui.panel")
+		}
+		var p struct {
+			Page   string `json:"page"`
+			Kind   string `json:"kind"`
+			ID     string `json:"id"`
+			Title  string `json:"title"`
+			Width  int    `json:"width"`
+			Height int    `json:"height"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, fmt.Errorf("open 参数无效: %w", err)
+		}
+		if strings.TrimSpace(p.Page) == "" {
+			return nil, errors.New("open 缺少 page")
+		}
+		if s.win == nil {
+			return nil, errors.New("窗口服务不可用")
+		}
+		s.win.ShowPluginPage(r.manifest.ID, p.Page, p.Kind, p.ID, p.Title, p.Width, p.Height)
+		return map[string]any{"ok": true}, nil
 	default:
 		return nil, fmt.Errorf("未知宿主方法: %s", method)
 	}
@@ -1168,7 +1192,8 @@ func (r *pluginRuntime) ensure() error {
 
 func (r *pluginRuntime) readLoop(stdout io.Reader, myGen uint64) {
 	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	// 上限 16MB：截屏类插件经 command.invoke 回传整屏 base64 图片（1MB 不够）。
+	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
 		if len(line) == 0 {

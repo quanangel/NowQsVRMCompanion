@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>截屏 · 贴图</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  body { background: transparent; color: #2b3242; font: 12px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif; padding: 12px; min-height: 100vh; display: flex; flex-direction: column; }
+  button { font: inherit; color: #3c4356; background: rgba(255,255,255,.85); border: 1px solid rgba(30,40,90,.14); border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+  button:hover { background: #fff; border-color: rgba(30,40,90,.22); }
+  button.primary { color: #fff; background: linear-gradient(135deg,#6a7bff,#8b5cf6); border: none; box-shadow: 0 2px 8px rgba(124,92,255,.35); }
+  button.primary:hover { filter: brightness(1.06); }
+  button.danger { color: #e05a6a; background: #fdecec; border-color: rgba(224,90,106,.3); }
+  button.danger:hover { background: #fbdcdc; }
+  .bar { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
+  .hint { color: #8a91a3; font-size: 11px; }
+  .err { color: #e05a6a; margin-bottom: 8px; white-space: pre-wrap; }
+  .checkline { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .checkline input { accent-color: #7c5cff; }
+  .row { display: flex; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px dashed rgba(30,40,90,.1); }
+  .row:last-child { border-bottom: none; }
+  .row .txt { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row button { padding: 2px 8px; }
+  #page-list { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  #shot-list { flex: 1; overflow-y: auto; min-height: 0; }
+  #page-list > .hint:last-child { margin-top: 8px; }
+  /* 贴图窗口 */
+  #page-pin { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .pinbar { flex-wrap: nowrap; }
+  .pinbar button { padding: 2px 8px; }
+  #zoom-pct { min-width: 40px; text-align: center; }
+  .opline { display: flex; align-items: center; gap: 6px; color: #8a91a3; font-size: 11px; margin-left: auto; }
+  .opline input[type="range"] { -webkit-appearance: none; appearance: none; width: 90px; height: 14px; padding: 0; border: none; border-radius: 7px; background: linear-gradient(90deg,#6a7bff,#8b5cf6); }
+  .opline input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin-top: -2px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(30,40,90,.35); cursor: pointer; }
+  #pin-wrap { flex: 1; overflow: auto; min-height: 0; display: flex; }
+  #pin-img { display: block; margin: auto; user-select: none; -webkit-user-drag: none; box-shadow: 0 2px 12px rgba(30,40,90,.25); }
+  /* 深色主题（设置→通用→主题）：与设置界面一致的暗色 */
+  body[data-theme="dark"] { background: #0e111a; color: #cdd4e6; }
+  body[data-theme="dark"] button { color: #cdd4e6; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); }
+  body[data-theme="dark"] button:hover { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.2); }
+  body[data-theme="dark"] button.primary { color: #7cc7ff; background: rgba(124,199,255,.12); border: 1px solid rgba(124,199,255,.4); box-shadow: none; }
+  body[data-theme="dark"] button.primary:hover { filter: none; background: rgba(124,199,255,.2); }
+  body[data-theme="dark"] button.danger { color: #ffb4b4; background: rgba(255,180,180,.1); border-color: rgba(255,180,180,.3); }
+  body[data-theme="dark"] button.danger:hover { background: rgba(255,180,180,.18); }
+  body[data-theme="dark"] .hint { color: #8891a8; }
+  body[data-theme="dark"] .err { color: #ffb4b4; }
+  body[data-theme="dark"] .checkline input { accent-color: #7aa2ff; }
+  body[data-theme="dark"] .row { border-bottom-color: rgba(255,255,255,.06); }
+  body[data-theme="dark"] .opline { color: #8891a8; }
+  body[data-theme="dark"] #pin-img { box-shadow: 0 2px 12px rgba(0,0,0,.5); }
+</style>
+</head>
+<body>
+  <div id="err" class="err" hidden></div>
+
+  <!-- 列表面板 -->
+  <section id="page-list">
+    <div class="bar">
+      <button id="cap-region" class="primary">区域截屏</button>
+      <button id="cap-full">全屏截屏</button>
+      <button id="open-folder" title="打开截屏文件夹">文件夹</button>
+    </div>
+    <label class="checkline"><input type="checkbox" id="auto-pin"> 截屏后自动贴图</label>
+    <div id="shot-list"></div>
+    <div class="hint">区域截屏：拖拽选择，Esc / 右键取消；全屏截屏：光标所在屏幕。「贴图」开浮动窗（滚轮缩放、双击适应、可调可见度）</div>
+  </section>
+
+  <!-- 贴图窗口 -->
+  <section id="page-pin" hidden>
+    <div class="bar pinbar">
+      <button id="zoom-out" title="缩小">－</button>
+      <button id="zoom-in" title="放大">＋</button>
+      <button id="zoom-one" title="原始大小">1:1</button>
+      <button id="zoom-fit" title="适应窗口">适应</button>
+      <span class="hint" id="zoom-pct">100%</span>
+      <button id="pin-copy">复制</button>
+      <button id="pin-saveas">另存</button>
+      <span class="opline"><input type="range" id="pin-op" min="20" max="100" title="可见度"></span>
+    </div>
+    <div id="pin-wrap"><img id="pin-img" alt="截屏"></div>
+  </section>
+
+<script>
+'use strict'
+// ---------- 宿主桥 ----------
+let seq = 1
+const pend = new Map()
+function invoke(name, args) {
+  return new Promise((res, rej) => {
+    const id = seq++
+    pend.set(id, { res, rej })
+    parent.postMessage({ vrc: true, type: 'invoke', id, name, args: JSON.stringify(args || {}) }, '*')
+  })
+}
+function post(msg) { parent.postMessage(Object.assign({ vrc: true }, msg), '*') }
+window.addEventListener('message', (e) => {
+  const d = e.data
+  if (!d || d.vrc !== true) return
+  if (d.type === 'init') { void boot(d) }
+  else if (d.type === 'theme') { document.body.dataset.theme = d.theme === 'dark' ? 'dark' : 'light' }
+  else if (d.type === 'pin-toggle') { void togglePin() }
+  else if (d.type === 'size-save') { void saveSize(Number(d.width), Number(d.height)) }
+  else if (d.type === 'result') {
+    const p = pend.get(d.id)
+    pend.delete(d.id)
+    if (!p) return
+    if (d.error) p.rej(new Error(d.error)); else p.res(d.text)
+  }
+})
+post({ type: 'ready' })
+
+// ---------- 状态与路由 ----------
+let board = { shots: [], prefs: { panelTopmost: true, autoPin: true, opacity: {}, size: {}, zoom: {} } }
+let route = { page: 'list', kind: '', id: '' }
+let booted = false
+let pinned = true // 贴图窗自身置顶（不持久化）
+const $ = (id) => document.getElementById(id)
+// 与 plugin.js 保持一致的窗口边框估算
+const CHROME_W = 48
+const CHROME_H = 132
+let shot = null      // 当前贴图数据（含 base64）
+let zoom = 1
+let zoomTimer = null
+
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+function showErr(e) {
+  const el = $('err')
+  el.textContent = String(e && e.message ? e.message : e)
+  el.hidden = false
+  setTimeout(() => { el.hidden = true }, 4000)
+}
+function fmt(ms) {
+  const d = new Date(ms), p = (n) => String(n).padStart(2, '0')
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+function postPin(on) { post({ type: 'pin', on }) }
+function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)) }
+
+// ---------- 列表面板 ----------
+function renderShots() {
+  const el = $('shot-list')
+  if (!board.shots.length) {
+    el.innerHTML = '<div class="hint" style="padding:8px 0">暂无截屏，点上方按钮开始</div>'
+    return
+  }
+  el.innerHTML = board.shots.map((s) =>
+    `<div class="row"><span class="txt">${esc(s.id)} · ${s.w}×${s.h} · ${fmt(s.createdAt)}</span>` +
+    `<button data-act="pin" data-id="${esc(s.id)}">贴图</button>` +
+    `<button data-act="copy" data-id="${esc(s.id)}">复制</button>` +
+    `<button data-act="saveas" data-id="${esc(s.id)}">另存</button>` +
+    `<button data-act="del" data-id="${esc(s.id)}" class="danger">删除</button></div>`
+  ).join('')
+}
+async function refresh() {
+  try {
+    board = JSON.parse(await invoke('screen_board'))
+    if (!board.prefs) board.prefs = { panelTopmost: true, autoPin: true }
+    renderShots()
+    $('auto-pin').checked = board.prefs.autoPin !== false
+    if (route.page === 'list') postPin(!!board.prefs.panelTopmost)
+    if (route.page === 'pin' && shot && !board.shots.some((s) => s.id === shot.id)) {
+      post({ type: 'close' }) // 条目已在别处删除
+    }
+  } catch (e) { showErr(e) }
+}
+$('shot-list').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act]')
+  if (!b) return
+  const id = b.dataset.id
+  try {
+    if (b.dataset.act === 'pin') { await invoke('screen_pin', { id }) }
+    if (b.dataset.act === 'copy') { const t = await invoke('screen_copy', { id }); post({ type: 'toast', text: t }) }
+    if (b.dataset.act === 'saveas') { const t = await invoke('screen_saveas', { id }); post({ type: 'toast', text: t }) }
+    if (b.dataset.act === 'del') { await invoke('screen_delete', { id }); await refresh() }
+  } catch (err) { showErr(err) }
+})
+$('cap-region').addEventListener('click', async () => {
+  try { await invoke('screen_capture', { mode: 'region' }) } catch (e) { showErr(e) }
+})
+$('cap-full').addEventListener('click', async () => {
+  try { const t = await invoke('screen_capture', { mode: 'full' }); post({ type: 'toast', text: t }); await refresh() } catch (e) { showErr(e) }
+})
+$('open-folder').addEventListener('click', async () => {
+  try { await invoke('screen_folder', {}) } catch (e) { showErr(e) }
+})
+$('auto-pin').addEventListener('change', async () => {
+  try { await invoke('screen_prefs', { autoPin: $('auto-pin').checked }) } catch (e) { showErr(e) }
+})
+
+// ---------- 贴图窗口 ----------
+function cssW() { return shot.w / (shot.scale || 1) }
+function cssH() { return shot.h / (shot.scale || 1) }
+function applyZoom(persist) {
+  zoom = clamp(zoom, 0.1, 8)
+  $('pin-img').style.width = Math.round(cssW() * zoom) + 'px'
+  $('zoom-pct').textContent = Math.round(zoom * 100) + '%'
+  post({ type: 'size', width: Math.round(cssW() * zoom) + CHROME_W, height: Math.round(cssH() * zoom) + CHROME_H })
+  if (persist) {
+    if (zoomTimer) clearTimeout(zoomTimer)
+    zoomTimer = setTimeout(async () => {
+      if (!route.id) return
+      try { await invoke('screen_prefs', { zoom: { [route.id]: zoom } }) } catch (e) { showErr(e) }
+    }, 400)
+  }
+}
+function fitZoom() {
+  zoom = Math.min((1600 - CHROME_W) / cssW(), (1200 - CHROME_H) / cssH(), 1)
+  applyZoom(true)
+}
+function opFromPrefs() {
+  const v = (board.prefs.opacity || {})[route.id]
+  return Number.isFinite(v) ? v : 100
+}
+function applyOpacity() {
+  const slider = $('pin-op')
+  const v = opFromPrefs()
+  slider.value = v
+  post({ type: 'opacity', value: v / 100 })
+  slider.addEventListener('input', () => post({ type: 'opacity', value: Number(slider.value) / 100 }))
+  slider.addEventListener('change', async () => {
+    const val = Number(slider.value)
+    post({ type: 'opacity', value: val / 100 })
+    if (!route.id) return
+    try { await invoke('screen_prefs', { opacity: { [route.id]: val } }) } catch (e) { showErr(e) }
+  })
+}
+function applySize() {
+  const wh = (board.prefs.size || {})[route.id]
+  if (Array.isArray(wh)) post({ type: 'size', width: wh[0], height: wh[1] })
+}
+async function saveSize(w, h) {
+  if (!route.id || !Number.isFinite(w) || !Number.isFinite(h)) return
+  try { await invoke('screen_prefs', { size: { [route.id]: [w, h] } }) } catch (e) { showErr(e) }
+}
+async function loadShot() {
+  shot = JSON.parse(await invoke('screen_get', { id: route.id }))
+  const mime = shot.fmt === 'jpeg' ? 'image/jpeg' : 'image/png'
+  $('pin-img').src = `data:${mime};base64,${shot.data}`
+  post({ type: 'title', text: `贴图 · ${shot.id}（${shot.w}×${shot.h}）` })
+  const z = (board.prefs.zoom || {})[route.id]
+  zoom = Number.isFinite(z) ? z : 1
+  applyZoom(false)
+  applySize()
+}
+$('zoom-in').addEventListener('click', () => { zoom *= 1.1; applyZoom(true) })
+$('zoom-out').addEventListener('click', () => { zoom /= 1.1; applyZoom(true) })
+$('zoom-one').addEventListener('click', () => { zoom = 1; applyZoom(true) })
+$('zoom-fit').addEventListener('click', fitZoom)
+$('pin-wrap').addEventListener('wheel', (e) => {
+  e.preventDefault()
+  zoom *= e.deltaY < 0 ? 1.1 : 1 / 1.1
+  applyZoom(true)
+}, { passive: false })
+$('pin-img').addEventListener('dblclick', () => { if (zoom === 1) fitZoom(); else { zoom = 1; applyZoom(true) } })
+$('pin-copy').addEventListener('click', async () => {
+  try { const t = await invoke('screen_copy', { id: route.id }); post({ type: 'toast', text: t }) } catch (e) { showErr(e) }
+})
+$('pin-saveas').addEventListener('click', async () => {
+  try { const t = await invoke('screen_saveas', { id: route.id }); post({ type: 'toast', text: t }) } catch (e) { showErr(e) }
+})
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && route.page === 'pin') post({ type: 'close' })
+})
+
+// ---------- 置顶 / 启动 ----------
+async function togglePin() {
+  if (route.page === 'list') {
+    const on = !board.prefs.panelTopmost
+    board.prefs.panelTopmost = on
+    post({ type: 'topmost', on })
+    postPin(on)
+    try { await invoke('screen_prefs', { panelTopmost: on }) } catch (e) { showErr(e) }
+    return
+  }
+  pinned = !pinned
+  post({ type: 'topmost', on: pinned })
+  postPin(pinned)
+}
+async function boot(d) {
+  route = { page: d.page || 'list', kind: d.kind || '', id: d.id || '' }
+  document.body.dataset.theme = d.theme === 'dark' ? 'dark' : 'light'
+  if (booted) { await refresh(); return }
+  booted = true
+  $('page-list').hidden = route.page !== 'list'
+  $('page-pin').hidden = route.page !== 'pin'
+  if (route.page === 'pin') {
+    postPin(pinned)
+    try {
+      board = JSON.parse(await invoke('screen_board'))
+      if (!board.prefs) board.prefs = {}
+      if (!board.shots.some((s) => s.id === route.id)) {
+        showErr('截屏不存在：' + route.id)
+        return
+      }
+      await loadShot()
+      applyOpacity()
+    } catch (e) { showErr(e) }
+    setInterval(() => { void refresh() }, 5000)
+    return
+  }
+  await refresh()
+  post({ type: 'topmost', on: !!board.prefs.panelTopmost })
+  setInterval(() => { void refresh() }, 2000)
+}
+</script>
+</body>
+</html>

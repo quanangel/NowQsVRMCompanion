@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "nowqs.screen",
+  "name": "截屏贴图",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "description": "区域/全屏截屏、屏幕贴图（缩放/可见度/置顶）、复制/另存/管理；参考 eSearch，支持命令面板 / LLM 工具 / 技能调用",
+  "author": "NowQs",
+  "entry": { "command": "node", "args": ["plugin.js"] },
+  "keepAlive": true,
+  "permissions": ["notify"],
+  "contributes": {
+    "commands": [
+      { "name": "screen_capture", "usage": "/screen_capture {\"mode\":\"region\"}", "description": "截屏。text 传 JSON {\"mode\":\"region|full\"}：region=拖拽选区（异步，立即返回，完成后自动贴图并气泡通知，Esc 取消）；full=光标所在屏幕全屏（同步）。也可直传 region/full" },
+      { "name": "screen_list", "usage": "/screen_list {\"query\":\"s1\"}", "description": "列出截屏（id/尺寸/时间/格式）。text 传 JSON {\"query\":\"可选过滤\"} 或留空列全部" },
+      { "name": "screen_get", "usage": "/screen_get {\"id\":\"s1\"}", "description": "读取截屏图片 JSON（含 base64 数据，可能很大，供贴图窗口使用；LLM 请改用 screen_list）" },
+      { "name": "screen_pin", "usage": "/screen_pin {\"id\":\"s1\"}", "description": "把截屏开到独立贴图窗口（滚轮缩放、可见度、置顶）。text 传 JSON {\"id\":\"截屏id\"} 或直接传 id" },
+      { "name": "screen_copy", "usage": "/screen_copy {\"id\":\"s1\"}", "description": "复制截屏图片到系统剪贴板。text 传 JSON {\"id\":\"截屏id\"} 或直接传 id" },
+      { "name": "screen_saveas", "usage": "/screen_saveas {\"id\":\"s1\"}", "description": "另存截屏（弹出系统保存对话框）。text 传 JSON {\"id\":\"截屏id\"} 或直接传 id" },
+      { "name": "screen_delete", "usage": "/screen_delete {\"id\":\"s1\"}", "description": "删除截屏（含文件与偏好）。text 传 JSON {\"id\":\"截屏id\"} 或直接传 id" },
+      { "name": "screen_folder", "usage": "/screen_folder {\"id\":\"s1\"}", "description": "打开截屏文件夹；传 id 时在资源管理器中定位该文件。text 留空或 {\"id\":\"可选\"}" },
+      { "name": "screen_prefs", "usage": "/screen_prefs {\"panelTopmost\":true,\"autoPin\":true,\"opacity\":{\"s1\":80},\"size\":{\"s1\":[500,700]},\"zoom\":{\"s1\":1.5}}", "description": "保存面板偏好（面板置顶、截屏后自动贴图、贴图窗可见度 20-100 / 尺寸 260-1600x260-1200 / 缩放 0.1-8，均按截屏 id 持久化），面板 UI 使用" },
+      { "name": "screen_board", "usage": "/screen_board", "description": "返回截屏全量状态与面板偏好 JSON（面板 UI 使用）" }
+    ],
+    "events": ["app.startup"],
+    "ui": {
+      "toolbar": [
+        { "label": "截", "title": "截屏贴图", "panel": true }
+      ],
+      "panel": {
+        "title": "截屏 · 贴图",
+        "entry": "ui/index.html",
+        "width": 460,
+        "height": 640
+      }
+    }
+  }
+}

@@ -36,6 +36,33 @@ func TestHandlePluginRequestNotifyPermission(t *testing.T) {
 	}
 }
 
+func TestHandlePluginRequestOpen(t *testing.T) {
+	s := &PluginService{}
+	r := &pluginRuntime{manifest: &pluginManifest{}}
+
+	// 未声明 UI 面板的插件不允许 open
+	if _, err := s.handlePluginRequest(r, "open", json.RawMessage(`{"page":"pin"}`)); err == nil {
+		t.Fatal("未声明 ui.panel 应报错")
+	}
+
+	var m pluginManifest
+	if err := json.Unmarshal([]byte(`{"contributes":{"ui":{"panel":{"title":"t"}}}}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	r.manifest = &m
+
+	if _, err := s.handlePluginRequest(r, "open", json.RawMessage(`{bad`)); err == nil {
+		t.Fatal("非法 JSON 应报错")
+	}
+	if _, err := s.handlePluginRequest(r, "open", json.RawMessage(`{"kind":"shot"}`)); err == nil {
+		t.Fatal("缺少 page 应报错")
+	}
+	// 窗口服务不可用（无 app）时应报错而非 panic
+	if _, err := s.handlePluginRequest(r, "open", json.RawMessage(`{"page":"pin","id":"s1"}`)); err == nil {
+		t.Fatal("win 为 nil 应报错")
+	}
+}
+
 func TestManifestKeepAlive(t *testing.T) {
 	var m pluginManifest
 	if err := json.Unmarshal([]byte(`{"keepAlive":true}`), &m); err != nil || !m.KeepAlive {
