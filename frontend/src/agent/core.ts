@@ -8,6 +8,7 @@ import type { Message } from '../../bindings/nowqsvrmcompanion/llm/models'
 import type { ChatActivity, ChatAttachment, ChatMessageView, ToolActivityEvent } from '../types'
 import { Events } from '@wailsio/runtime'
 import * as WindowService from '../../bindings/nowqsvrmcompanion/windowservice'
+import * as LLMService from '../../bindings/nowqsvrmcompanion/llmservice'
 import * as PluginService from '../../bindings/nowqsvrmcompanion/pluginservice'
 import * as SkillService from '../../bindings/nowqsvrmcompanion/skillservice'
 import * as WebSearchService from '../../bindings/nowqsvrmcompanion/websearchservice'
@@ -214,8 +215,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
   if (text === '/tr' || text.startsWith('/tr ')) {
     const payload = text.slice(3).trim()
     if (payload) {
-      await WindowService.ShowTranslate()
-      void Events.Emit('translate:request', { text: payload })
+      await WindowService.RequestTranslate(payload)
     }
     return
   }
@@ -326,6 +326,20 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
     messages.push(...history)
     messages.push({ role: 'user', content: outgoing, images: images.length > 0 ? images : undefined })
     await chat(messages, '', requestId)
+    // 流结束后向网关取回权威全文兜底，保证最终文本完整（事件仅作实时展示）
+    const full = await LLMService.ReplyText(requestId)
+    if (full && full !== buffer) {
+      buffer = full
+      const parsed = parseStream(buffer)
+      msg.text = parsed.text
+      if (parsed.emotion) getStage()?.setEmotion(parsed.emotion)
+      if (parsed.motions.length > appliedMotions) {
+        for (const name of parsed.motions.slice(appliedMotions)) {
+          getStage()?.playMotion(name)
+        }
+        appliedMotions = parsed.motions.length
+      }
+    }
   } catch (e) {
     msg.error = e instanceof Error ? e.message : String(e)
   } finally {

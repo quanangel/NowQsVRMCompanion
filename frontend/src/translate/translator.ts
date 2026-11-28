@@ -2,6 +2,7 @@ import { store } from '../stores/app'
 import { chat, subscribeDeltas } from '../agent/llmClient'
 import { buildTranslatePrompt } from './prompts'
 import { speak } from '../voice/tts'
+import * as LLMService from '../../bindings/nowqsvrmcompanion/llmservice'
 
 const CJK_RE = /[一-鿿぀-ヿ가-힯]/
 
@@ -55,6 +56,12 @@ export async function translateText(text: string): Promise<void> {
       { role: 'system', content: buildTranslatePrompt(target) },
       { role: 'user', content: source },
     ], '', requestId)
+    // 流结束后向网关取回权威全文兜底，保证最终文本完整（事件仅作实时展示）
+    const full = await LLMService.ReplyText(requestId)
+    if (full && full !== buffer) {
+      buffer = full
+      store.translate.result = full
+    }
   } catch (e) {
     store.translate.error = e instanceof Error ? e.message : String(e)
   } finally {

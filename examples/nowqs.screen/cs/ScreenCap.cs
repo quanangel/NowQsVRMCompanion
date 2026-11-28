@@ -2,7 +2,9 @@
 // Subcommands (stdout = single-line JSON):
 //   capture region|full <outPath>   region: drag-select overlay (Esc/right-click cancels); full: cursor's screen
 //   copy <imagePath>                image -> clipboard (STA, retries)
+//   copytext <textFilePath>         UTF-8 text file -> clipboard (STA, retries)
 //   saveas <imagePath>              SaveFileDialog + copy
+//   ocr <imagePath>                 Windows offline OCR -> {lang,text}
 // All coordinates are physical pixels (SetProcessDPIAware first).
 using System;
 using System.Drawing;
@@ -23,6 +25,9 @@ static class ScreenCap
     {
         try
         {
+            // stdout 固定 UTF-8（Node 侧按 utf8 读；重定向时默认随系统代码页会乱码）。
+            // winexe 无控制台，设 Console.OutputEncoding 会抛句柄无效，故直接包装输出流。
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true });
             SetProcessDPIAware();
             if (args.Length < 1) return Err("missing subcommand");
             switch (args[0])
@@ -33,9 +38,15 @@ static class ScreenCap
                 case "copy":
                     if (args.Length < 2) return Err("copy needs imagePath");
                     return Copy(args[1]);
+                case "copytext":
+                    if (args.Length < 2) return Err("copytext needs textFilePath");
+                    return CopyText(args[1]);
                 case "saveas":
                     if (args.Length < 2) return Err("saveas needs imagePath");
                     return SaveAs(args[1]);
+                case "ocr":
+                    if (args.Length < 2) return Err("ocr needs imagePath");
+                    return Ocr(args[1]);
                 default: return Err("unknown subcommand: " + args[0]);
             }
         }
@@ -46,7 +57,61 @@ static class ScreenCap
     {
         return (s ?? "").Replace("\\", "\\\\").Replace("\"", "'").Replace("\r", " ").Replace("\n", " ");
     }
+    static string JEscMl(string s)
+    {
+        return (s ?? "").Replace("\\", "\\\\").Replace("\"", "'").Replace("\r", "").Replace("\n", "\\n");
+    }
     static int Err(string m) { Console.WriteLine("{\"error\":\"" + JEsc(m) + "\"}"); return 1; }
+
+    // Windows offline OCR (WinRT, follows system language packs). Oversized images
+    // are downscaled to OcrEngine.MaxImageDimension before recognition.
+    // Async awaited via Completed handlers: split WinMetadata winmds on some machines
+    // lack the unified "Windows" assembly that System.Runtime.WindowsRuntime expects.
+    static T Await<T>(Windows.Foundation.IAsyncOperation<T> op)
+    {
+        var tcs = new System.Threading.Tasks.TaskCompletionSource<T>();
+        op.Completed = (o, s) =>
+        {
+            if (s == Windows.Foundation.AsyncStatus.Completed) tcs.TrySetResult(o.GetResults());
+            else if (s == Windows.Foundation.AsyncStatus.Error) tcs.TrySetException(o.ErrorCode);
+            else tcs.TrySetCanceled();
+        };
+        return tcs.Task.GetAwaiter().GetResult();
+    }
+
+    static int Ocr(string path)
+    {
+        path = Path.GetFullPath(path); // WinRT 不接受正斜杠/相对路径
+        var engine = Windows.Media.Ocr.OcrEngine.TryCreateFromUserProfileLanguages();
+        if (engine == null) return Err("OCR engine unavailable (system language pack missing)");
+        var file = Await(Windows.Storage.StorageFile.GetFileFromPathAsync(path));
+        using (var stream = Await(file.OpenAsync(Windows.Storage.FileAccessMode.Read)))
+        {
+            var decoder = Await(Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream));
+            int ow = (int)decoder.OrientedPixelWidth, oh = (int)decoder.OrientedPixelHeight;
+            var transform = new Windows.Graphics.Imaging.BitmapTransform();
+            int maxDim = (int)Windows.Media.Ocr.OcrEngine.MaxImageDimension;
+            if (Math.Max(ow, oh) > maxDim)
+            {
+                double k = (double)maxDim / Math.Max(ow, oh);
+                transform.ScaledWidth = (uint)(ow * k);
+                transform.ScaledHeight = (uint)(oh * k);
+            }
+            var sb = Await(decoder.GetSoftwareBitmapAsync(
+                Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+                Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied,
+                transform,
+                Windows.Graphics.Imaging.ExifOrientationMode.IgnoreExifOrientation,
+                Windows.Graphics.Imaging.ColorManagementMode.DoNotColorManage
+            ));
+            var result = Await(engine.RecognizeAsync(sb));
+            var text = new System.Text.StringBuilder();
+            foreach (var line in result.Lines) text.AppendLine(line.Text);
+            Console.WriteLine("{\"ok\":true,\"lang\":\"" + JEsc(engine.RecognizerLanguage.LanguageTag) +
+                "\",\"text\":\"" + JEscMl(text.ToString()) + "\"}");
+            return 0;
+        }
+    }
 
     static int Capture(string mode, string outPath)
     {
@@ -110,6 +175,18 @@ static class ScreenCap
                 try { Clipboard.SetImage(img); Console.WriteLine("{\"ok\":true}"); return 0; }
                 catch { Thread.Sleep(120); }
             }
+        }
+        return Err("clipboard busy");
+    }
+
+    static int CopyText(string path)
+    {
+        var text = File.ReadAllText(path, System.Text.Encoding.UTF8);
+        if (text.Length == 0) return Err("empty text");
+        for (int i = 0; i < 5; i++)
+        {
+            try { Clipboard.SetText(text); Console.WriteLine("{\"ok\":true}"); return 0; }
+            catch { Thread.Sleep(120); }
         }
         return Err("clipboard busy");
     }

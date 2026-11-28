@@ -225,10 +225,12 @@ rl.on('line', (line) => {
 {"id":10,"method":"notify","params":{"text":"提醒内容","speak":false,"chat":true}}
 {"id":11,"method":"ping","params":{}}
 {"id":12,"method":"open","params":{"page":"pin","kind":"shot","id":"s1","title":"贴图 · s1","width":500,"height":400}}
+{"id":13,"method":"translate","params":{"text":"要翻译的文本"}}
 ```
 
 - `notify`：需 manifest `permissions` 声明 `notify`；`chat:false` 时仅气泡不进对话
 - `open`：主动打开**本插件**的子页面窗口（与面板桥 `open` 同协议，同键复用）；需 manifest 声明 `ui.panel`；用于截屏完成后自动贴图等场景
+- `translate`：需 manifest `permissions` 声明 `translate`；打开宿主翻译窗口并送入文本（与剪贴板翻译/命令面板同链路，走 LLM 双通道、遵循「仅本地」隐私锁）；用于屏幕翻译等场景
 - 单行 JSON 上限 **16MB**（v0.72 起，原 1MB；供整屏图片 base64 回传）
 
 ### command.invoke 返回格式

@@ -1,8 +1,9 @@
-// nowqs.screen — 截屏 / 屏幕贴图 sidecar（NDJSON RPC，apiVersion 1）
+// nowqs.screen — 截屏 / 屏幕贴图 / 识字 / 屏幕翻译 sidecar（NDJSON RPC，apiVersion 1）
 // 数据：%APPDATA%\NowQsVRMCompanion\plugin-data\nowqs.screen\{data.json, shots\, bin\}
 // 截屏组件：cs\ScreenCap.cs 首次使用时经系统自带 csc.exe 编译为 bin\screencap.exe
-// （WinForms 选区覆盖层 + GDI+ 捕获；物理像素坐标，DPI 感知；大图自动转 JPEG）。
+// （WinForms 选区覆盖层 + GDI+ 捕获 + Windows 离线 OCR；物理像素坐标，DPI 感知；大图自动转 JPEG）。
 // 截屏完成经宿主 open 主动贴窗口（autoPin），notify 仅气泡不进对话。
+// 识字：OCR 结果存 shot.ocr 并开识字子页；屏幕翻译：OCR 后经宿主 translate 送入现有翻译链。
 const readline = require('readline')
 const fs = require('fs')
 const path = require('path')
@@ -94,9 +95,22 @@ function ensureExe() {
   ]
   const csc = cscCandidates.find((p) => fs.existsSync(p))
   if (!csc) throw new Error('未找到 .NET Framework csc.exe，无法编译截屏组件')
+  // WinRT 引用：OCR 用 Completed 回调等待异步，无需 System.Runtime.WindowsRuntime；
+  // 部分机器只有拆分 winmd（无统一 Windows.winmd），两种布局都兼容。
+  const wm = path.join(windir, 'System32', 'WinMetadata')
+  const refs = ['/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Runtime.dll']
+  const split = ['Foundation', 'Storage', 'Graphics', 'Media', 'Globalization']
+    .map((n) => path.join(wm, 'Windows.' + n + '.winmd'))
+  if (split.every((p) => fs.existsSync(p))) {
+    for (const p of split) refs.push('/r:' + p)
+  } else {
+    const unified = path.join(wm, 'Windows.winmd')
+    if (!fs.existsSync(unified)) throw new Error('未找到 WinMetadata（Windows OCR 组件缺失）')
+    refs.push('/r:' + unified)
+  }
   const r = spawnSync(csc, [
     '/nologo', '/target:winexe', '/optimize+',
-    '/out:' + EXE, '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', CS_SRC,
+    '/out:' + EXE, ...refs, CS_SRC,
   ], { encoding: 'utf8', timeout: 60000, windowsHide: true })
   if (r.status !== 0 || !fs.existsSync(EXE)) {
     throw new Error('编译截屏组件失败：' + String(r.stdout || '') + String(r.stderr || ''))
@@ -166,6 +180,18 @@ function openPin(s) {
   })
 }
 
+function openOcr(s) {
+  send({
+    id: outSeq++,
+    method: 'open',
+    params: { page: 'ocr', kind: 'shot', id: s.id, title: `识字 · ${s.id}`, width: 560, height: 480 },
+  })
+}
+
+function sendTranslate(text) {
+  send({ id: outSeq++, method: 'translate', params: { text } })
+}
+
 function registerShot(m) {
   const id = 's' + state.seq++
   const s = {
@@ -190,35 +216,120 @@ function afterCapture(m) {
   return s
 }
 
+// OCR 识别（4K 整屏实测约 1s，25s 超时留足余量）；结果存 shot.ocr，默认开识字子页。
+function ocrShot(s, opts) {
+  const open = !opts || opts.open !== false
+  return runExe(['ocr', shotPath(s)], 25000).then((m) => {
+    const text = String(m.text || '').trim()
+    if (!text) throw new Error('未识别到文字（试试更清晰、文字更大的区域）')
+    s.ocr = { text, lang: m.lang || '', at: now() }
+    save()
+    if (open) openOcr(s)
+    toast(`🔤 ${s.id} 识别 ${text.length} 字`)
+    return s.ocr
+  })
+}
+
+function parseMode(a) {
+  const mode = String(a.mode || a._raw || 'region').trim().toLowerCase()
+  if (mode !== 'region' && mode !== 'full') throw new Error('mode 仅支持 region（选区）或 full（光标所在屏全屏）')
+  return mode
+}
+
+// 捕获流程（busy 防并发）：full 同步等结果；region 覆盖层由用户操作，立即返回，
+// 完成后调 after(m)（可返回 Promise）。after 里自行决定贴图/识字/翻译。
+function captureFlow(mode, after, verb) {
+  if (busy) throw new Error('已有截屏正在进行，请先完成或取消（Esc）')
+  fs.mkdirSync(SHOTS_DIR, { recursive: true })
+  const outPath = path.join(SHOTS_DIR, 's' + state.seq + '.png')
+  busy = true
+  if (mode === 'full') {
+    return runExe(['capture', 'full', outPath], 20000).then((m) => {
+      busy = false
+      if (m.cancel) return '已取消截屏'
+      return after(m)
+    }).catch((e) => { busy = false; throw e })
+  }
+  runExe(['capture', 'region', outPath], 0).then((m) => {
+    busy = false
+    if (m.cancel) return
+    return after(m)
+  }).catch((e) => {
+    busy = false
+    log('选区截屏失败：' + e.message)
+    toast('截屏失败：' + e.message)
+  })
+  return `选区覆盖层已启动：拖拽选择要${verb || '截屏'}的区域，Esc 或右键取消`
+}
+
 // ---------- 命令 ----------
 
 const handlers = {
   screen_capture(a) {
-    const mode = String(a.mode || a._raw || 'region').trim().toLowerCase()
-    if (mode !== 'region' && mode !== 'full') throw new Error('mode 仅支持 region（选区）或 full（光标所在屏全屏）')
-    if (busy) throw new Error('已有截屏正在进行，请先完成或取消（Esc）')
-    fs.mkdirSync(SHOTS_DIR, { recursive: true })
-    const outPath = path.join(SHOTS_DIR, 's' + state.seq + '.png')
-    busy = true
-    if (mode === 'full') {
-      return runExe(['capture', 'full', outPath], 20000).then((m) => {
-        busy = false
-        if (m.cancel) return '已取消截屏'
-        const s = afterCapture(m)
-        return `已截屏 ${s.id}（${s.w}×${s.h}）`
-      }).catch((e) => { busy = false; throw e })
-    }
-    // 选区异步：覆盖层由用户操作，立即返回；完成后自动贴图 + 气泡
-    runExe(['capture', 'region', outPath], 0).then((m) => {
-      busy = false
-      if (m.cancel) return
-      afterCapture(m)
-    }).catch((e) => {
-      busy = false
-      log('选区截屏失败：' + e.message)
-      toast('截屏失败：' + e.message)
+    return captureFlow(parseMode(a), (m) => {
+      const s = afterCapture(m)
+      return `已截屏 ${s.id}（${s.w}×${s.h}）`
     })
-    return '选区覆盖层已启动：拖拽选择区域，Esc 或右键取消'
+  },
+
+  // 识字：Windows 离线 OCR。传 id 识别已有截屏；否则先截屏（默认选区）再识别。
+  // 结果存 shot.ocr 并开识字子页（复制/翻译/贴图），不走 autoPin。
+  screen_ocr(a) {
+    const id = String(a.id || '').trim()
+    if (id) {
+      const s = findShot(id)
+      if (!s) throw new Error(`截屏不存在：${id}`)
+      return ocrShot(s).then((r) => r.text)
+    }
+    return captureFlow(parseMode(a), (m) => {
+      const s = registerShot(m)
+      return ocrShot(s).then((r) => r.text)
+    }, '识别')
+  },
+
+  // 屏幕翻译：OCR 后经宿主 translate 送入现有翻译窗口（LLM 翻译链，遵循仅本地锁）。
+  // 传 text 直接翻译；传 id 用已有截屏（有缓存 OCR 则复用）；否则先截屏再识别。
+  screen_translate(a) {
+    const direct = String(a.text || '').trim()
+    if (direct) {
+      sendTranslate(direct)
+      return `已送入翻译窗口（${direct.length} 字）`
+    }
+    const id = String(a.id || '').trim()
+    if (id) {
+      const s = findShot(id)
+      if (!s) throw new Error(`截屏不存在：${id}`)
+      const p = s.ocr && s.ocr.text ? Promise.resolve(s.ocr) : ocrShot(s, { open: false })
+      return p.then((r) => {
+        sendTranslate(r.text)
+        return `已识别 ${r.text.length} 字并送入翻译窗口`
+      })
+    }
+    return captureFlow(parseMode(a), (m) => {
+      const s = registerShot(m)
+      return ocrShot(s, { open: false }).then((r) => {
+        sendTranslate(r.text)
+        return `已识别 ${r.text.length} 字并送入翻译窗口`
+      })
+    }, '翻译')
+  },
+
+  // 复制识别文本到剪贴板：传 text 直接复制；传 id 复制该截屏的 OCR 结果。
+  screen_copytext(a) {
+    let text = String(a.text || '')
+    if (!text.trim()) {
+      const s = findShot(String(a.id || a._raw || ''))
+      if (!s) throw new Error(`截屏不存在：${a.id || a._raw}`)
+      if (!s.ocr || !s.ocr.text) throw new Error('该截屏尚未识别文字，请先「识字」')
+      text = s.ocr.text
+    }
+    const tmp = path.join(DATA_DIR, 'copytext.tmp')
+    fs.writeFileSync(tmp, text, 'utf8')
+    return runExe(['copytext', tmp], 10000).then((m) => {
+      try { fs.unlinkSync(tmp) } catch { /* 已不存在 */ }
+      if (m.ok) return `已复制 ${text.length} 字到剪贴板`
+      throw new Error('复制失败')
+    })
   },
 
   screen_list(a) {

@@ -243,8 +243,7 @@ onMounted(() => {
           }, 3000)
           return
         }
-        await WindowService.ShowTranslate()
-        void Events.Emit('translate:request', { text })
+        await WindowService.RequestTranslate(text)
       } catch {
         store.hint = '读取剪贴板失败'
         window.setTimeout(() => {

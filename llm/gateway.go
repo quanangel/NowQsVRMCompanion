@@ -26,6 +26,9 @@ type Gateway struct {
 
 	healthMu sync.Mutex
 	health   map[string]healthEntry // Health 往返缓存，避免每条消息都探测一次
+
+	finals    map[string]string // 请求完整回复（最近 64 条），流结束后供前端权威取回
+	finalsSeq []string
 }
 
 type healthEntry struct {
@@ -83,6 +86,31 @@ func (g *Gateway) dispatch(name string, payload map[string]any) {
 	}
 }
 
+// rememberFinal 记录请求的完整回复（保留最近 64 条）。流式事件仅作实时展示，
+// 前端在流结束后经 ReplyText 取回权威全文兜底，保证最终文本完整一致。
+func (g *Gateway) rememberFinal(rid, text string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.finals == nil {
+		g.finals = map[string]string{}
+	}
+	if _, ok := g.finals[rid]; !ok {
+		g.finalsSeq = append(g.finalsSeq, rid)
+	}
+	g.finals[rid] = text
+	for len(g.finalsSeq) > 64 {
+		delete(g.finals, g.finalsSeq[0])
+		g.finalsSeq = g.finalsSeq[1:]
+	}
+}
+
+// FinalText 返回请求的完整回复（流结束后取回兜底；未知请求返回空串）。
+func (g *Gateway) FinalText(rid string) string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.finals[rid]
+}
+
 // Chat 阻塞式流式对话：delta 经 Events("llm:delta") 推送，结束后发 Done。
 func (g *Gateway) Chat(req ChatRequest) error {
 	prov, err := g.pick()
@@ -112,6 +140,7 @@ func (g *Gateway) Chat(req ChatRequest) error {
 		errStr = streamErr.Error()
 		g.invalidateHealth(prov.ID())
 	}
+	g.rememberFinal(rid, sb.String())
 	g.emit("llm:delta", Delta{RequestID: rid, Provider: prov.ID(), Kind: kind, Content: "", Done: true, Error: errStr})
 	if streamErr == nil {
 		g.dispatch("chat.reply", map[string]any{"text": sb.String(), "provider": prov.ID(), "kind": kind})
@@ -238,6 +267,7 @@ func (g *Gateway) ChatWithTools(req ChatRequest, tools []ToolDef, exec ToolExecu
 		}
 		emit(string(runes[i:end]))
 	}
+	g.rememberFinal(rid, content)
 	done("")
 	g.dispatch("chat.reply", map[string]any{"text": content, "provider": prov.ID(), "kind": kind})
 	return nil

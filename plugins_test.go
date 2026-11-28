@@ -63,6 +63,27 @@ func TestHandlePluginRequestOpen(t *testing.T) {
 	}
 }
 
+func TestHandlePluginRequestTranslate(t *testing.T) {
+	s := &PluginService{}
+	r := &pluginRuntime{manifest: &pluginManifest{}}
+
+	if _, err := s.handlePluginRequest(r, "translate", json.RawMessage(`{"text":"hello"}`)); err == nil {
+		t.Fatal("未声明 translate 权限应报错")
+	}
+
+	r.manifest.Permissions = []string{"translate"}
+	if _, err := s.handlePluginRequest(r, "translate", json.RawMessage(`{bad`)); err == nil {
+		t.Fatal("非法 JSON 应报错")
+	}
+	if _, err := s.handlePluginRequest(r, "translate", json.RawMessage(`{"text":"  "}`)); err == nil {
+		t.Fatal("空 text 应报错")
+	}
+	// 窗口服务不可用（无 app）时应报错而非 panic
+	if _, err := s.handlePluginRequest(r, "translate", json.RawMessage(`{"text":"hello"}`)); err == nil {
+		t.Fatal("win 为 nil 应报错")
+	}
+}
+
 func TestManifestKeepAlive(t *testing.T) {
 	var m pluginManifest
 	if err := json.Unmarshal([]byte(`{"keepAlive":true}`), &m); err != nil || !m.KeepAlive {

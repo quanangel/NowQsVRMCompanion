@@ -33,6 +33,13 @@ export function ClosePluginPage(pluginID: string, page: string, kind: string, id
     return $Call.ByID(4105791951, pluginID, page, kind, id);
 }
 
+/**
+ * ConsumePendingTranslate 取走待翻译文本（一次性），供翻译窗挂载时兜底。
+ */
+export function ConsumePendingTranslate(): $CancellablePromise<string> {
+    return $Call.ByID(1191623946);
+}
+
 export function GetPosition(): $CancellablePromise<[number, number]> {
     return $Call.ByID(201079168);
 }
@@ -79,6 +86,15 @@ export function HideTranslate(): $CancellablePromise<void> {
 
 export function IsClickThrough(): $CancellablePromise<boolean> {
     return $Call.ByID(767514216);
+}
+
+/**
+ * RequestTranslate 打开翻译窗口并送入文本（剪贴板翻译 / 命令面板 / 插件屏幕翻译共用）。
+ * 翻译窗可能尚未完成首次加载而错过事件，故同时留存待取文本，TranslateWindow 挂载时经
+ * ConsumePendingTranslate 兜底获取。
+ */
+export function RequestTranslate(text: string): $CancellablePromise<void> {
+    return $Call.ByID(2166614132, text);
 }
 
 /**

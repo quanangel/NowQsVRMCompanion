@@ -841,6 +841,7 @@ func hasPermission(pl *pluginManifest, perm string) bool {
 // handlePluginRequest 处理插件→宿主的主动请求。
 // notify：托盘气泡式 toast + 可选追加到对话（可朗读），用于提醒等主动通知；
 // 需在 manifest.permissions 声明 "notify"。ping：仅保活回执。
+// translate：把文本送入翻译窗口（需声明 "translate" 权限）。
 func (s *PluginService) handlePluginRequest(r *pluginRuntime, method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "ping":
@@ -891,6 +892,25 @@ func (s *PluginService) handlePluginRequest(r *pluginRuntime, method string, par
 			return nil, errors.New("窗口服务不可用")
 		}
 		s.win.ShowPluginPage(r.manifest.ID, p.Page, p.Kind, p.ID, p.Title, p.Width, p.Height)
+		return map[string]any{"ok": true}, nil
+	case "translate":
+		// 插件把文本送入翻译窗口（屏幕翻译：OCR 识别后经现有 LLM 翻译链）。
+		if !hasPermission(r.manifest, "translate") {
+			return nil, errors.New("权限不足：manifest.permissions 需声明 translate")
+		}
+		var p struct {
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, fmt.Errorf("translate 参数无效: %w", err)
+		}
+		if strings.TrimSpace(p.Text) == "" {
+			return nil, errors.New("translate 缺少 text")
+		}
+		if s.win == nil {
+			return nil, errors.New("窗口服务不可用")
+		}
+		s.win.RequestTranslate(p.Text)
 		return map[string]any{"ok": true}, nil
 	default:
 		return nil, fmt.Errorf("未知宿主方法: %s", method)

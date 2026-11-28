@@ -103,6 +103,12 @@ func (s *LLMService) ListModels(providerID string) ([]llm.ModelInfo, error) {
 	return s.gw.ListModels(providerID)
 }
 
+// ReplyText 取回请求的完整回复：流式事件仅作实时展示，
+// 前端在流结束后以此兜底，保证最终文本完整一致。
+func (s *LLMService) ReplyText(requestID string) string {
+	return s.gw.FinalText(requestID)
+}
+
 func (s *LLMService) GetState() llm.GatewayState {
 	return s.gw.GetState()
 }
@@ -140,6 +146,7 @@ type WindowService struct {
 	pluginPages    map[string]*application.WebviewWindow
 	pluginSettings map[string]*application.WebviewWindow
 	chatGeomTimer  *time.Timer
+	pendingTranslate string
 }
 
 func (s *WindowService) panelDefaults() application.WindowsWindow {
@@ -507,6 +514,32 @@ func (s *WindowService) ToggleChat() {
 
 // ShowTranslate 打开翻译窗口（可选定位到鼠标位置）。
 func (s *WindowService) ShowTranslate() { s.showPanel(s.ensureWindow("translate"), "translate") }
+
+// RequestTranslate 打开翻译窗口并送入文本（剪贴板翻译 / 命令面板 / 插件屏幕翻译共用）。
+// 翻译窗可能尚未完成首次加载而错过事件，故同时留存待取文本，TranslateWindow 挂载时经
+// ConsumePendingTranslate 兜底获取。
+func (s *WindowService) RequestTranslate(text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	s.mu.Lock()
+	s.pendingTranslate = text
+	s.mu.Unlock()
+	s.ShowTranslate()
+	if s.app != nil {
+		s.app.Event.Emit("translate:request", map[string]any{"text": text})
+	}
+}
+
+// ConsumePendingTranslate 取走待翻译文本（一次性），供翻译窗挂载时兜底。
+func (s *WindowService) ConsumePendingTranslate() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.pendingTranslate
+	s.pendingTranslate = ""
+	return t
+}
 
 func (s *WindowService) HideTranslate() {
 	if w := s.panelWin("translate"); w != nil {

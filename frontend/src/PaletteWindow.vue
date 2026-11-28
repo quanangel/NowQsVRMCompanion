@@ -234,8 +234,7 @@ const clipboardItems = computed<PaletteItem[]>(() => {
       group: '剪贴板',
       keywords: ['clipboard', 'jianqieban', 'jqb', 'fanyi', '剪贴板'],
       run: async () => {
-        await WindowService.ShowTranslate()
-        void Events.Emit('translate:request', { text })
+        await WindowService.RequestTranslate(text)
       },
     },
     {

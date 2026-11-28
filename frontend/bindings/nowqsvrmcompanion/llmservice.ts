@@ -29,6 +29,14 @@ export function ListModels(providerID: string): $CancellablePromise<llm$0.ModelI
     return $Call.ByID(3127159268, providerID);
 }
 
+/**
+ * ReplyText 取回请求的完整回复：流式事件仅作实时展示，
+ * 前端在流结束后以此兜底，保证最终文本完整一致。
+ */
+export function ReplyText(requestID: string): $CancellablePromise<string> {
+    return $Call.ByID(3017466177, requestID);
+}
+
 export function SaveProvider(pc: settings$0.ProviderConfig): $CancellablePromise<void> {
     return $Call.ByID(1308717090, pc);
 }
