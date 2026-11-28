@@ -17,6 +17,9 @@ const title = ref(page ? '插件窗口' : '插件面板')
 // 置顶按钮渲染在标题栏关闭按钮旁；状态由插件 UI 经 pin 消息声明（面板偏好持久化在插件侧）
 const pinVisible = ref(false)
 const pinOn = ref(false)
+// 说明开关按钮（置顶旁「?」）：插件 UI 经 help 消息声明可见/状态，点击经 help-toggle 下发
+const helpVisible = ref(false)
+const helpOn = ref(false)
 // 窗口可见度（插件 UI 滑杆下发）：窗口背景透明，根节点 CSS opacity 即整窗透显程度
 const opacity = ref(1)
 // 主题（设置→通用）：light 白底玻璃 / dark 深色；宿主与插件 UI 同步跟随
@@ -115,6 +118,10 @@ async function onMessage(e: MessageEvent) {
       pinVisible.value = true
       pinOn.value = !!d.on
       break
+    case 'help':
+      helpVisible.value = d.visible !== false
+      helpOn.value = !!d.on
+      break
     case 'opacity': {
       const v = Number(d.value)
       if (Number.isFinite(v)) opacity.value = Math.min(1, Math.max(0.2, v))
@@ -199,6 +206,14 @@ onBeforeUnmount(() => {
         :title="pinOn ? '取消置顶' : '置顶'"
         @click="post({ vrc: true, type: 'pin-toggle' })"
       ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 6 3 3v1H7v-1l3-3z" /><path d="M12 14v7" /></svg></button>
+      <button
+        v-if="helpVisible"
+        class="icon-btn help-btn"
+        :class="{ on: helpOn }"
+        :aria-label="helpOn ? '隐藏说明' : '显示说明'"
+        :title="helpOn ? '隐藏说明' : '显示说明'"
+        @click="post({ vrc: true, type: 'help-toggle' })"
+      ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><path d="M9.3 9a2.8 2.8 0 0 1 5.4 1c0 1.8-2.7 2.2-2.7 3.5" /><path d="M12 17h.01" /></svg></button>
       <button class="icon-btn" title="关闭" @click="closeSelf">×</button>
     </div>
     <iframe

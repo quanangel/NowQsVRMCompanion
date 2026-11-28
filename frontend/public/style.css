@@ -1496,6 +1496,12 @@ select option {
   border-color: rgba(124, 92, 255, 0.35);
 }
 
+.plugin-titlebar .help-btn.on {
+  color: #2f7cf6;
+  background: #e3f0ff;
+  border-color: rgba(47, 124, 246, 0.35);
+}
+
 .plugin-title {
   flex: 1;
   font-size: 12px;
@@ -1559,6 +1565,11 @@ select option {
 .plugin-panel.theme-dark .plugin-titlebar .pin-btn.on {
   color: #9be3b0;
   background: rgba(155, 227, 176, 0.12);
+}
+
+.plugin-panel.theme-dark .plugin-titlebar .help-btn.on {
+  color: #7cc7ff;
+  background: rgba(124, 199, 255, 0.15);
 }
 
 .plugin-panel.theme-dark .plugin-title {

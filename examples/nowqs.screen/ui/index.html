@@ -19,6 +19,13 @@
   .err { color: #e05a6a; margin-bottom: 8px; white-space: pre-wrap; }
   .checkline { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
   .checkline input { accent-color: #7c5cff; }
+  .bar .check { display: flex; gap: 6px; align-items: center; margin-left: auto; color: #5a6478; font-size: 11px; cursor: pointer; }
+  .bar .check input { accent-color: #7c5cff; }
+  /* 说明块：默认隐藏，宿主标题栏「?」图标按钮开关 */
+  #help-block { margin-top: 8px; max-height: 250px; overflow-y: auto; background: rgba(255,255,255,.7); border: 1px solid rgba(30,40,90,.1); border-radius: 8px; padding: 8px 10px; font-size: 11px; line-height: 1.7; color: #5a6478; }
+  #help-block h4 { font-size: 11px; color: #3c4356; margin: 6px 0 2px; }
+  #help-block h4:first-child { margin-top: 0; }
+  #help-block p { margin: 0 0 4px; }
   .row { display: flex; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px dashed rgba(30,40,90,.1); }
   .row:last-child { border-bottom: none; }
   .row .txt { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -57,6 +64,9 @@
   body[data-theme="dark"] .err { color: #ffb4b4; }
   body[data-theme="dark"] .checkline input { accent-color: #7aa2ff; }
   body[data-theme="dark"] #aa-line button.on { color: #7cc7ff; background: rgba(124,199,255,.15); border-color: rgba(124,199,255,.4); }
+  body[data-theme="dark"] .bar .check { color: #8891a8; }
+  body[data-theme="dark"] #help-block { background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.1); color: #8891a8; }
+  body[data-theme="dark"] #help-block h4 { color: #cdd4e6; }
   body[data-theme="dark"] .row { border-bottom-color: rgba(255,255,255,.06); }
   body[data-theme="dark"] .opline { color: #8891a8; }
   body[data-theme="dark"] #pin-img { box-shadow: 0 2px 12px rgba(0,0,0,.5); }
@@ -78,15 +88,19 @@
         <option value="h">横向</option>
         <option value="d">对角</option>
       </select>
+      <button id="open-folder" style="margin-left:auto" title="打开截屏文件夹">文件夹</button>
+    </div>
+    <div class="bar">
       <button id="ocr-region" title="拖拽选区，离线识别文字">识字</button>
       <button id="tr-region" title="拖拽选区，识别并翻译">翻译</button>
-      <button id="rec-region" title="拖拽选区录屏（需 ffmpeg）；声音/录屏提示/全屏在录屏工具栏设置，选框录屏期间保留">录屏</button>
+      <button id="rec-region" title="拖拽选区录屏（需 ffmpeg）；声音/录屏提示/全屏在录屏工具栏设置，选框录屏期间保留；快捷键同功能">录屏</button>
       <button id="rec-camera" title="摄像头录屏；设备/虚拟背景/声音在录屏工具栏设置">摄像头</button>
-      <button id="rec-stop" class="danger" hidden title="停止录屏并保存（录屏工具栏同效）">停止</button>
-      <span id="rec-time" class="hint" hidden></span>
-      <button id="open-folder" title="打开截屏文件夹">文件夹</button>
+      <label class="check" title="截屏完成后自动打开贴图窗口"><input type="checkbox" id="auto-pin"> 截屏后自动贴图</label>
     </div>
-    <label class="checkline"><input type="checkbox" id="auto-pin"> 截屏后自动贴图</label>
+    <div class="bar" id="rec-live" hidden>
+      <button id="rec-stop" class="danger" title="停止录屏并保存（录屏工具栏同效）">停止</button>
+      <span id="rec-time" class="hint"></span>
+    </div>
     <div id="aa-line" title="区域截屏确认后立即执行（eSearch 式框选后自动操作）；自动贴图仅在关闭「截屏后自动贴图」时补开">框选后
       <button id="aa-none">不执行</button>
       <button id="aa-ocr">自动识字</button>
@@ -99,7 +113,18 @@
       <div class="hint" style="margin-top:8px">录屏（声音/提示/摄像头设置在录屏工具栏）</div>
       <div id="rec-list"></div>
     </div>
-    <div class="hint">区域截屏：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化；Ctrl+Z 撤销、方向键微调选区、Shift+方向键 ×10、F2 输入四则运算式精调 X/Y/W/H（+10、*2、100+20，首位运算符相对当前值）），回车确认、Esc/右键取消；工具栏竖排于选区右侧（色块/线宽/圆角/羽化点开弹层），放大镜实时显示坐标与像素色值（未选区时同样可用，单击即复制色值），顶部信息栏显示选区坐标与尺寸；「框选后」可设确认即自动识字/翻译/复制/贴图；「滚动截屏」选区松开后自动滚动拼接长图（竖/横/对角的下拉，到底自动停）；全屏截屏：光标所在屏幕。「贴图」浮动窗：滚轮缩放、双击 1:1/适应、滑杆调可见度；「识字」离线 OCR；「翻译」识别后送入翻译窗口；「搜图」上传百度识图（失败自动复制图片并开引擎页手动粘贴）；「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟；选区松开后 F2 精调/自定义大小、Enter 确认，确认后选框保留并带录屏工具栏（声音来源：系统/麦克风/系统+麦克风同录/无声；录屏提示：光标高亮环+点击脉冲、击键浮显，透明覆盖层录进画面、钩子只读、击键不写盘、默认关；「全屏」=光标所在屏；「停止」结束；工具栏/选框本身录不进画面）；「摄像头」工具栏设设备/虚拟背景（抠像色/容差/背景色或图片路径）后「开始」；全屏录屏亦可用快捷键开关；录屏列表「编辑」=预览/±1帧逐帧/存帧/时间+画面裁剪/变速（音画同步）/多段删除/分段变速/自动缩放聚焦鼠标/导出 MP4/WebM/GIF/WebP/APNG/AVIF</div>
+    <div id="help-block" hidden role="region" aria-label="使用说明">
+      <h4>截屏</h4>
+      <p>区域截屏：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化；Ctrl+Z 撤销、方向键微调选区、Shift+方向键 ×10、F2 输入四则运算式精调 X/Y/W/H（+10、*2、100+20，首位运算符相对当前值）），回车确认、Esc/右键取消；工具栏竖排于选区右侧（色块/线宽/圆角/羽化点开弹层），放大镜实时显示坐标与像素色值（未选区时同样可用，单击即复制色值），顶部信息栏显示选区坐标与尺寸。全屏截屏：光标所在屏幕。</p>
+      <h4>框选后 / 滚动截屏</h4>
+      <p>「框选后」可设确认即自动识字/翻译/复制/贴图（自动贴图仅在关闭「截屏后自动贴图」时补开）。「滚动截屏」选区松开后自动滚动拼接长图（竖/横/对角的下拉，到底自动停）。</p>
+      <h4>贴图 / 识字 / 翻译 / 搜图</h4>
+      <p>「贴图」浮动窗：滚轮缩放、双击 1:1/适应、滑杆调可见度；「识字」离线 OCR；「翻译」识别后送入翻译窗口；「搜图」上传百度识图（失败自动复制图片并开引擎页手动粘贴）。</p>
+      <h4>录屏 / 摄像头</h4>
+      <p>「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟；选区松开后 F2 精调/自定义大小、Enter 确认，确认后选框保留并带录屏工具栏（声音来源：系统/麦克风/系统+麦克风同录/无声；录屏提示：光标高亮环+点击脉冲、击键浮显，透明覆盖层录进画面、钩子只读、击键不写盘、默认关；「全屏」=光标所在屏；「停止」结束；工具栏/选框本身录不进画面）。「摄像头」工具栏设设备/虚拟背景（抠像色/容差/背景色或图片路径）后「开始」。录屏快捷键与面板「录屏」按钮同功能：选区开始、再按停止、选区中再按取消。</p>
+      <h4>编辑</h4>
+      <p>录屏列表「编辑」=预览/±1帧逐帧/存帧/时间+画面裁剪/变速（音画同步）/多段删除/分段变速/自动缩放聚焦鼠标/导出 MP4/WebM/GIF/WebP/APNG/AVIF。</p>
+    </div>
   </section>
 
   <!-- 贴图窗口 -->
@@ -187,6 +212,7 @@ window.addEventListener('message', (e) => {
   if (d.type === 'init') { void boot(d) }
   else if (d.type === 'theme') { document.body.dataset.theme = d.theme === 'dark' ? 'dark' : 'light' }
   else if (d.type === 'pin-toggle') { void togglePin() }
+  else if (d.type === 'help-toggle') { toggleHelp() }
   else if (d.type === 'size-save') { void saveSize(Number(d.width), Number(d.height)) }
   else if (d.type === 'result') {
     const p = pend.get(d.id)
@@ -248,8 +274,7 @@ function renderShots() {
 }
 function renderRec() {
   const r = board.recording
-  $('rec-stop').hidden = !r
-  $('rec-time').hidden = !r
+  $('rec-live').hidden = !r
   $('rec-region').disabled = !!r
   $('rec-camera').disabled = !!r || !(devices && devices.cameras && devices.cameras.length)
   if (r) {
@@ -574,7 +599,15 @@ function renderEditProg() {
   }
 }
 
-// ---------- 置顶 / 启动 ----------
+// ---------- 说明开关 / 置顶 / 启动 ----------
+// 说明文字默认隐藏；宿主标题栏置顶按钮旁的「?」图标按钮经 help-toggle 消息开关
+let helpOn = false
+function toggleHelp() {
+  helpOn = !helpOn
+  $('help-block').hidden = !helpOn
+  post({ type: 'help', on: helpOn })
+  if (helpOn) $('help-block').scrollIntoView({ block: 'nearest' })
+}
 async function togglePin() {
   if (route.page === 'list') {
     const on = !board.prefs.panelTopmost
@@ -636,6 +669,7 @@ async function boot(d) {
   }
   await refresh()
   post({ type: 'topmost', on: !!board.prefs.panelTopmost })
+  post({ type: 'help', visible: true, on: helpOn })
   void loadDevices()
   setInterval(() => { void refresh() }, 2000)
 }

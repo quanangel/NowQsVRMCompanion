@@ -1251,13 +1251,17 @@ const handlers = {
     return '正在停止录屏，完成后气泡通知并登记到列表'
   },
 
-  // 录屏开关（快捷键动作）：进行中=停止，否则全屏开始+工具栏（声音来源随偏好 recSource）
+  // 录屏开关（快捷键动作，与面板「录屏」按钮同功能）：进行中=停止；选区相再按=取消；否则 region 选区+工具栏
   screen_record_toggle() {
     if (rec) {
       if (!rec.stopping) stopRec()
       return '正在停止录屏，完成后气泡通知并登记到列表'
     }
-    return recordFlow('full')
+    if (barChild) {
+      try { barChild.stdin.write('q\n') } catch { /* 已退出 */ }
+      return '已取消录屏选区'
+    }
+    return recordFlow('region')
   },
 
   screen_record_play(a) {
