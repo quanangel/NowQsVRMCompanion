@@ -118,7 +118,7 @@
       <div class="hint" style="margin-top:8px">录屏（声音来源见顶部下拉）</div>
       <div id="rec-list"></div>
     </div>
-    <div class="hint">区域截屏：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化；Ctrl+Z 撤销、方向键微调选区、Shift+方向键 ×10、F2 输入四则运算式精调 X/Y/W/H（+10、*2、100+20，首位运算符相对当前值）），回车确认、Esc/右键取消；工具栏竖排于选区右侧（色块/线宽/圆角/羽化点开弹层），放大镜实时显示坐标与像素色值（未选区时同样可用，单击即复制色值），顶部信息栏显示选区坐标与尺寸；「框选后」可设确认即自动识字/翻译/复制/贴图；「滚动截屏」选区松开后自动滚动拼接长图（竖/横/对角的下拉，到底自动停）；全屏截屏：光标所在屏幕。「贴图」浮动窗：滚轮缩放、双击 1:1/适应、滑杆调可见度；「识字」离线 OCR；「翻译」识别后送入翻译窗口；「搜图」上传百度识图（失败自动复制图片并开引擎页手动粘贴）；「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟；声音来源：系统/麦克风/系统+麦克风同录/无声；区域录屏选区松开后 F2 精调/自定义大小、Enter 确认；「摄像头」录摄像头，可开虚拟背景（抠像色/容差/背景色或图片路径）；「录屏提示」光标高亮环+点击脉冲、击键浮显（透明覆盖层录进画面，钩子只读、击键不写盘，默认关）；录屏列表「编辑」=预览/±1帧逐帧/存帧/时间+画面裁剪/变速（音画同步）/导出 MP4/WebM/GIF/WebP/APNG/AVIF</div>
+    <div class="hint">区域截屏：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化；Ctrl+Z 撤销、方向键微调选区、Shift+方向键 ×10、F2 输入四则运算式精调 X/Y/W/H（+10、*2、100+20，首位运算符相对当前值）），回车确认、Esc/右键取消；工具栏竖排于选区右侧（色块/线宽/圆角/羽化点开弹层），放大镜实时显示坐标与像素色值（未选区时同样可用，单击即复制色值），顶部信息栏显示选区坐标与尺寸；「框选后」可设确认即自动识字/翻译/复制/贴图；「滚动截屏」选区松开后自动滚动拼接长图（竖/横/对角的下拉，到底自动停）；全屏截屏：光标所在屏幕。「贴图」浮动窗：滚轮缩放、双击 1:1/适应、滑杆调可见度；「识字」离线 OCR；「翻译」识别后送入翻译窗口；「搜图」上传百度识图（失败自动复制图片并开引擎页手动粘贴）；「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟；声音来源：系统/麦克风/系统+麦克风同录/无声；区域录屏选区松开后 F2 精调/自定义大小、Enter 确认；「摄像头」录摄像头，可开虚拟背景（抠像色/容差/背景色或图片路径）；「录屏提示」光标高亮环+点击脉冲、击键浮显（透明覆盖层录进画面，钩子只读、击键不写盘，默认关）；录屏列表「编辑」=预览/±1帧逐帧/存帧/时间+画面裁剪/变速（音画同步）/多段删除/分段变速/自动缩放聚焦鼠标/导出 MP4/WebM/GIF/WebP/APNG/AVIF</div>
   </section>
 
   <!-- 贴图窗口 -->
@@ -178,8 +178,13 @@
       格式 <select id="ed-format"><option value="mp4">MP4</option><option value="webm">WebM</option><option value="gif">GIF</option><option value="webp">WebP</option><option value="apng">APNG</option><option value="avif">AVIF</option></select>
       <span id="ed-anim-opts" hidden>帧率<input type="number" id="ed-fps" min="1" max="30" value="12" style="width:50px"> 宽<input type="number" id="ed-width" min="16" max="1920" value="640" style="width:64px"></span>
     </div>
+    <div class="row">多段删除 <button id="ed-cut-add" title="把当前入/出点区间加入删除段">删除段</button><span id="ed-cuts" class="hint"></span></div>
+    <div class="row">分段变速 <button id="ed-speed-add" title="当前入/出点区间按变速值加速">加速段</button><span id="ed-speeds" class="hint"></span></div>
+    <div class="row"><label><input type="checkbox" id="ed-zoom"> 自动缩放聚焦鼠标</label>
+      <select id="ed-zoom-factor"><option>1.5</option><option selected>2</option><option>3</option><option>4</option></select>
+      <span class="hint" id="ed-zoom-hint"></span></div>
     <div class="row"><button id="ed-export" class="primary">导出</button><span class="hint" id="ed-prog"></span></div>
-    <div class="hint">预览走本地回环流（Range _seek）；±1帧逐帧查看、存帧登记为截屏；入/出点=时间裁剪、x/y/w/h=画面裁剪（自动偶数）；变速 setpts+atempo 链保音画同步；动图格式（GIF/WebP/APNG/AVIF）默认 12fps 宽 640 无声；导出异步、进度见此，完成登记录屏列表</div>
+    <div class="hint">预览走本地回环流（Range _seek）；±1帧逐帧查看、存帧登记为截屏；入/出点=时间裁剪、x/y/w/h=画面裁剪（自动偶数）；「删除段」把入/出区间加入多段删除（点段块移除）、「加速段」按变速值分段加速（点段块移除）；变速 setpts+atempo 链保音画同步；「自动缩放聚焦鼠标」按录屏鼠标轨迹逐帧跟随放大（需轨迹）；动图格式（GIF/WebP/APNG/AVIF）默认 12fps 宽 640 无声；导出异步、进度见此，完成登记录屏列表</div>
   </section>
 
 <script>
@@ -524,6 +529,16 @@ window.addEventListener('keydown', (e) => {
 let edInfo = null
 let edSeeking = false
 let edLast = ''
+let edCuts = []
+let edSpeeds = []
+function renderEdSegs() {
+  $('ed-cuts').innerHTML = edCuts.length
+    ? edCuts.map((c, i) => `<button data-cut="${i}" title="点击移除该删除段">${c.start.toFixed(1)}–${c.end.toFixed(1)} ×</button>`).join(' ')
+    : '无（导出全部入出范围）'
+  $('ed-speeds').innerHTML = edSpeeds.length
+    ? edSpeeds.map((s, i) => `<button data-sp="${i}" title="点击移除该加速段">${s.start.toFixed(1)}–${s.end.toFixed(1)} @${s.speed}x ×</button>`).join(' ')
+    : '无（用全局变速）'
+}
 function edDur() {
   const v = $('ed-video')
   return Number.isFinite(v.duration) && v.duration > 0 ? v.duration : (edInfo ? edInfo.duration : 0)
@@ -543,6 +558,13 @@ async function loadEdit() {
   for (const k of ['ed-cx', 'ed-cy', 'ed-cw', 'ed-ch']) $(k).value = '0'
   $('ed-prog').textContent = ''
   edLast = ''
+  edCuts = []
+  edSpeeds = []
+  renderEdSegs()
+  $('ed-zoom').checked = false
+  $('ed-zoom').disabled = !edInfo.hasMouse
+  $('ed-zoom-factor').disabled = !edInfo.hasMouse
+  $('ed-zoom-hint').textContent = edInfo.hasMouse ? '已录鼠标轨迹，导出逐帧跟随光标' : '该录屏无鼠标轨迹（旧录屏/摄像头）'
 }
 function wireEdit() {
   const v = $('ed-video')
@@ -565,6 +587,28 @@ function wireEdit() {
     try { const t = await invoke('screen_record_frame', { id: route.id, t: v.currentTime }); post({ type: 'toast', text: t }) } catch (e) { showErr(e) }
   })
   $('ed-crop-clear').addEventListener('click', () => { for (const k of ['ed-cx', 'ed-cy', 'ed-cw', 'ed-ch']) $(k).value = '0' })
+  $('ed-cut-add').addEventListener('click', () => {
+    const s0 = Number($('ed-start').value) || 0, e0 = Number($('ed-end').value) || edDur()
+    if (e0 <= s0) { showErr('出点须大于入点'); return }
+    edCuts.push({ start: s0, end: e0 })
+    edCuts.sort((x, y) => x.start - y.start)
+    renderEdSegs()
+  })
+  $('ed-speed-add').addEventListener('click', () => {
+    const s0 = Number($('ed-start').value) || 0, e0 = Number($('ed-end').value) || edDur()
+    if (e0 <= s0) { showErr('出点须大于入点'); return }
+    edSpeeds.push({ start: s0, end: e0, speed: Number($('ed-speed').value) || 1 })
+    edSpeeds.sort((x, y) => x.start - y.start)
+    renderEdSegs()
+  })
+  $('ed-cuts').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-cut]')
+    if (b) { edCuts.splice(Number(b.dataset.cut), 1); renderEdSegs() }
+  })
+  $('ed-speeds').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-sp]')
+    if (b) { edSpeeds.splice(Number(b.dataset.sp), 1); renderEdSegs() }
+  })
   $('ed-format').addEventListener('change', () => { $('ed-anim-opts').hidden = ['mp4', 'webm'].indexOf($('ed-format').value) >= 0 })
   $('ed-export').addEventListener('click', async () => {
     try {
@@ -573,6 +617,7 @@ function wireEdit() {
         id: route.id, start: Number($('ed-start').value) || 0, end: Number($('ed-end').value) || edDur(),
         speed: Number($('ed-speed').value), crop, format: $('ed-format').value,
         fps: Number($('ed-fps').value) || 12, width: Number($('ed-width').value) || 0,
+        cuts: edCuts, speeds: edSpeeds, zoom: $('ed-zoom').checked ? Number($('ed-zoom-factor').value) : 0,
       })
       post({ type: 'toast', text: t })
     } catch (e) { showErr(e) }
@@ -582,7 +627,11 @@ function wireEdit() {
 function renderEditProg() {
   const ex = board.exporting
   if (ex) { edLast = ex.id; $('ed-prog').textContent = `导出中 ${ex.id}（${ex.format}）${ex.pct}%` }
-  else if (edLast) { $('ed-prog').textContent = `导出完成 ${edLast}，已登记录屏列表`; edLast = '' }
+  else if (edLast) {
+    const done = (board.recordings || []).some((r) => r.id === edLast)
+    $('ed-prog').textContent = done ? `导出完成 ${edLast}，已登记录屏列表` : `导出失败 ${edLast}（详见气泡提示）`
+    edLast = ''
+  }
 }
 
 // ---------- 置顶 / 启动 ----------

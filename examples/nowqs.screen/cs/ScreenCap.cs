@@ -7,6 +7,7 @@
 //   select                          drag-select overlay, returns rect only (no capture; for recording)
 //   bounds                          cursor's screen rect (no capture; for recording)
 //   recaudio <outPcm>               WASAPI loopback (system playback) -> raw s16le PCM; stdin 'q' stops
+//   mousetrack <outCsv>             poll cursor (33ms) -> "ms,x,y" lines (physical px); stdin 'q' stops
 //   copy <imagePath>                image -> clipboard (STA, retries)
 //   copytext <textFilePath>         UTF-8 text file -> clipboard (STA, retries)
 //   saveas <imagePath>              SaveFileDialog + copy
@@ -58,6 +59,9 @@ static class ScreenCap
                 case "recaudio":
                     if (args.Length < 2) return Err("recaudio needs outPath");
                     return RecAudio(args[1]);
+                case "mousetrack":
+                    if (args.Length < 2) return Err("mousetrack needs outPath");
+                    return MouseTrack.Run(args[1]);
                 case "audiostate":
                     return AudioState();
                 case "copy":
@@ -933,6 +937,76 @@ static class ScreenCap
         public int kind;   // 0 工具 1 颜色 2 线宽 3 撤销 4 确认 5 取消 6 色块 7 线宽 8 圆角 9 羽化(弹层触发) 10 圆角档 11 羽化档
         public int index;
         public Rectangle rect;
+    }
+
+    // ---------- 鼠标轨迹记录：33ms 轮询 GetCursorPos 写 "ms,x,y"（物理像素），导出自动缩放聚焦用 ----------
+    // 隐藏零尺寸窗体承载消息循环（同 RecOverlay 模式）；stdin 'q' 优雅退出（Trim 后去 BOM）。
+    // 仅记录光标坐标（不含击键/窗口内容），随录屏删除一并清理。
+    sealed class MouseTrack : Form
+    {
+        StreamWriter writer;
+        System.Windows.Forms.Timer tick;
+        System.Diagnostics.Stopwatch sw;
+        int points;
+
+        public static int Run(string outPath)
+        {
+            Application.Run(new MouseTrack(outPath));
+            return 0;
+        }
+
+        MouseTrack(string outPath)
+        {
+            writer = new StreamWriter(outPath, false, new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+            sw = System.Diagnostics.Stopwatch.StartNew();
+            FormBorderStyle = FormBorderStyle.FixedToolWindow;
+            ShowInTaskbar = false;
+            Opacity = 0;
+            Size = new Size(0, 0);
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-32000, -32000);
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            tick = new System.Windows.Forms.Timer();
+            tick.Interval = 33;
+            tick.Tick += delegate
+            {
+                POINT p;
+                GetCursorPos(out p);
+                writer.WriteLine(sw.ElapsedMilliseconds + "," + p.X + "," + p.Y);
+                points++;
+            };
+            tick.Start();
+            var stdinThread = new Thread(delegate()
+            {
+                try
+                {
+                    while (true)
+                    {
+                        string line = Console.In.ReadLine();
+                        if (line == null) break;
+                        if (line.Trim().TrimStart('\uFEFF') == "q") break;
+                    }
+                }
+                catch { /* stdin 关闭 */ }
+                try { BeginInvoke((MethodInvoker)delegate { Close(); }); } catch { }
+            });
+            stdinThread.IsBackground = true;
+            stdinThread.Start();
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            if (tick != null) { tick.Stop(); tick.Dispose(); }
+            try { writer.Dispose(); } catch { }
+            Console.WriteLine("{\"ok\":true,\"points\":" + points + "}");
+            base.OnFormClosed(e);
+        }
     }
 
     // ---------- 录屏覆盖层：光标高亮环 + 点击脉冲 + 击键浮显 ----------

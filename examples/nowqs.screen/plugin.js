@@ -230,6 +230,7 @@ function stopRec() {
   if (rec.audioChild) { try { rec.audioChild.stdin.write('q\n') } catch { /* 已退出 */ } }
   if (rec.micChild) { try { rec.micChild.stdin.write('q\n') } catch { /* 已退出 */ } }
   stopOverlay(rec)
+  stopMouse(rec)
 }
 
 // 录屏覆盖层（光标高亮/击键浮显，偏好默认关）：透明穿透置顶窗，gdigrab 原样录进画面；
@@ -248,11 +249,30 @@ function stopOverlay(mine) {
   if (mine && mine.overlayChild) { try { mine.overlayChild.stdin.write('q\n') } catch { /* 已退出 */ } }
 }
 
+// 鼠标轨迹（导出自动缩放聚焦用）：mousetrack 轮询写 id.mouse.csv；camera 无屏幕光标不记。
+// 启动失败不阻断录屏；停止全路径同 overlay。轨迹随录屏登记/删除，崩溃孤儿启动时清。
+function startMouseTrack(mine, rect) {
+  mine.ox = rect.x
+  mine.oy = rect.y
+  mine.mouseFile = path.join(REC_DIR, mine.id + '.mouse.csv')
+  try {
+    const exe = ensureExe()
+    const c = spawn(exe, ['mousetrack', mine.mouseFile], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
+    mine.mouseChild = c
+    c.on('error', (e) => { mine.mouseChild = null; log('鼠标轨迹启动失败：' + e.message) })
+    c.on('close', () => { if (mine.mouseChild === c) mine.mouseChild = null })
+  } catch (e) { log('鼠标轨迹启动失败：' + e.message) }
+}
+function stopMouse(mine) {
+  if (mine && mine.mouseChild) { try { mine.mouseChild.stdin.write('q\n') } catch { /* 已退出 */ } }
+}
+
 function registerRec(r) {
   state.recordings.unshift(r)
   while (state.recordings.length > MAX_RECORDINGS) {
     const old = state.recordings.pop()
     try { fs.unlinkSync(recPath(old)) } catch { /* 已不存在 */ }
+    if (old.mouse) { try { fs.unlinkSync(path.join(REC_DIR, old.mouse)) } catch { /* 已不存在 */ } }
   }
   save()
 }
@@ -301,6 +321,16 @@ function probeDuration(file) {
   return 0
 }
 
+// 音频轨时长（秒）：PCM 起停与画面有零点几秒差，多段 trim 出点须夹到音频时长保音画同步。
+function probeAudioDur(file) {
+  try {
+    const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=duration', '-of', 'csv=p=0', file], { encoding: 'utf8', timeout: 5000, windowsHide: true })
+    const n = Number(String(r.stdout || '').trim())
+    if (Number.isFinite(n) && n > 0) return n
+  } catch { /* ffprobe 不可用 */ }
+  return 0
+}
+
 // ---------- 编辑器媒体服务：仅 127.0.0.1 + 登记文件白名单 + Range（video _seek） ----------
 const MIME = { mp4: 'video/mp4', webm: 'video/webm', gif: 'image/gif', webp: 'image/webp', apng: 'image/apng', avif: 'image/avif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' }
 let mediaPort = 0
@@ -337,7 +367,7 @@ function startMediaServer() {
 }
 function mediaUrl(r) { return mediaPort ? `http://127.0.0.1:${mediaPort}/media/${r.file}` : '' }
 
-// ---------- 录屏导出：时间裁剪+空间裁剪+变速（atempo 链保音画同步）+六格式 ----------
+// ---------- 录屏导出：时间裁剪+多段删除/分段变速+空间裁剪+变速（atempo 链）+鼠标缩放跟随+六格式 ----------
 const EXPORT_FORMATS = ['mp4', 'webm', 'gif', 'webp', 'apng', 'avif']
 let exportJob = null
 // atempo 单实例 0.5-2：倍速分解为链（4=2*2、0.25=0.5*0.5、3=2*1.5）
@@ -349,14 +379,66 @@ function atempoChain(speed) {
   if (Math.abs(s - 1) > 1e-6) f.push(Math.round(s * 10000) / 10000)
   return f
 }
+// 鼠标轨迹（id.mouse.csv "ms,x,y"）→ 相对画面裁剪原点坐标（夹取到画面内）。
+function mousePoints(r, bx, by, bw, bh) {
+  const pts = []
+  try {
+    for (const line of fs.readFileSync(path.join(REC_DIR, r.mouse), 'utf8').split(/\r?\n/)) {
+      const m = /^(\d+),(-?\d+),(-?\d+)$/.exec(line.trim())
+      if (!m) continue
+      pts.push({ t: Number(m[1]) / 1000, x: clamp(Number(m[2]) - (r.ox || 0) - bx, 0, bw), y: clamp(Number(m[3]) - (r.oy || 0) - by, 0, bh) })
+    }
+  } catch { /* 无轨迹 */ }
+  return pts
+}
+// 关键点分段线性插值 → ffmpeg 逐帧表达式（嵌套 if，深度=关键点数≤49）；t 早于首点取首值、晚于末点取末值。
+function interpExpr(kp, T) {
+  const f = (n) => String(Math.round(n * 10) / 10)
+  let e = f(kp[kp.length - 1].v)
+  for (let i = kp.length - 2; i >= 0; i--) {
+    const dt = kp[i + 1].t - kp[i].t
+    e = `if(lt(${T},${kp[i + 1].t.toFixed(3)}),${f(kp[i].v)}+(${f(kp[i + 1].v)}-${f(kp[i].v)})*(${T}-${kp[i].t.toFixed(3)})/${dt.toFixed(3)},${e})`
+  }
+  return `if(lt(${T},${kp[0].t.toFixed(3)}),${f(kp[0].v)},${e})`
+}
+// 自动缩放聚焦：轨迹按桶平均（≤48 关键点）平滑 →  zoom 窗口中心跟随光标 → crop 逐帧 x/y + scale 回原尺寸。
+// 在源时间轴上先做（trim/setpts 之前），t 偏移补偿 -ss 输入_seek；x/y 取偶保色度对齐。
+function zoomCropFilter(r, base, factor, tOff) {
+  const pts = mousePoints(r, base.x, base.y, base.w, base.h)
+  if (pts.length < 2) throw new Error('鼠标轨迹过短，无法自动缩放')
+  const w2 = Math.max(2, Math.round(base.w / factor) & ~1)
+  const h2 = Math.max(2, Math.round(base.h / factor) & ~1)
+  const bucket = Math.max(0.25, (pts[pts.length - 1].t - pts[0].t) / 48)
+  const groups = []
+  for (const p of pts) {
+    const k = Math.floor(p.t / bucket)
+    const g = groups[k] || (groups[k] = { n: 0, t: 0, x: 0, y: 0 })
+    g.n++; g.t += p.t; g.x += p.x; g.y += p.y
+  }
+  const kpX = [], kpY = []
+  for (const g of groups) {
+    if (!g || !g.n) continue
+    const t = g.t / g.n
+    kpX.push({ t, v: clamp(g.x / g.n - w2 / 2, 0, base.w - w2) })
+    kpY.push({ t, v: clamp(g.y / g.n - h2 / 2, 0, base.h - h2) })
+  }
+  const T = `(t+${tOff.toFixed(3)})`
+  return `crop=${w2}:${h2}:x='floor((${interpExpr(kpX, T)})/2)*2':y='floor((${interpExpr(kpY, T)})/2)*2',scale=${base.w}:${base.h}`
+}
 function exportRec(r, a) {
   const format = String(a.format || 'mp4')
   if (EXPORT_FORMATS.indexOf(format) < 0) throw new Error('format 仅支持 ' + EXPORT_FORMATS.join('/'))
   const dur = probeDuration(recPath(r)) || r.durationMs / 1000
   const start = clamp(Number(a.start) || 0, 0, Math.max(0, dur - 0.1))
-  const end = clamp(Number(a.end) || dur, start + 0.1, dur)
+  let end = clamp(Number(a.end) || dur, start + 0.1, dur)
   const speed = clamp(Number(a.speed) || 1, 0.25, 4)
   const anim = format !== 'mp4' && format !== 'webm'
+  const hasAudio = !!r.audio && r.audio !== 'none' && !anim
+  if (hasAudio) {
+    const ad = probeAudioDur(recPath(r))
+    if (ad > 0.1) end = Math.min(end, ad)
+    if (end - start < 0.1) throw new Error('音频轨过短，无可导出范围')
+  }
   const fps = clamp(Math.round(Number(a.fps) || 12), 1, 30)
   let width = Math.round(Number(a.width) || 0)
   if (anim) width = width > 0 ? clamp(width, 16, 1920) : 640
@@ -370,18 +452,88 @@ function exportRec(r, a) {
       if (crop.w < 2 || crop.h < 2) crop = null
     }
   }
+  // 多段删除：cuts 排序合并后取 [start,end] 补集为保留段；分段变速 speeds 按段中点命中（区间互不重叠）。
+  let cuts = []
+  if (Array.isArray(a.cuts)) {
+    for (const c of a.cuts) {
+      const s0 = Number(c && c.start), e0 = Number(c && c.end)
+      if (!Number.isFinite(s0) || !Number.isFinite(e0)) continue
+      const cs = clamp(s0, start, end), ce = clamp(e0, start, end)
+      if (ce > cs) cuts.push({ start: cs, end: ce })
+    }
+  }
+  cuts.sort((x, y) => x.start - y.start)
+  const merged = []
+  for (const c of cuts) {
+    const last = merged[merged.length - 1]
+    if (last && c.start <= last.end) last.end = Math.max(last.end, c.end)
+    else merged.push({ start: c.start, end: c.end })
+  }
+  const kept = []
+  let cur = start
+  for (const c of merged) {
+    if (c.start > cur + 0.02) kept.push({ start: cur, end: c.start })
+    cur = Math.max(cur, c.end)
+  }
+  if (end > cur + 0.02) kept.push({ start: cur, end })
+  if (!kept.length) throw new Error('删除段覆盖全部入出范围，无可导出内容')
+  const speeds = []
+  if (Array.isArray(a.speeds)) {
+    for (const s of a.speeds) {
+      const s0 = Number(s && s.start), e0 = Number(s && s.end), sp = Number(s && s.speed)
+      if (!Number.isFinite(s0) || !Number.isFinite(e0) || !Number.isFinite(sp)) continue
+      const cs = clamp(s0, start, end), ce = clamp(e0, start, end)
+      if (ce > cs) speeds.push({ start: cs, end: ce, speed: clamp(sp, 0.25, 4) })
+    }
+  }
+  speeds.sort((x, y) => x.start - y.start)
+  for (let i = 1; i < speeds.length; i++) if (speeds[i].start < speeds[i - 1].end) throw new Error('分段变速区间重叠')
+  // 时间轴断点=入出点+删除段边界+变速段边界 → 基本区间按覆盖取变速，再合并同速相邻段（concat 段数≤24）
+  const bounds = [start, end]
+  for (const c of merged) { bounds.push(c.start, c.end) }
+  for (const s of speeds) { bounds.push(s.start, s.end) }
+  bounds.sort((x, y) => x - y)
+  const segs = []
+  for (let i = 1; i < bounds.length; i++) {
+    const s0 = bounds[i - 1], e0 = bounds[i]
+    if (e0 - s0 < 0.02) continue
+    if (merged.some((c) => c.start <= s0 + 1e-6 && c.end >= e0 - 1e-6)) continue
+    const mid = (s0 + e0) / 2
+    const hit = speeds.find((s) => s.start <= mid && mid < s.end)
+    const sp = hit ? hit.speed : speed
+    const last = segs[segs.length - 1]
+    if (last && Math.abs(last.speed - sp) < 1e-6 && Math.abs(last.end - s0) < 1e-6) last.end = e0
+    else segs.push({ start: s0, end: e0, speed: sp })
+  }
+  if (!segs.length) throw new Error('删除段覆盖全部入出范围，无可导出内容')
+  if (segs.length > 24) throw new Error('删除/变速后段数过多（上限 24）')
+  const outDur = segs.reduce((s, x) => s + (x.end - x.start) / x.speed, 0)
+  const base = crop ? { x: crop.x, y: crop.y, w: crop.w, h: crop.h } : { x: 0, y: 0, w: r.w, h: r.h }
+  const zf = clamp(Number(a.zoom) || 0, 0, 4)
+  let zoomF = ''
+  if (zf > 1.01) {
+    if (!r.mouse) throw new Error('该录屏无鼠标轨迹，无法自动缩放聚焦')
+    zoomF = zoomCropFilter(r, base, zf, start)
+  }
   const id = 'v' + state.vseq++
   const file = id + '.' + format
   const outPath = path.join(REC_DIR, file)
-  const seg = end - start
-  const outDur = seg / speed
-  const hasAudio = !!r.audio && r.audio !== 'none' && !anim
+  // 滤镜图：空间裁剪+缩放跟随先在源时间轴做，再逐段 trim/setpts（变速）concat；
+  // 音频逐段 atrim/asetpts/atempo 链 concat——段对齐且音画同步；动图格式 fps/scale 在 concat 后。
   const vf = []
   if (crop) vf.push(`crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`)
-  if (Math.abs(speed - 1) > 1e-6) vf.push(`setpts=PTS/${speed}`)
-  if (anim) vf.push(`fps=${fps}`, `scale=${width}:-2:flags=lanczos`)
-  else vf.push('scale=trunc(iw/2)*2:trunc(ih/2)*2')
-  let filter = '[0:v]' + vf.join(',')
+  let filter = '[0:v]' + (vf.concat(zoomF ? [zoomF] : []).join(',') || 'null') + '[vsrc]'
+  const vlabels = []
+  if (segs.length > 1) filter += `;[vsrc]split=${segs.length}` + segs.map((_, i) => `[vs${i}]`).join('')
+  segs.forEach((s, i) => {
+    const sp = Math.abs(s.speed - 1) > 1e-6 ? `/${s.speed}` : ''
+    filter += `;[${segs.length > 1 ? 'vs' + i : 'vsrc'}]trim=start=${(s.start - start).toFixed(3)}:end=${(s.end - start).toFixed(3)},setpts=(PTS-STARTPTS)${sp}[v${i}]`
+    vlabels.push(`[v${i}]`)
+  })
+  let vcat = 'v0'
+  if (segs.length > 1) { filter += ';' + vlabels.join('') + `concat=n=${segs.length}:v=1:a=0[vcat]`; vcat = 'vcat' }
+  const post = anim ? [`fps=${fps}`, `scale=${width}:-2:flags=lanczos`] : ['scale=trunc(iw/2)*2:trunc(ih/2)*2']
+  filter += `;[${vcat}]` + post.join(',')
   const maps = ['-map', '[vout]']
   if (format === 'gif') {
     filter += ',split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5[vout]'
@@ -396,10 +548,17 @@ function exportRec(r, a) {
     apng: ['-c:v', 'apng', '-plays', '0', '-f', 'apng'],
     avif: ['-c:v', 'libaom-av1', '-crf', '30', '-cpu-used', '6', '-pix_fmt', 'yuv420p', '-f', 'avif'],
   }[format]
-  const args = ['-hide_banner', '-nostats', '-progress', 'pipe:1', '-ss', start.toFixed(3), '-t', seg.toFixed(3), '-i', recPath(r)]
+  const args = ['-hide_banner', '-nostats', '-progress', 'pipe:1', '-ss', start.toFixed(3), '-i', recPath(r)]
   if (hasAudio) {
-    const af = atempoChain(speed).map((v) => `atempo=${v}`)
-    if (af.length) { filter += ';[0:a]' + af.join(',') + '[aout]'; maps.push('-map', '[aout]') } else maps.push('-map', '0:a')
+    const alabels = []
+    if (segs.length > 1) filter += `;[0:a]asplit=${segs.length}` + segs.map((_, i) => `[as${i}]`).join('')
+    segs.forEach((s, i) => {
+      const af = atempoChain(s.speed).map((v) => `atempo=${v}`)
+      filter += `;[${segs.length > 1 ? 'as' + i : '0:a'}]atrim=start=${(s.start - start).toFixed(3)}:end=${(s.end - start).toFixed(3)},asetpts=PTS-STARTPTS${af.length ? ',' + af.join(',') : ''}[a${i}]`
+      alabels.push(`[a${i}]`)
+    })
+    if (segs.length > 1) { filter += ';' + alabels.join('') + `concat=n=${segs.length}:v=0:a=1[acat]`; maps.push('-map', '[acat]') }
+    else maps.push('-map', '[a0]')
     enc.push(...(format === 'webm' ? ['-c:a', 'libopus', '-b:a', '128k'] : ['-c:a', 'aac', '-b:a', '192k']))
   } else {
     args.push('-an')
@@ -444,11 +603,15 @@ function exportRec(r, a) {
   return { id, format, outDur }
 }
 
-// 孤儿临时文件（崩溃/强杀残留）：启动时无进行中录屏，*.video.mp4 / *.pcm 可安全清
+// 孤儿临时文件（崩溃/强杀残留）：启动时无进行中录屏，*.video.mp4 / *.pcm 可安全清；
+// *.mouse.csv 仅清未登记的（已登记录屏的轨迹是导出自动缩放的数据）。
 function cleanRecTemps() {
   try {
+    const used = {}
+    for (const r of state.recordings) if (r.mouse) used[r.mouse] = true
     for (const f of fs.readdirSync(REC_DIR)) {
       if (/\.(video\.mp4|pcm)$/.test(f)) { try { fs.unlinkSync(path.join(REC_DIR, f)) } catch { /* 占用 */ } }
+      else if (/\.mouse\.csv$/.test(f) && !used[f]) { try { fs.unlinkSync(path.join(REC_DIR, f)) } catch { /* 占用 */ } }
     }
   } catch { /* 目录不存在 */ }
 }
@@ -497,11 +660,13 @@ function startRec(rect, mode) {
   mine.child = child
   rec = mine
   startOverlay(mine)
+  if (!camera) startMouseTrack(mine, rect)
   child.stderr.on('data', (d) => { mine.err += String(d) })
   child.on('error', (e) => {
     if (rec !== mine) return
     rec = null
     stopOverlay(mine)
+    stopMouse(mine)
     log('ffmpeg 启动失败：' + e.message)
     toast('录屏失败：未找到 ffmpeg，请安装并加入 PATH（' + e.message + '）')
   })
@@ -617,6 +782,7 @@ function startAudioCapture(mine) {
 function finishRec(mine) {
   if (rec !== mine || !mine.videoDone || !mine.audioDone || !mine.micDone || mine.muxing) return
   stopOverlay(mine)
+  stopMouse(mine)
   const outPath = path.join(REC_DIR, mine.file)
   const videoPath = mine.tempVideo || outPath
   let bytes = 0
@@ -626,13 +792,21 @@ function finishRec(mine) {
   }
   const register = (audio, size) => {
     if (mine.mode === 'camera') { const sz = probeSize(outPath); if (sz) { mine.w = sz.w; mine.h = sz.h } }
-    const r = { id: mine.id, file: mine.file, w: mine.w, h: mine.h, mode: mine.mode, audio, createdAt: mine.startedAt, durationMs: now() - mine.startedAt, bytes: size }
+    let mouse = null
+    if (mine.mouseFile) {
+      try {
+        const lines = fs.readFileSync(mine.mouseFile, 'utf8').split(/\r?\n/).filter((l) => l.trim())
+        if (lines.length > 1) mouse = path.basename(mine.mouseFile)
+      } catch { /* 未生成 */ }
+    }
+    const r = { id: mine.id, file: mine.file, w: mine.w, h: mine.h, mode: mine.mode, audio, createdAt: mine.startedAt, durationMs: now() - mine.startedAt, bytes: size, ox: mine.ox || 0, oy: mine.oy || 0, mouse }
     registerRec(r)
     toast(`🎬 录屏已保存 ${mine.id}（${(r.durationMs / 1000).toFixed(1)}s，${mine.w}×${mine.h}，${sourceLabel(audio)}）`)
   }
   if (bytes <= 1000) {
     rec = null
     dropTemps()
+    if (mine.mouseFile) { try { fs.unlinkSync(mine.mouseFile) } catch { /* 无 */ } }
     toast('录屏失败：' + (mine.err.trim().slice(-200) || '未生成视频文件'))
     return
   }
@@ -1044,7 +1218,7 @@ const handlers = {
     send({
       id: outSeq++,
       method: 'open',
-      params: { page: 'edit', kind: 'rec', id: r.id, title: `编辑 · ${r.id}`, width: 960, height: 780 },
+      params: { page: 'edit', kind: 'rec', id: r.id, title: `编辑 · ${r.id}`, width: 960, height: 900 },
     })
     return `已打开编辑器 ${r.id}`
   },
@@ -1053,7 +1227,7 @@ const handlers = {
     const r = findRec(String(a.id || a._raw || ''))
     if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)
     const dur = probeDuration(recPath(r)) || r.durationMs / 1000
-    return JSON.stringify({ id: r.id, file: r.file, w: r.w, h: r.h, audio: r.audio || 'none', format: r.format || 'mp4', duration: Math.round(dur * 1000) / 1000, url: mediaUrl(r) })
+    return JSON.stringify({ id: r.id, file: r.file, w: r.w, h: r.h, audio: r.audio || 'none', format: r.format || 'mp4', duration: Math.round(dur * 1000) / 1000, url: mediaUrl(r), hasMouse: !!r.mouse })
   },
 
   // 当前帧存为截屏（逐帧操作：-ss 精确抽帧登记 shots）
@@ -1087,6 +1261,7 @@ const handlers = {
     if (i < 0) throw new Error(`录屏不存在：${id}`)
     const [r] = state.recordings.splice(i, 1)
     try { fs.unlinkSync(recPath(r)) } catch { /* 已不存在 */ }
+    if (r.mouse) { try { fs.unlinkSync(path.join(REC_DIR, r.mouse)) } catch { /* 已不存在 */ } }
     for (const suffix of ['.video.mp4', '.pcm']) {
       try { fs.unlinkSync(path.join(REC_DIR, r.id + suffix)) } catch { /* 已不存在 */ }
     }
