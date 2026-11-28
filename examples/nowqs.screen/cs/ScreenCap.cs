@@ -1,6 +1,9 @@
 // nowqs.screen capture helper - compiled by plugin.js via in-box csc.exe (first use).
 // Subcommands (stdout = single-line JSON):
-//   capture region|full <outPath>   region: drag-select overlay (Esc/right-click cancels); full: cursor's screen
+//   capture region|full <outPath> [annotate]
+//                                   region: drag-select overlay (Esc/right-click cancels); full: cursor's screen
+//                                   annotate: after selection, eSearch-style toolbar (pen/shapes/arrow/text/mosaic,
+//                                   colors/widths/undo); Enter/double-click composites and saves
 //   select                          drag-select overlay, returns rect only (no capture; for recording)
 //   bounds                          cursor's screen rect (no capture; for recording)
 //   recaudio <outPcm>               WASAPI loopback (system playback) -> raw s16le PCM; stdin 'q' stops
@@ -10,8 +13,11 @@
 //   ocr <imagePath>                 Windows offline OCR -> {lang,text}
 // All coordinates are physical pixels (SetProcessDPIAware first).
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -37,7 +43,7 @@ static class ScreenCap
             {
                 case "capture":
                     if (args.Length < 3) return Err("capture needs mode and outPath");
-                    return Capture(args[1], args[2]);
+                    return Capture(args[1], args[2], args.Length > 3 && args[3] == "annotate");
                 case "select":
                     return Select();
                 case "bounds":
@@ -134,11 +140,11 @@ static class ScreenCap
     static bool TrySelectRect(out Rectangle rect)
     {
         var vs = SystemInformation.VirtualScreen;
-        using (var ov = new Overlay(vs))
+        using (var ov = new Overlay(vs, false))
         {
-            var sel = ov.Run();
-            if (!sel.HasValue) { rect = Rectangle.Empty; return false; }
-            rect = sel.Value;
+            var res = ov.Run();
+            if (res == null) { rect = Rectangle.Empty; return false; }
+            rect = res.Rect;
             return true;
         }
     }
@@ -457,26 +463,38 @@ static class ScreenCap
         catch (Exception e) { return Err("系统声音捕获异常：" + e.Message); }
     }
 
-    static int Capture(string mode, string outPath)
+    static int Capture(string mode, string outPath, bool annotate)
     {
         float scale;
         using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f;
 
         Rectangle rect;
+        Bitmap final = null;
         if (mode == "region")
         {
-            if (!TrySelectRect(out rect)) { Console.WriteLine("{\"cancel\":true}"); return 0; }
+            var vs = SystemInformation.VirtualScreen;
+            using (var ov = new Overlay(vs, annotate))
+            {
+                var res = ov.Run();
+                if (res == null) { Console.WriteLine("{\"cancel\":true}"); return 0; }
+                rect = res.Rect;
+                final = res.Image; // 标注模式：覆盖层已合成 背景+标注
+            }
         }
         else
         {
             rect = CursorScreenRect();
         }
 
-        using (var bmp = new Bitmap(rect.Width, rect.Height))
-        using (var gr = Graphics.FromImage(bmp))
+        if (final == null)
         {
-            gr.CopyFromScreen(rect.X, rect.Y, 0, 0, bmp.Size);
-            bmp.Save(outPath, ImageFormat.Png);
+            final = new Bitmap(rect.Width, rect.Height);
+            using (var gr = Graphics.FromImage(final))
+                gr.CopyFromScreen(rect.X, rect.Y, 0, 0, final.Size);
+        }
+        using (final)
+        {
+            final.Save(outPath, ImageFormat.Png);
         }
 
         string fmt = "png";
@@ -554,94 +572,728 @@ static class ScreenCap
         return 0;
     }
 
-    // Fullscreen dim overlay spanning all monitors; drag to select, Esc/right-click cancels.
+    // ---------- 选区覆盖层（eSearch 风格） ----------
+    // 启动时冻结整虚拟屏背景；拖拽选区后进入编辑阶段：移动/缩放手柄、方向键微调、
+    // 工具栏（移动/矩形/椭圆/箭头/画笔/文字/马赛克 + 8 色 + 3 线宽 + 撤销/确认/取消）。
+    // 标注以选区相对坐标存储；确认时合成 背景裁剪+标注 输出（所见即所得）。
+    // annotate=false（录屏/识字选区）：mouseup 即返回矩形，无编辑阶段。
+
+    sealed class SelectResult
+    {
+        public Rectangle Rect;
+        public Bitmap Image; // 标注模式的合成图；普通模式 null
+    }
+
+    abstract class Anno
+    {
+        public abstract void Draw(Graphics g, Point selOrigin, Bitmap bg, Point vsOrigin);
+    }
+
+    sealed class RectAnno : Anno
+    {
+        public Rectangle r; public Color c; public int w;
+        public override void Draw(Graphics g, Point selOrigin, Bitmap bg, Point vsOrigin)
+        {
+            using (var p = new Pen(c, w)) g.DrawRectangle(p, r);
+        }
+    }
+
+    sealed class EllipseAnno : Anno
+    {
+        public Rectangle r; public Color c; public int w;
+        public override void Draw(Graphics g, Point selOrigin, Bitmap bg, Point vsOrigin)
+        {
+            using (var p = new Pen(c, w)) g.DrawEllipse(p, r);
+        }
+    }
+
+    sealed class ArrowAnno : Anno
+    {
+        public Point a, b; public Color c; public int w;
+        public override void Draw(Graphics g, Point selOrigin, Bitmap bg, Point vsOrigin)
+        {
+            using (var p = new Pen(c, w))
+            {
+                p.StartCap = LineCap.Round; p.EndCap = LineCap.Round;
+                g.DrawLine(p, a, b);
+            }
+            double dx = b.X - a.X, dy = b.Y - a.Y;
+            double len = Math.Sqrt(dx * dx + dy * dy);
+            if (len < 1) return;
+            double ux = dx / len, uy = dy / len;
+            double hl = 6 + w * 3;
+            var p1 = new PointF((float)(b.X - hl * ux + hl * 0.5 * uy), (float)(b.Y - hl * uy - hl * 0.5 * ux));
+            var p2 = new PointF((float)(b.X - hl * ux - hl * 0.5 * uy), (float)(b.Y - hl * uy + hl * 0.5 * ux));
+            using (var br = new SolidBrush(c)) g.FillPolygon(br, new PointF[] { new PointF(b.X, b.Y), p1, p2 });
+        }
+    }
+
+    sealed class PenAnno : Anno
+    {
+        public List<Point> pts = new List<Point>(); public Color c; public int w;
+        public override void Draw(Graphics g, Point selOrigin, Bitmap bg, Point vsOrigin)
+        {
+            if (pts.Count < 2) return;
+            using (var p = new Pen(c, w))
+            {
+                p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
+                g.DrawLines(p, pts.ToArray());
+            }
+        }
+    }
+
+    sealed class TextAnno : Anno
+    {
+        public Point pos; public string text; public Color c; public int px;
+        public override void Draw(Graphics g, Point selOrigin, Bitmap bg, Point vsOrigin)
+        {
+            using (var f = new Font("Segoe UI", px, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (var br = new SolidBrush(c))
+                g.DrawString(text, f, br, pos);
+        }
+    }
+
+    sealed class MosaicAnno : Anno
+    {
+        public Rectangle r;
+        public override void Draw(Graphics g, Point selOrigin, Bitmap bg, Point vsOrigin)
+        {
+            var src = new Rectangle(selOrigin.X + r.X - vsOrigin.X, selOrigin.Y + r.Y - vsOrigin.Y, r.Width, r.Height);
+            src.Intersect(new Rectangle(0, 0, bg.Width, bg.Height));
+            if (src.Width <= 0 || src.Height <= 0) return;
+            int block = Math.Max(6, Math.Min(r.Width, r.Height) / 8);
+            int sw = Math.Max(1, r.Width / block), sh = Math.Max(1, r.Height / block);
+            using (var small = new Bitmap(sw, sh))
+            {
+                using (var sg = Graphics.FromImage(small))
+                {
+                    sg.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    sg.PixelOffsetMode = PixelOffsetMode.Half;
+                    sg.DrawImage(bg, new Rectangle(0, 0, sw, sh), src, GraphicsUnit.Pixel);
+                }
+                var oldI = g.InterpolationMode; var oldP = g.PixelOffsetMode;
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.DrawImage(small, r);
+                g.InterpolationMode = oldI; g.PixelOffsetMode = oldP;
+            }
+        }
+    }
+
+    sealed class ToolbarBtn
+    {
+        public int kind;   // 0 工具 1 颜色 2 线宽 3 撤销 4 确认 5 取消
+        public int index;
+        public Rectangle rect;
+    }
+
     sealed class Overlay : Form
     {
         readonly Rectangle vs;
+        readonly bool annotate;
+        readonly Bitmap bg;
         Point? start;
         Rectangle? sel;
         Point mouse;
         bool done;
+        bool editing;
+        Bitmap resultImage;
 
-        public Overlay(Rectangle vs)
+        readonly List<Anno> annos = new List<Anno>();
+        int tool;          // 0 移动 1 矩形 2 椭圆 3 箭头 4 画笔 5 文字 6 马赛克
+        int colorIdx;      // 默认红
+        int widthIdx = 1;  // 默认 4px
+        Anno drawing;
+        int dragMode;      // 0 无 1 新选区 2 移动 3 缩放 4 绘制
+        int resizeHandle;
+        Point dragStart;
+        Rectangle dragOrigSel;
+        TextBox tb;
+        EventHandler tbLostFocus;
+        Point tbPos;
+        Color tbColor;
+        int tbPx;
+
+        static readonly Color[] Colors = {
+            Color.FromArgb(255, 59, 48), Color.FromArgb(255, 149, 0), Color.FromArgb(255, 204, 0),
+            Color.FromArgb(52, 199, 89), Color.FromArgb(0, 122, 255), Color.FromArgb(175, 82, 222),
+            Color.FromArgb(20, 20, 20), Color.FromArgb(255, 255, 255),
+        };
+        static readonly int[] Widths = { 2, 4, 8 };
+        static readonly int[] TextPx = { 14, 20, 28 };
+        const int PAD = 6, CELL = 30, SEP = 8, TBH = 40;
+        const int TBW = PAD * 2 + 21 * CELL + 3 * SEP;
+
+        public Overlay(Rectangle vs, bool annotate)
         {
             this.vs = vs;
+            this.annotate = annotate;
+            bg = new Bitmap(vs.Width, vs.Height);
+            using (var g = Graphics.FromImage(bg)) g.CopyFromScreen(vs.X, vs.Y, 0, 0, bg.Size);
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             Bounds = vs;
             TopMost = true;
             ShowInTaskbar = false;
             BackColor = Color.Black;
-            Opacity = 0.35;
             Cursor = Cursors.Cross;
             KeyPreview = true;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
         }
 
-        public Rectangle? Run()
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { bg.Dispose(); if (tb != null) tb.Dispose(); }
+            base.Dispose(disposing);
+        }
+
+        public SelectResult Run()
         {
             Application.Run(this);
-            return done ? sel : null;
+            if (!done || !sel.HasValue) return null;
+            return new SelectResult { Rect = sel.Value, Image = resultImage };
         }
 
         protected override void OnShown(EventArgs e) { base.OnShown(e); Activate(); }
+
+        // ---------- 键盘 ----------
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (e.KeyCode == Keys.Escape) Close();
+            // KeyPreview：文字输入框优先处理自己的 Enter/Esc/方向键，表单不拦截
+            if (tb != null) return;
+            if (e.KeyCode == Keys.Escape) { Close(); return; }
+            if (!editing) return;
+            if (e.KeyCode == Keys.Enter) { Confirm(); return; }
+            if (e.Control && e.KeyCode == Keys.Z) { Undo(); return; }
+            int step = e.Shift ? 10 : 1;
+            int dx = 0, dy = 0;
+            if (e.KeyCode == Keys.Left) dx = -step;
+            else if (e.KeyCode == Keys.Right) dx = step;
+            else if (e.KeyCode == Keys.Up) dy = -step;
+            else if (e.KeyCode == Keys.Down) dy = step;
+            if (dx != 0 || dy != 0)
+            {
+                var r = sel.Value;
+                r.X = Math.Max(vs.X, Math.Min(vs.Right - r.Width, r.X + dx));
+                r.Y = Math.Max(vs.Y, Math.Min(vs.Bottom - r.Height, r.Y + dy));
+                sel = r;
+                Invalidate();
+            }
         }
+
+        // ---------- 鼠标 ----------
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             if (e.Button == MouseButtons.Right) { Close(); return; }
             if (e.Button != MouseButtons.Left) return;
-            start = new Point(e.X + vs.X, e.Y + vs.Y);
-            sel = null;
+            if (tb != null) CommitText();
+            mouse = new Point(e.X, e.Y);
+            var scr = new Point(e.X + vs.X, e.Y + vs.Y);
+            if (editing)
+            {
+                var btn = ToolbarHit(mouse);
+                if (btn != null) { ToolbarAction(btn); return; }
+                int h = HandleHit(mouse);
+                if (h >= 0)
+                {
+                    dragMode = 3; resizeHandle = h; dragStart = scr; dragOrigSel = sel.Value;
+                    return;
+                }
+                if (sel.HasValue && sel.Value.Contains(scr))
+                {
+                    if (tool == 0) { dragMode = 2; dragStart = scr; dragOrigSel = sel.Value; }
+                    else if (tool == 5) StartText(scr);
+                    else { dragMode = 4; BeginDraw(scr); }
+                    return;
+                }
+            }
+            // 选区外（或初始）：开始新选区
+            dragMode = 1;
+            start = scr;
+            if (!editing) { sel = null; }
             Invalidate();
         }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
             mouse = new Point(e.X, e.Y);
-            if (start.HasValue)
+            var scr = new Point(e.X + vs.X, e.Y + vs.Y);
+            if (dragMode == 1 && start.HasValue)
             {
-                int cx = e.X + vs.X, cy = e.Y + vs.Y;
+                if (editing)
+                {
+                    if (Math.Abs(scr.X - start.Value.X) <= 3 && Math.Abs(scr.Y - start.Value.Y) <= 3) return;
+                    editing = false; annos.Clear(); drawing = null;
+                }
                 sel = Rectangle.FromLTRB(
-                    Math.Min(start.Value.X, cx), Math.Min(start.Value.Y, cy),
-                    Math.Max(start.Value.X, cx), Math.Max(start.Value.Y, cy));
+                    Math.Min(start.Value.X, scr.X), Math.Min(start.Value.Y, scr.Y),
+                    Math.Max(start.Value.X, scr.X), Math.Max(start.Value.Y, scr.Y));
+            }
+            else if (dragMode == 2)
+            {
+                var r = dragOrigSel;
+                r.X = Math.Max(vs.X, Math.Min(vs.Right - r.Width, r.X + scr.X - dragStart.X));
+                r.Y = Math.Max(vs.Y, Math.Min(vs.Bottom - r.Height, r.Y + scr.Y - dragStart.Y));
+                sel = r;
+            }
+            else if (dragMode == 3)
+            {
+                sel = ResizeSel(dragOrigSel, resizeHandle, scr.X - dragStart.X, scr.Y - dragStart.Y);
+            }
+            else if (dragMode == 4 && drawing != null)
+            {
+                UpdateDraw(scr);
+            }
+            else
+            {
+                UpdateCursor();
             }
             Invalidate();
         }
+
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
             if (e.Button != MouseButtons.Left) return;
-            start = null;
-            if (sel.HasValue && sel.Value.Width >= 5 && sel.Value.Height >= 5) { done = true; Close(); }
+            if (dragMode == 4 && drawing != null)
+            {
+                if (ValidDraw(drawing)) annos.Add(drawing);
+                drawing = null;
+            }
+            else if (dragMode == 1 && !editing)
+            {
+                start = null;
+                if (sel.HasValue && sel.Value.Width >= 5 && sel.Value.Height >= 5)
+                {
+                    if (annotate) { editing = true; }
+                    else { done = true; Close(); }
+                }
+            }
+            dragMode = 0;
+            UpdateCursor();
+            Invalidate();
         }
+
+        protected override void OnMouseDoubleClick(MouseEventArgs e)
+        {
+            base.OnMouseDoubleClick(e);
+            if (e.Button != MouseButtons.Left || !editing || tb != null) return;
+            var scr = new Point(e.X + vs.X, e.Y + vs.Y);
+            if (tool == 0 && sel.HasValue && sel.Value.Contains(scr)) Confirm();
+        }
+
+        void UpdateCursor()
+        {
+            if (!editing) { Cursor = Cursors.Cross; return; }
+            if (ToolbarRect().Contains(mouse)) { Cursor = Cursors.Hand; return; }
+            int h = HandleHit(mouse);
+            if (h >= 0)
+            {
+                Cursor[] cs = { Cursors.SizeNWSE, Cursors.SizeNS, Cursors.SizeNESW, Cursors.SizeWE,
+                                Cursors.SizeNWSE, Cursors.SizeNS, Cursors.SizeNESW, Cursors.SizeWE };
+                Cursor = cs[h]; return;
+            }
+            var scr = new Point(mouse.X + vs.X, mouse.Y + vs.Y);
+            if (sel.HasValue && sel.Value.Contains(scr))
+                Cursor = tool == 0 ? Cursors.SizeAll : Cursors.Cross;
+            else Cursor = Cursors.Cross;
+        }
+
+        // ---------- 选区手柄/缩放 ----------
+        Rectangle[] HandleRects()
+        {
+            var r = sel.Value;
+            int rx = r.X - vs.X, ry = r.Y - vs.Y, w = r.Width, h = r.Height;
+            Point[] pts = {
+                new Point(rx, ry), new Point(rx + w / 2, ry), new Point(rx + w, ry),
+                new Point(rx + w, ry + h / 2), new Point(rx + w, ry + h),
+                new Point(rx + w / 2, ry + h), new Point(rx, ry + h), new Point(rx, ry + h / 2),
+            };
+            var rects = new Rectangle[8];
+            for (int i = 0; i < 8; i++) rects[i] = new Rectangle(pts[i].X - 4, pts[i].Y - 4, 8, 8);
+            return rects;
+        }
+
+        int HandleHit(Point m)
+        {
+            if (!sel.HasValue) return -1;
+            var rects = HandleRects();
+            for (int i = 0; i < 8; i++)
+            {
+                var big = rects[i]; big.Inflate(3, 3);
+                if (big.Contains(m)) return i;
+            }
+            return -1;
+        }
+
+        Rectangle ResizeSel(Rectangle orig, int h, int dx, int dy)
+        {
+            int l = orig.Left, t = orig.Top, r = orig.Right, b = orig.Bottom;
+            if (h == 0 || h == 6 || h == 7) l = Math.Min(orig.Left + dx, orig.Right - 5);
+            if (h == 2 || h == 3 || h == 4) r = Math.Max(orig.Right + dx, orig.Left + 5);
+            if (h == 0 || h == 1 || h == 2) t = Math.Min(orig.Top + dy, orig.Bottom - 5);
+            if (h == 4 || h == 5 || h == 6) b = Math.Max(orig.Bottom + dy, orig.Top + 5);
+            l = Math.Max(vs.X, l); t = Math.Max(vs.Y, t);
+            r = Math.Min(vs.Right, r); b = Math.Min(vs.Bottom, b);
+            return Rectangle.FromLTRB(l, t, r, b);
+        }
+
+        // ---------- 绘制 ----------
+        void BeginDraw(Point scr)
+        {
+            var loc = new Point(scr.X - sel.Value.X, scr.Y - sel.Value.Y);
+            var c = Colors[colorIdx]; var w = Widths[widthIdx];
+            if (tool == 1) drawing = new RectAnno { r = new Rectangle(loc.X, loc.Y, 0, 0), c = c, w = w };
+            else if (tool == 2) drawing = new EllipseAnno { r = new Rectangle(loc.X, loc.Y, 0, 0), c = c, w = w };
+            else if (tool == 3) drawing = new ArrowAnno { a = loc, b = loc, c = c, w = w };
+            else if (tool == 4)
+            {
+                var pa = new PenAnno { c = c, w = w };
+                pa.pts.Add(loc);
+                drawing = pa;
+            }
+            else if (tool == 6) drawing = new MosaicAnno { r = new Rectangle(loc.X, loc.Y, 0, 0) };
+        }
+
+        void UpdateDraw(Point scr)
+        {
+            var loc = new Point(scr.X - sel.Value.X, scr.Y - sel.Value.Y);
+            var ra = drawing as RectAnno;
+            if (ra != null) { ra.r = DragRect(ra.r.Location, loc); return; }
+            var ea = drawing as EllipseAnno;
+            if (ea != null) { ea.r = DragRect(ea.r.Location, loc); return; }
+            var aa = drawing as ArrowAnno;
+            if (aa != null) { aa.b = loc; return; }
+            var pa = drawing as PenAnno;
+            if (pa != null)
+            {
+                var last = pa.pts[pa.pts.Count - 1];
+                if (Math.Abs(loc.X - last.X) >= 2 || Math.Abs(loc.Y - last.Y) >= 2) pa.pts.Add(loc);
+                return;
+            }
+            var ma = drawing as MosaicAnno;
+            if (ma != null) { ma.r = DragRect(ma.r.Location, loc); return; }
+        }
+
+        static Rectangle DragRect(Point anchor, Point cur)
+        {
+            return Rectangle.FromLTRB(
+                Math.Min(anchor.X, cur.X), Math.Min(anchor.Y, cur.Y),
+                Math.Max(anchor.X, cur.X), Math.Max(anchor.Y, cur.Y));
+        }
+
+        static bool ValidDraw(Anno a)
+        {
+            var ra = a as RectAnno; if (ra != null) return ra.r.Width >= 3 && ra.r.Height >= 3;
+            var ea = a as EllipseAnno; if (ea != null) return ea.r.Width >= 3 && ea.r.Height >= 3;
+            var aa = a as ArrowAnno; if (aa != null) return Math.Abs(aa.b.X - aa.a.X) + Math.Abs(aa.b.Y - aa.a.Y) >= 4;
+            var pa = a as PenAnno; if (pa != null) return pa.pts.Count >= 2;
+            var ma = a as MosaicAnno; if (ma != null) return ma.r.Width >= 6 && ma.r.Height >= 6;
+            return true;
+        }
+
+        void Undo()
+        {
+            if (annos.Count > 0) annos.RemoveAt(annos.Count - 1);
+            Invalidate();
+        }
+
+        // ---------- 文字工具 ----------
+        void StartText(Point scr)
+        {
+            tbPos = scr;
+            tbColor = Colors[colorIdx];
+            tbPx = TextPx[widthIdx];
+            tb = new TextBox();
+            tb.BorderStyle = BorderStyle.FixedSingle;
+            tb.Font = new Font("Segoe UI", tbPx, FontStyle.Regular, GraphicsUnit.Pixel);
+            tb.ForeColor = tbColor;
+            tb.BackColor = Color.White;
+            tb.Location = new Point(scr.X - vs.X, scr.Y - vs.Y);
+            tb.Width = 240;
+            tb.KeyDown += delegate(object s, KeyEventArgs ev)
+            {
+                if (ev.KeyCode == Keys.Enter) { CommitText(); ev.Handled = true; }
+                else if (ev.KeyCode == Keys.Escape) { CancelText(); ev.Handled = true; }
+            };
+            tb.LostFocus += (tbLostFocus = delegate { CommitText(); });
+            Controls.Add(tb);
+            tb.Focus();
+        }
+
+        void RemoveTb()
+        {
+            if (tb == null) return;
+            var box = tb;
+            tb = null;                       // 先置空：Controls.Remove/Dispose 触发的 LostFocus 重入 CommitText 时直接返回
+            box.LostFocus -= tbLostFocus;    // 摘掉处理器，杜绝重入
+            Controls.Remove(box);
+            box.Dispose();
+        }
+
+        void CommitText()
+        {
+            if (tb == null) return;
+            string t = tb.Text;
+            var pos = tbPos;
+            var c = tbColor; var px = tbPx;
+            RemoveTb();
+            if (t.Trim().Length > 0 && sel.HasValue)
+                annos.Add(new TextAnno { pos = new Point(pos.X - sel.Value.X, pos.Y - sel.Value.Y), text = t, c = c, px = px });
+            Invalidate();
+        }
+
+        void CancelText() { RemoveTb(); Invalidate(); }
+
+        // ---------- 工具栏 ----------
+        Rectangle ToolbarRect()
+        {
+            var r = sel.Value;
+            int x = Math.Max(vs.X, Math.Min(r.X, vs.Right - TBW));
+            int y = r.Bottom + 8;
+            if (y + TBH > vs.Bottom) y = r.Top - TBH - 8;
+            if (y < vs.Y) y = Math.Max(vs.Y, r.Bottom - TBH - 8);
+            return new Rectangle(x - vs.X, y - vs.Y, TBW, TBH);
+        }
+
+        List<ToolbarBtn> ToolbarLayout()
+        {
+            var tr = ToolbarRect();
+            var list = new List<ToolbarBtn>();
+            int x = tr.X + PAD;
+            for (int i = 0; i < 7; i++) { list.Add(new ToolbarBtn { kind = 0, index = i, rect = new Rectangle(x + 1, tr.Y + 6, 28, 28) }); x += CELL; }
+            x += SEP;
+            for (int i = 0; i < 8; i++) { list.Add(new ToolbarBtn { kind = 1, index = i, rect = new Rectangle(x + 1, tr.Y + 6, 28, 28) }); x += CELL; }
+            x += SEP;
+            for (int i = 0; i < 3; i++) { list.Add(new ToolbarBtn { kind = 2, index = i, rect = new Rectangle(x + 1, tr.Y + 6, 28, 28) }); x += CELL; }
+            x += SEP;
+            list.Add(new ToolbarBtn { kind = 3, index = 0, rect = new Rectangle(x + 1, tr.Y + 6, 28, 28) }); x += CELL;
+            list.Add(new ToolbarBtn { kind = 4, index = 0, rect = new Rectangle(x + 1, tr.Y + 6, 28, 28) }); x += CELL;
+            list.Add(new ToolbarBtn { kind = 5, index = 0, rect = new Rectangle(x + 1, tr.Y + 6, 28, 28) });
+            return list;
+        }
+
+        ToolbarBtn ToolbarHit(Point m)
+        {
+            if (!editing || !sel.HasValue) return null;
+            if (!ToolbarRect().Contains(m)) return null;
+            foreach (var b in ToolbarLayout()) if (b.rect.Contains(m)) return b;
+            return null;
+        }
+
+        void ToolbarAction(ToolbarBtn b)
+        {
+            if (b.kind == 0) tool = b.index;
+            else if (b.kind == 1) colorIdx = b.index;
+            else if (b.kind == 2) widthIdx = b.index;
+            else if (b.kind == 3) Undo();
+            else if (b.kind == 4) Confirm();
+            else if (b.kind == 5) Close();
+            Invalidate();
+        }
+
+        void Confirm()
+        {
+            if (tb != null) CommitText();
+            if (!sel.HasValue) return;
+            done = true;
+            resultImage = Composite();
+            Close();
+        }
+
+        Bitmap Composite()
+        {
+            var r = sel.Value;
+            var bmp = new Bitmap(r.Width, r.Height);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.DrawImage(bg, new Rectangle(0, 0, r.Width, r.Height),
+                    new Rectangle(r.X - vs.X, r.Y - vs.Y, r.Width, r.Height), GraphicsUnit.Pixel);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                foreach (var a in annos) a.Draw(g, r.Location, bg, vs.Location);
+            }
+            return bmp;
+        }
+
+        // ---------- 渲染 ----------
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
             var gr = e.Graphics;
-            using (var pen = new Pen(Color.FromArgb(160, 255, 255, 255), 1))
+            gr.DrawImage(bg, 0, 0);
+            using (var dim = new SolidBrush(Color.FromArgb(89, 0, 0, 0)))
             {
-                gr.DrawLine(pen, mouse.X, 0, mouse.X, Height);
-                gr.DrawLine(pen, 0, mouse.Y, Width, mouse.Y);
+                if (!sel.HasValue)
+                {
+                    gr.FillRectangle(dim, 0, 0, Width, Height);
+                }
+                else
+                {
+                    var r = sel.Value;
+                    int rx = r.X - vs.X, ry = r.Y - vs.Y;
+                    gr.FillRectangle(dim, 0, 0, Width, ry);
+                    gr.FillRectangle(dim, 0, ry + r.Height, Width, Math.Max(0, Height - ry - r.Height));
+                    gr.FillRectangle(dim, 0, ry, rx, r.Height);
+                    gr.FillRectangle(dim, rx + r.Width, ry, Math.Max(0, Width - rx - r.Width), r.Height);
+                }
+            }
+            if (!editing)
+            {
+                using (var pen = new Pen(Color.FromArgb(160, 255, 255, 255), 1))
+                {
+                    gr.DrawLine(pen, mouse.X, 0, mouse.X, Height);
+                    gr.DrawLine(pen, 0, mouse.Y, Width, mouse.Y);
+                }
             }
             if (!sel.HasValue) return;
-            var r = sel.Value;
-            int rx = r.X - vs.X, ry = r.Y - vs.Y;
+            var sr = sel.Value;
+            int sx = sr.X - vs.X, sy = sr.Y - vs.Y;
+            if (editing)
+            {
+                gr.SetClip(new Rectangle(sx, sy, sr.Width, sr.Height));
+                gr.TranslateTransform(sx, sy);
+                gr.SmoothingMode = SmoothingMode.AntiAlias;
+                gr.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                foreach (var a in annos) a.Draw(gr, sr.Location, bg, vs.Location);
+                if (drawing != null) drawing.Draw(gr, sr.Location, bg, vs.Location);
+                gr.ResetTransform();
+                gr.ResetClip();
+            }
             using (var pen = new Pen(Color.FromArgb(255, 80, 120, 255), 2))
-                gr.DrawRectangle(pen, rx, ry, r.Width, r.Height);
-            string txt = r.Width + " \u00d7 " + r.Height;
+                gr.DrawRectangle(pen, sx, sy, sr.Width, sr.Height);
+            if (editing)
+            {
+                foreach (var hr in HandleRects())
+                {
+                    gr.FillRectangle(Brushes.White, hr);
+                    using (var pen = new Pen(Color.FromArgb(255, 80, 120, 255), 1))
+                        gr.DrawRectangle(pen, hr);
+                }
+            }
+            string txt = sr.Width + " \u00d7 " + sr.Height;
             using (var font = new Font("Segoe UI", 11, FontStyle.Bold))
             {
                 var sz = gr.MeasureString(txt, font);
-                float tx = rx, ty = ry - sz.Height - 6;
-                if (ty < 0) ty = ry + 4;
-                using (var bg = new SolidBrush(Color.FromArgb(200, 20, 24, 40)))
-                    gr.FillRectangle(bg, tx, ty, sz.Width + 10, sz.Height + 4);
+                float tx = sx, ty = sy - sz.Height - 6;
+                if (ty < 0) ty = sy + 4;
+                using (var bgb = new SolidBrush(Color.FromArgb(200, 20, 24, 40)))
+                    gr.FillRectangle(bgb, tx, ty, sz.Width + 10, sz.Height + 4);
                 gr.DrawString(txt, font, Brushes.White, tx + 5, ty + 2);
+            }
+            if (editing) PaintToolbar(gr);
+        }
+
+        void PaintToolbar(Graphics gr)
+        {
+            var tr = ToolbarRect();
+            using (var bgb = new SolidBrush(Color.FromArgb(235, 24, 28, 44)))
+                gr.FillRectangle(bgb, tr);
+            using (var pen = new Pen(Color.FromArgb(90, 255, 255, 255), 1))
+                gr.DrawRectangle(pen, tr.X, tr.Y, tr.Width - 1, tr.Height - 1);
+            gr.SmoothingMode = SmoothingMode.AntiAlias;
+            foreach (var b in ToolbarLayout()) PaintBtn(gr, b);
+        }
+
+        void PaintBtn(Graphics gr, ToolbarBtn b)
+        {
+            var r = b.rect;
+            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
+            bool active = (b.kind == 0 && tool == b.index);
+            if (active)
+            {
+                using (var ab = new SolidBrush(Color.FromArgb(90, 80, 140, 255)))
+                    gr.FillRectangle(ab, r);
+            }
+            using (var pen = new Pen(Color.FromArgb(230, 235, 240, 250), 2))
+            {
+                if (b.kind == 0)
+                {
+                    if (b.index == 0) // 移动：箭头光标
+                    {
+                        using (var br = new SolidBrush(Color.FromArgb(230, 235, 240, 250)))
+                            gr.FillPolygon(br, new PointF[] {
+                                new PointF(r.X + 8, r.Y + 6), new PointF(r.X + 8, r.Y + 21),
+                                new PointF(r.X + 12, r.Y + 17), new PointF(r.X + 15, r.Y + 23),
+                                new PointF(r.X + 18, r.Y + 21), new PointF(r.X + 15, r.Y + 16),
+                                new PointF(r.X + 20, r.Y + 15) });
+                    }
+                    else if (b.index == 1) gr.DrawRectangle(pen, r.X + 7, r.Y + 9, 14, 11);
+                    else if (b.index == 2) gr.DrawEllipse(pen, r.X + 7, r.Y + 8, 14, 12);
+                    else if (b.index == 3)
+                    {
+                        gr.DrawLine(pen, r.X + 7, r.Y + 21, r.X + 20, r.Y + 8);
+                        using (var br = new SolidBrush(pen.Color))
+                            gr.FillPolygon(br, new PointF[] {
+                                new PointF(r.X + 22, r.Y + 6), new PointF(r.X + 13, r.Y + 8), new PointF(r.X + 20, r.Y + 15) });
+                    }
+                    else if (b.index == 4)
+                    {
+                        gr.DrawLines(pen, new PointF[] {
+                            new PointF(r.X + 6, r.Y + 20), new PointF(r.X + 11, r.Y + 10),
+                            new PointF(r.X + 16, r.Y + 18), new PointF(r.X + 22, r.Y + 8) });
+                    }
+                    else if (b.index == 5)
+                    {
+                        using (var f = new Font("Segoe UI", 14, FontStyle.Bold))
+                            gr.DrawString("T", f, Brushes.White, r.X + 8, r.Y + 5);
+                    }
+                    else if (b.index == 6)
+                    {
+                        for (int yy = 0; yy < 3; yy++)
+                            for (int xx = 0; xx < 3; xx++)
+                            {
+                                using (var br = new SolidBrush((xx + yy) % 2 == 0 ? Color.FromArgb(230, 235, 240, 250) : Color.FromArgb(110, 120, 140, 160)))
+                                    gr.FillRectangle(br, r.X + 6 + xx * 6, r.Y + 6 + yy * 6, 5, 5);
+                            }
+                    }
+                }
+                else if (b.kind == 1)
+                {
+                    using (var br = new SolidBrush(Colors[b.index]))
+                        gr.FillEllipse(br, r.X + 6, r.Y + 6, 16, 16);
+                    if (colorIdx == b.index)
+                        gr.DrawEllipse(Pens.White, r.X + 3, r.Y + 3, 22, 22);
+                    else
+                        using (var gp = new Pen(Color.FromArgb(70, 255, 255, 255), 1))
+                            gr.DrawEllipse(gp, r.X + 6, r.Y + 6, 16, 16);
+                }
+                else if (b.kind == 2)
+                {
+                    float d = 4 + b.index * 3;
+                    using (var br = new SolidBrush(Color.FromArgb(230, 235, 240, 250)))
+                        gr.FillEllipse(br, cx - d / 2, cy - d / 2, d, d);
+                    if (widthIdx == b.index)
+                        gr.DrawEllipse(Pens.White, r.X + 3, r.Y + 3, 22, 22);
+                }
+                else if (b.kind == 3) // 撤销：弧形箭头
+                {
+                    gr.DrawArc(pen, r.X + 7, r.Y + 8, 14, 14, 180, 200);
+                    using (var br = new SolidBrush(pen.Color))
+                        gr.FillPolygon(br, new PointF[] {
+                            new PointF(r.X + 5, r.Y + 12), new PointF(r.X + 12, r.Y + 10), new PointF(r.X + 8, r.Y + 17) });
+                }
+                else if (b.kind == 4) // 确认
+                {
+                    using (var br = new SolidBrush(Color.FromArgb(52, 199, 89)))
+                        gr.FillEllipse(br, r.X + 4, r.Y + 4, 20, 20);
+                    using (var wp = new Pen(Color.White, 2))
+                        gr.DrawLines(wp, new PointF[] {
+                            new PointF(r.X + 9, r.Y + 14), new PointF(r.X + 13, r.Y + 18), new PointF(r.X + 19, r.Y + 10) });
+                }
+                else if (b.kind == 5) // 取消
+                {
+                    using (var br = new SolidBrush(Color.FromArgb(255, 69, 58)))
+                        gr.FillEllipse(br, r.X + 4, r.Y + 4, 20, 20);
+                    using (var wp = new Pen(Color.White, 2))
+                    {
+                        gr.DrawLine(wp, r.X + 10, r.Y + 10, r.X + 18, r.Y + 18);
+                        gr.DrawLine(wp, r.X + 18, r.Y + 10, r.X + 10, r.Y + 18);
+                    }
+                }
             }
         }
     }

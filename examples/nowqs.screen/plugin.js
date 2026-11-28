@@ -522,7 +522,7 @@ function parseMode(a) {
 
 // 捕获流程（busy 防并发）：full 同步等结果；region 覆盖层由用户操作，立即返回，
 // 完成后调 after(m)（可返回 Promise）。after 里自行决定贴图/识字/翻译。
-function captureFlow(mode, after, verb) {
+function captureFlow(mode, after, verb, annotate) {
   if (busy) throw new Error('已有截屏正在进行，请先完成或取消（Esc）')
   fs.mkdirSync(SHOTS_DIR, { recursive: true })
   const outPath = path.join(SHOTS_DIR, 's' + state.seq + '.png')
@@ -534,7 +534,9 @@ function captureFlow(mode, after, verb) {
       return after(m)
     }).catch((e) => { busy = false; throw e })
   }
-  runExe(['capture', 'region', outPath], 0).then((m) => {
+  const args = ['capture', 'region', outPath]
+  if (annotate) args.push('annotate')
+  runExe(args, 0).then((m) => {
     busy = false
     if (m.cancel) return
     return after(m)
@@ -543,6 +545,7 @@ function captureFlow(mode, after, verb) {
     log('选区截屏失败：' + e.message)
     toast('截屏失败：' + e.message)
   })
+  if (annotate) return '选区覆盖层已启动：拖拽选择后可用工具栏标注（图形/箭头/画笔/文字/马赛克），回车或双击确认，Esc 取消'
   return `选区覆盖层已启动：拖拽选择要${verb || '截屏'}的区域，Esc 或右键取消`
 }
 
@@ -553,7 +556,7 @@ const handlers = {
     return captureFlow(parseMode(a), (m) => {
       const s = afterCapture(m)
       return `已截屏 ${s.id}（${s.w}×${s.h}）`
-    })
+    }, null, true)
   },
 
   // 识字：Windows 离线 OCR。传 id 识别已有截屏；否则先截屏（默认选区）再识别。
