@@ -790,6 +790,9 @@ static class ScreenCap
         bool featherOpen;  // 羽化弹层
         bool useCustom;    // 取色器吸取的自定义色
         Color customColor;
+        string flashText;  // 未选区单击复制色值后的短暂提示
+        DateTime flashUntil;
+        System.Windows.Forms.Timer flashTimer;
         Anno drawing;
         int dragMode;      // 0 无 1 新选区 2 移动 3 缩放 4 绘制
         int resizeHandle;
@@ -846,7 +849,7 @@ static class ScreenCap
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { bg.Dispose(); if (tb != null) tb.Dispose(); }
+            if (disposing) { bg.Dispose(); if (tb != null) tb.Dispose(); if (flashTimer != null) flashTimer.Dispose(); }
             base.Dispose(disposing);
         }
 
@@ -983,6 +986,12 @@ static class ScreenCap
                 {
                     if (annotate) { editing = true; }
                     else { done = true; Close(); }
+                }
+                else
+                {
+                    // 未形成有效选区=单击：未选区时单击复制放大镜显示的色值
+                    sel = null;
+                    if (annotate) CopyColorAt(new Point(e.X, e.Y));
                 }
             }
             dragMode = 0;
@@ -1369,7 +1378,14 @@ static class ScreenCap
                     gr.DrawLine(pen, 0, mouse.Y, Width, mouse.Y);
                 }
             }
-            if (!sel.HasValue) return;
+            if (!sel.HasValue)
+            {
+                // 未选区也显示放大镜（看色/坐标，单击复制色值）
+                if (tb == null && dragMode != 4) PaintMagnifier(gr);
+                PaintCopyFlash(gr);
+                PaintPreHint(gr);
+                return;
+            }
             var sr = sel.Value;
             int sx = sr.X - vs.X, sy = sr.Y - vs.Y;
             if (editing)
@@ -1413,6 +1429,7 @@ static class ScreenCap
             // 放大镜：非绘制拖拽/非文字输入/光标不在工具栏弹层上时显示
             bool overUi = editing && (ToolbarRect().Contains(mouse) || PopContains(mouse));
             if (tb == null && dragMode != 4 && !overUi) PaintMagnifier(gr);
+            PaintCopyFlash(gr);
         }
 
         void PaintToolbar(Graphics gr)
@@ -1492,6 +1509,73 @@ static class ScreenCap
                 bool light = (pc.R * 299 + pc.G * 587 + pc.B * 114) / 1000 > 140;
                 using (var hb2 = new SolidBrush(light ? Color.Black : Color.White))
                     gr.DrawString(hex, f, hb2, x + (w - hs.Width) / 2, hy + (lh - hs.Height) / 2);
+            }
+        }
+
+        // 未选区时单击：复制放大镜显示的 hex 色值到剪贴板，并短暂提示
+        void CopyColorAt(Point client)
+        {
+            int px = Math.Max(0, Math.Min(bg.Width - 1, client.X));
+            int py = Math.Max(0, Math.Min(bg.Height - 1, client.Y));
+            Color pc = bg.GetPixel(px, py);
+            string hex = "#" + pc.R.ToString("X2") + pc.G.ToString("X2") + pc.B.ToString("X2");
+            bool ok = false;
+            for (int i = 0; i < 3 && !ok; i++)
+            {
+                try { Clipboard.SetText(hex); ok = true; }
+                catch { System.Threading.Thread.Sleep(30); }
+            }
+            flashText = (ok ? "\u5df2\u590d\u5236 " : "\u590d\u5236\u5931\u8d25 ") + hex;
+            flashUntil = DateTime.UtcNow.AddMilliseconds(1200);
+            if (flashTimer == null)
+            {
+                flashTimer = new System.Windows.Forms.Timer();
+                flashTimer.Interval = 100;
+                flashTimer.Tick += delegate
+                {
+                    if (DateTime.UtcNow >= flashUntil) { flashTimer.Stop(); flashText = null; }
+                    Invalidate();
+                };
+            }
+            flashTimer.Start();
+            Invalidate();
+        }
+
+        void PaintCopyFlash(Graphics gr)
+        {
+            if (flashText == null) return;
+            using (var f = new Font("Segoe UI", R(12 * k), FontStyle.Bold, GraphicsUnit.Pixel))
+            {
+                var sz = gr.MeasureString(flashText, f);
+                int w = (int)sz.Width + R(16 * k), h = (int)sz.Height + R(8 * k);
+                int x = mouse.X + R(18 * k), y = mouse.Y - h - R(12 * k);
+                if (x + w > Width) x = mouse.X - w - R(18 * k);
+                if (y < 0) y = mouse.Y + R(18 * k);
+                x = Math.Max(0, Math.Min(Width - w, x));
+                y = Math.Max(0, Math.Min(Height - h, y));
+                FillRound(gr, new Rectangle(x, y, w, h), R(6 * k), Color.FromArgb(225, 20, 24, 40));
+                gr.DrawString(flashText, f, Brushes.White, x + (w - sz.Width) / 2, y + (h - sz.Height) / 2);
+            }
+        }
+
+        // 未选区时底部提示：拖拽选区 / 单击复制色值 / 取消
+        void PaintPreHint(Graphics gr)
+        {
+            string hint = annotate
+                ? "\u62d6\u62fd\u9009\u533a \u00b7 \u5355\u51fb\u590d\u5236\u8272\u503c \u00b7 Esc/\u53f3\u952e\u53d6\u6d88"
+                : "\u62d6\u62fd\u9009\u533a \u00b7 Esc/\u53f3\u952e\u53d6\u6d88";
+            using (var f = new Font("Segoe UI", R(12 * k), FontStyle.Regular, GraphicsUnit.Pixel))
+            {
+                var sz = gr.MeasureString(hint, f);
+                int w = (int)sz.Width + R(16 * k), h = (int)sz.Height + R(8 * k);
+                // 工作区底（任务栏上方），避免被同为 topmost 的任务栏遮挡
+                var mb = Screen.FromPoint(new Point(mouse.X + vs.X, mouse.Y + vs.Y)).WorkingArea;
+                int x = mb.X - vs.X + (mb.Width - w) / 2;
+                int y = mb.Bottom - vs.Y - h - R(16 * k);
+                x = Math.Max(0, Math.Min(Width - w, x));
+                y = Math.Max(0, Math.Min(Height - h, y));
+                FillRound(gr, new Rectangle(x, y, w, h), R(6 * k), Color.FromArgb(210, 20, 24, 40));
+                gr.DrawString(hint, f, Brushes.White, x + (w - sz.Width) / 2, y + (h - sz.Height) / 2);
             }
         }
 
