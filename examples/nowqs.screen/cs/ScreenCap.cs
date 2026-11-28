@@ -4,6 +4,7 @@
 //                                   region: drag-select overlay (Esc/right-click cancels); full: cursor's screen
 //                                   annotate: after selection, eSearch-style toolbar (pen/shapes/arrow/text/mosaic,
 //                                   colors/widths/undo); Enter/double-click composites and saves
+//   recbar <mode> <rect> <prefs...> recording toolbar + persistent selection frame (excluded from capture)
 //   select                          drag-select overlay, returns rect only (no capture; for recording)
 //   bounds                          cursor's screen rect (no capture; for recording)
 //   recaudio <outPcm>               WASAPI loopback (system playback) -> raw s16le PCM; stdin 'q' stops
@@ -54,6 +55,8 @@ static class ScreenCap
                     return Select(true);
                 case "recoverlay":
                     return RecOverlay.Run(args.Length > 1 && args[1] == "1", args.Length > 2 && args[2] == "1", args.Length > 3 && args[3] == "dbg");
+                case "recbar":
+                    return RecBar.Run(args);
                 case "bounds":
                     return Bounds();
                 case "recaudio":
@@ -79,7 +82,7 @@ static class ScreenCap
                 default: return Err("unknown subcommand: " + args[0]);
             }
         }
-        catch (Exception e) { return Err(e.Message); }
+        catch (Exception e) { Console.Error.WriteLine(e.ToString()); return Err(e.Message); }
     }
 
     static string JEsc(string s)
@@ -1203,6 +1206,329 @@ static class ScreenCap
         }
     }
 
+    // recbar <mode> <x> <y> <w> <h> <src> <cur> <key> <cam> <vbon> <vbkey> <vbtol> <vbbg> <cams 制表符分隔>
+    // 录屏工具栏+持久选框：region 复用 Overlay 选区（工具栏同屏可见），Enter/全屏 确认后进入录屏相；
+    // full 直接录屏相；camera 工具栏设设备/虚拟背景后「开始」。选框/工具栏 WDA_EXCLUDEFROMCAPTURE，
+    // gdigrab 录不到（用户可见；光标提示层 recoverlay 不受影响仍录进画面）。
+    // stdout 事件：start/stop/cancel/source/cursor/key/camdev/vbon/vbkey/vbtol/vbbg；
+    // stdin：q 退出；{"id","sec","stopping"} 更新计时。
+    static class RecBar
+    {
+        [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
+        [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        // DEBUGAFF（仅探针编译）：不设 WDA，截屏可见以核对渲染几何；正式编译恒排除录制
+        public static void Exclude(IntPtr h)
+        {
+#if DEBUGAFF
+#else
+            try { SetWindowDisplayAffinity(h, 0x11); } catch { /* Win10 2004 以下降级：选框画在录区外 */ }
+#endif
+        }
+        // 置顶但不抢激活（BringToFront 会偷焦点，选区相 Enter 会落不到 overlay）
+        public static void Top(IntPtr h) { try { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10); } catch { } }
+        static int I(string[] a, int i) { int v; return a.Length > i && int.TryParse(a[i], out v) ? v : 0; }
+
+        public static int Run(string[] a)
+        {
+            string mode = a.Length > 1 ? a[1] : "region";
+            var rect = new Rectangle(I(a, 2), I(a, 3), I(a, 4), I(a, 5));
+            var vs = SystemInformation.VirtualScreen;
+            var tool = new RecBarTool(mode, a);
+            tool.Emit = delegate(string s) { Console.WriteLine(s); };
+            Overlay ov = null;
+            RecBarFrame frame = null;
+            bool fullWant = false;
+            // 单一消息循环：嵌套 Application.Run 退出时 DisposeThreadWindows 会释放同线程全部窗体（工具栏被连带），
+            // 故 Overlay 无模式显示，在其 FormClosed 里过渡到录屏相。
+            Action<Rectangle> enterRec = delegate(Rectangle r)
+            {
+                frame = new RecBarFrame(vs, r);
+                frame.Show();
+                tool.EnterRec(r);
+                tool.Show();
+                RecBar.Top(tool.Handle);
+                Console.WriteLine("{\"ev\":\"start\",\"mode\":\"" + mode + "\",\"x\":" + r.X + ",\"y\":" + r.Y + ",\"w\":" + r.Width + ",\"h\":" + r.Height + "}");
+            };
+            tool.FullClicked = delegate
+            {
+                fullWant = true;
+                if (ov != null) { try { ov.Close(); } catch { } }
+            };
+            tool.FormClosed += delegate
+            {
+                if (ov != null) { try { ov.Close(); } catch { } }
+                if (frame != null) { try { frame.Close(); } catch { } }
+            };
+            var stdin = new Thread(delegate()
+            {
+                try
+                {
+                    while (true)
+                    {
+                        string line = Console.In.ReadLine();
+                        if (line == null) break;
+                        string t = line.Trim().TrimStart('﻿');
+                        if (t == "q") break;
+                        var m = System.Text.RegularExpressions.Regex.Match(t, "\"sec\"\\s*:\\s*([0-9.]+)");
+                        if (m.Success)
+                        {
+                            double sec;
+                            double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out sec);
+                            bool stopping = t.Contains("\"stopping\":true");
+                            var mi = System.Text.RegularExpressions.Regex.Match(t, "\"id\"\\s*:\\s*\"([^\"]+)\"");
+                            string id = mi.Success ? mi.Groups[1].Value : "";
+                            try { tool.BeginInvoke((MethodInvoker)delegate { tool.SetTimer(id, sec, stopping); }); } catch { }
+                        }
+                    }
+                }
+                catch { /* 管道断 */ }
+                try { tool.BeginInvoke((MethodInvoker)delegate { tool.Close(); }); } catch { }
+            });
+            stdin.IsBackground = true;
+            stdin.Start();
+
+            if (mode == "region")
+            {
+                // 两窗皆 TopMost；overlay 每次激活后 SetWindowPos(NOACTIVATE) 把工具栏置顶，不抢焦点（Enter 仍落 overlay）
+                ov = new Overlay(vs, false, true);
+                ov.Shown += delegate { RecBar.Top(tool.Handle); };
+                ov.Activated += delegate { RecBar.Top(tool.Handle); };
+                ov.FormClosed += delegate
+                {
+                    var res = ov.TakeResult();
+                    ov = null;
+                    if (res == null)
+                    {
+                        if (!fullWant) { Console.WriteLine("{\"ev\":\"cancel\"}"); tool.Close(); return; }
+                        POINT cp; GetCursorPos(out cp);
+                        enterRec(Screen.FromPoint(new Point(cp.X, cp.Y)).Bounds);
+                    }
+                    else enterRec(res.Rect);
+                };
+                tool.Show();
+                ov.Show();
+            }
+            else if (mode == "full")
+            {
+                enterRec(rect);
+            }
+            Application.Run(tool);
+            return 0;
+        }
+    }
+
+    // 持久选框：透明穿透置顶，红框画在录区外（affinity 失效时也录不进画面）。
+    sealed class RecBarFrame : Form
+    {
+        readonly Rectangle vs, rect;
+        readonly float k;
+        public RecBarFrame(Rectangle vs, Rectangle rect)
+        {
+            this.vs = vs;
+            this.rect = rect;
+            using (var dg = Graphics.FromHwnd(IntPtr.Zero)) k = dg.DpiX / 96f;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            Bounds = vs;
+            TopMost = true;
+            ShowInTaskbar = false;
+            BackColor = Color.Black;
+            TransparencyKey = Color.Black;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+        protected override CreateParams CreateParams
+        {
+            get { var cp = base.CreateParams; cp.ExStyle |= 0x20 | 0x80 | 0x08000000; return cp; }
+        }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); RecBar.Exclude(Handle); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            int m = (int)Math.Floor(4 * k + 0.5);
+            using (var pen = new Pen(Color.FromArgb(230, 255, 59, 48), (int)Math.Floor(3 * k + 0.5)))
+                e.Graphics.DrawRectangle(pen, rect.X - vs.X - m, rect.Y - vs.Y - m, rect.Width + 2 * m, rect.Height + 2 * m);
+        }
+    }
+
+    // 录屏工具栏：选区相同屏可见（设声音/提示/摄像头/全屏），录屏相计时+停止+提示实时开关。
+    sealed class RecBarTool : Form
+    {
+        public Action<string> Emit = delegate { };
+        public Action FullClicked = delegate { };
+        readonly string mode;
+        readonly float k;
+        readonly FlowLayoutPanel flow;
+        readonly Label lblTimer;
+        readonly ComboBox cmbSrc, cmbCam;
+        readonly CheckBox chkCur, chkKey, chkVb;
+        readonly TextBox txtKey, txtTol, txtBg;
+        readonly Button btnFull, btnStart, btnCancel, btnStop;
+        Rectangle anchor;
+        static readonly string[] SrcVals = { "system", "mic", "both", "none" };
+        int R(float x) { return (int)Math.Floor(x + 0.5f); }
+
+        public RecBarTool(string mode, string[] a)
+        {
+            this.mode = mode;
+            using (var dg = Graphics.FromHwnd(IntPtr.Zero)) k = dg.DpiX / 96f;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            TopMost = true;
+            ShowInTaskbar = false;
+            BackColor = Color.FromArgb(24, 28, 44);
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            Padding = new Padding(R(8 * k));
+            Font = new Font("Segoe UI", R(13 * k), FontStyle.Regular, GraphicsUnit.Pixel);
+            flow = new FlowLayoutPanel();
+            flow.AutoSize = true;
+            flow.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            flow.WrapContents = false;
+            flow.Dock = DockStyle.Fill;
+            flow.BackColor = BackColor;
+            Controls.Add(flow);
+
+            lblTimer = Add(new Label());
+            lblTimer.AutoSize = true;
+            lblTimer.ForeColor = Color.FromArgb(255, 120, 120);
+            lblTimer.Text = "0.0s";
+            lblTimer.Visible = false;
+            lblTimer.Font = new Font("Segoe UI", R(13 * k), FontStyle.Bold, GraphicsUnit.Pixel);
+            lblTimer.Margin = new Padding(R(6 * k), R(8 * k), R(6 * k), 0);
+
+            cmbSrc = Add(new ComboBox());
+            cmbSrc.DropDownStyle = ComboBoxStyle.DropDownList;
+            cmbSrc.FlatStyle = FlatStyle.Flat;
+            cmbSrc.BackColor = Color.FromArgb(40, 46, 66);
+            cmbSrc.ForeColor = Color.White;
+            cmbSrc.Width = R(110 * k);
+            cmbSrc.Items.AddRange(new object[] { "系统声音", "麦克风", "系统+麦克风", "无声" });
+            int si = Array.IndexOf(SrcVals, a.Length > 6 ? a[6] : "system");
+            cmbSrc.SelectedIndex = si >= 0 ? si : 0;
+            cmbSrc.SelectedIndexChanged += delegate { Emit("{\"ev\":\"source\",\"v\":\"" + SrcVals[cmbSrc.SelectedIndex] + "\"}"); };
+
+            chkCur = AddChk("光标高亮", a.Length > 7 && a[7] == "1");
+            chkCur.CheckedChanged += delegate { Emit("{\"ev\":\"cursor\",\"on\":" + (chkCur.Checked ? 1 : 0) + "}"); };
+            chkKey = AddChk("击键浮显", a.Length > 8 && a[8] == "1");
+            chkKey.CheckedChanged += delegate { Emit("{\"ev\":\"key\",\"on\":" + (chkKey.Checked ? 1 : 0) + "}"); };
+
+            cmbCam = Add(new ComboBox());
+            cmbCam.DropDownStyle = ComboBoxStyle.DropDownList;
+            cmbCam.FlatStyle = FlatStyle.Flat;
+            cmbCam.BackColor = Color.FromArgb(40, 46, 66);
+            cmbCam.ForeColor = Color.White;
+            cmbCam.Width = R(170 * k);
+            var cams = (a.Length > 14 ? a[14] : "").Split('\t');
+            foreach (var c in cams) if (c.Length > 0) cmbCam.Items.Add(c);
+            int ci = cmbCam.Items.IndexOf(a.Length > 9 ? a[9] : "");
+            cmbCam.SelectedIndex = ci >= 0 ? ci : (cmbCam.Items.Count > 0 ? 0 : -1);
+            cmbCam.SelectedIndexChanged += delegate { Emit("{\"ev\":\"camdev\",\"v\":\"" + JEsc(cmbCam.Text) + "\"}"); };
+            chkVb = AddChk("虚拟背景", a.Length > 10 && a[10] == "1");
+            chkVb.CheckedChanged += delegate { Emit("{\"ev\":\"vbon\",\"on\":" + (chkVb.Checked ? 1 : 0) + "}"); };
+            txtKey = AddTxt(a.Length > 11 ? a[11] : "#00FF00", R(70 * k));
+            txtKey.TextChanged += delegate { Emit("{\"ev\":\"vbkey\",\"v\":\"" + JEsc(txtKey.Text) + "\"}"); };
+            var lblTol = Add(new Label());
+            lblTol.Text = "容差";
+            lblTol.ForeColor = Color.White;
+            lblTol.AutoSize = true;
+            lblTol.Margin = new Padding(R(6 * k), R(8 * k), 0, 0);
+            txtTol = AddTxt(a.Length > 12 ? a[12] : "30", R(40 * k));
+            txtTol.TextChanged += delegate { Emit("{\"ev\":\"vbtol\",\"v\":\"" + JEsc(txtTol.Text) + "\"}"); };
+            txtBg = AddTxt(a.Length > 13 ? a[13] : "", R(140 * k));
+            txtBg.TextChanged += delegate { Emit("{\"ev\":\"vbbg\",\"v\":\"" + JEsc(txtBg.Text) + "\"}"); };
+
+            btnFull = AddBtn("全屏", false);
+            btnFull.Click += delegate { FullClicked(); };
+            btnStart = AddBtn("开始", false);
+            btnStart.Click += delegate
+            {
+                EnterRec(Rectangle.Empty);
+                Emit("{\"ev\":\"start\",\"mode\":\"camera\",\"x\":0,\"y\":0,\"w\":0,\"h\":0}");
+            };
+            btnCancel = AddBtn("取消", false);
+            btnCancel.Click += delegate { Emit("{\"ev\":\"cancel\"}"); Close(); };
+            btnStop = AddBtn("停止", true);
+            btnStop.Click += delegate { Emit("{\"ev\":\"stop\"}"); };
+            btnStop.Visible = false;
+
+            bool cam = mode == "camera";
+            cmbCam.Visible = cam; chkVb.Visible = cam; txtKey.Visible = cam;
+            lblTol.Visible = cam; txtTol.Visible = cam; txtBg.Visible = cam;
+            btnFull.Visible = mode == "region";
+            btnStart.Visible = cam;
+        }
+
+        T Add<T>(T c) where T : Control { c.Margin = new Padding(R(4 * k)); flow.Controls.Add(c); return c; }
+        CheckBox AddChk(string text, bool on)
+        {
+            var c = Add(new CheckBox());
+            c.Text = text; c.ForeColor = Color.White; c.AutoSize = true; c.Checked = on;
+            c.Margin = new Padding(R(6 * k), R(8 * k), R(4 * k), 0);
+            return c;
+        }
+        TextBox AddTxt(string text, int w)
+        {
+            var t = Add(new TextBox());
+            t.Text = text; t.Width = w;
+            t.BackColor = Color.FromArgb(40, 46, 66); t.ForeColor = Color.White;
+            t.BorderStyle = BorderStyle.FixedSingle;
+            return t;
+        }
+        Button AddBtn(string text, bool danger)
+        {
+            var b = Add(new Button());
+            b.Text = text; b.AutoSize = true;
+            b.FlatStyle = FlatStyle.Flat;
+            b.BackColor = danger ? Color.FromArgb(200, 60, 50) : Color.FromArgb(52, 60, 84);
+            b.ForeColor = Color.White;
+            b.FlatAppearance.BorderSize = 0;
+            return b;
+        }
+
+        public void EnterRec(Rectangle r)
+        {
+            lblTimer.Visible = true;
+            btnStop.Visible = true;
+            btnCancel.Visible = false;
+            btnFull.Visible = false;
+            btnStart.Visible = false;
+            cmbSrc.Enabled = false;
+            cmbCam.Enabled = false; chkVb.Enabled = false;
+            txtKey.Enabled = false; txtTol.Enabled = false; txtBg.Enabled = false;
+            Place(r);
+        }
+        public void SetTimer(string id, double sec, bool stopping)
+        {
+            lblTimer.Text = (id.Length > 0 ? id + " · " : "") + sec.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "s" + (stopping ? "（停止中）" : "");
+        }
+        // 工具栏定位：选区下方（放不下上方/区内顶部）；无选区（camera/选区相）光标屏右上。affinity 保证录不进。
+        public void Place(Rectangle r)
+        {
+            anchor = r;
+            var vs = SystemInformation.VirtualScreen;
+            int w = Width, h = Height;
+            int x, y;
+            if (r.Width > 0)
+            {
+                x = Math.Max(vs.X, Math.Min(r.X, vs.Right - w));
+                y = r.Bottom + R(8 * k);
+                if (y + h > vs.Bottom) y = r.Y - h - R(8 * k);
+                if (y < vs.Y) y = Math.Min(r.Y + R(8 * k), vs.Bottom - h);
+            }
+            else
+            {
+                var mb = Screen.FromPoint(MousePosition).Bounds;
+                x = mb.Right - w - R(12 * k);
+                y = mb.Y + R(12 * k);
+            }
+            Location = new Point(Math.Max(vs.X, x), Math.Max(vs.Y, y));
+        }
+        protected override void OnShown(EventArgs e) { base.OnShown(e); Place(anchor); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); RecBar.Exclude(Handle); }
+        protected override bool ShowWithoutActivation { get { return true; } }
+    }
+
     sealed class Overlay : Form
     {
         readonly Rectangle vs;
@@ -1299,6 +1625,12 @@ static class ScreenCap
         public SelectResult Run()
         {
             Application.Run(this);
+            return TakeResult();
+        }
+
+        // 无模式用法（recbar）：FormClosed 后取结果，避免嵌套消息循环
+        public SelectResult TakeResult()
+        {
             if (!done || !sel.HasValue) return null;
             return new SelectResult { Rect = sel.Value, Image = resultImage };
         }

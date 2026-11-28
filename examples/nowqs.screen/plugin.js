@@ -231,6 +231,13 @@ function stopRec() {
   if (rec.micChild) { try { rec.micChild.stdin.write('q\n') } catch { /* 已退出 */ } }
   stopOverlay(rec)
   stopMouse(rec)
+  stopBar(rec)
+}
+
+// 录屏工具栏/选框进程：stdin q 优雅退出；500ms 推计时（id/sec/stopping）。
+function stopBar(mine) {
+  if (mine.barTimer) { clearInterval(mine.barTimer); mine.barTimer = null }
+  if (mine.barChild) { try { mine.barChild.stdin.write('q\n') } catch { /* 已退出 */ } }
 }
 
 // 录屏覆盖层（光标高亮/击键浮显，偏好默认关）：透明穿透置顶窗，gdigrab 原样录进画面；
@@ -619,7 +626,7 @@ function cleanRecTemps() {
 // 启动录屏：gdigrab 物理像素选区（offset 可负=副屏），libx264 ultrafast，宽高强制偶数。
 // camera=dshow 摄像头（请求 1280×720，虚拟背景可选 colorkey 抠像+背景色/图）。
 // system/both 画面先写临时 mp4：system 音频并行抓 PCM，both 再并行麦克风 PCM，全部结束后混流登记；mic/none 单进程直写。
-function startRec(rect, mode) {
+function startRec(rect, mode, barChild) {
   const camera = mode === 'camera'
   const w = camera ? 1280 : Math.max(2, rect.w & ~1) // yuv420p 要求偶数宽高
   const h = camera ? 720 : Math.max(2, rect.h & ~1)
@@ -645,9 +652,10 @@ function startRec(rect, mode) {
     tempPcm: needSys ? path.join(REC_DIR, id + '.pcm') : null,
     tempMicPcm: source === 'both' ? path.join(REC_DIR, id + '.mic.pcm') : null,
     videoDone: false, audioDone: !needSys, micDone: source !== 'both', muxing: false,
+    barChild: barChild || null, barTimer: null,
   }
   const videoArgs = camera ? cameraVideoArgs() : [
-    '-hide_banner', '-loglevel', 'error',
+    '-hide_banner', '-loglevel', 'error', '-y',
     '-f', 'gdigrab', '-framerate', '30',
     '-offset_x', String(rect.x), '-offset_y', String(rect.y),
     '-video_size', `${w}x${h}`, '-i', 'desktop',
@@ -661,12 +669,19 @@ function startRec(rect, mode) {
   rec = mine
   startOverlay(mine)
   if (!camera) startMouseTrack(mine, rect)
+  if (mine.barChild) {
+    mine.barTimer = setInterval(() => {
+      if (rec !== mine || !mine.barChild) return
+      try { mine.barChild.stdin.write(JSON.stringify({ id: mine.id, sec: (now() - mine.startedAt) / 1000, stopping: mine.stopping }) + '\n') } catch { /* 已退出 */ }
+    }, 500)
+  }
   child.stderr.on('data', (d) => { mine.err += String(d) })
   child.on('error', (e) => {
     if (rec !== mine) return
     rec = null
     stopOverlay(mine)
     stopMouse(mine)
+    stopBar(mine)
     log('ffmpeg 启动失败：' + e.message)
     toast('录屏失败：未找到 ffmpeg，请安装并加入 PATH（' + e.message + '）')
   })
@@ -695,7 +710,7 @@ function cameraVideoArgs() {
   if (!devs.length) throw new Error('未找到摄像头设备（检查连接或是否被占用）')
   const want = String(state.prefs.camDevice || '')
   const dev = devs.indexOf(want) >= 0 ? want : devs[0]
-  const args = ['-hide_banner', '-loglevel', 'error', '-f', 'dshow', '-framerate', '30', '-video_size', '1280x720', '-i', 'video=' + dev]
+  const args = ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'dshow', '-framerate', '30', '-video_size', '1280x720', '-i', 'video=' + dev]
   const p = state.prefs
   if (p.vbOn) {
     const key = /^#[0-9a-fA-F]{6}$/.test(p.vbKey || '') ? p.vbKey.replace('#', '0x') : '0x00FF00'
@@ -720,7 +735,7 @@ function cameraVideoArgs() {
 // both 的麦克风路：dshow → 原始 s16le 48k 立体声 PCM；停止后与系统 PCM amix（itsoffset 各自补偿启动延迟）。
 function startMicCapture(mine, device) {
   const m = spawn('ffmpeg', [
-    '-hide_banner', '-loglevel', 'error',
+    '-hide_banner', '-loglevel', 'error', '-y',
     '-f', 'dshow', '-i', 'audio=' + device,
     '-f', 's16le', '-ar', '48000', '-ac', '2', mine.tempMicPcm,
   ], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
@@ -783,6 +798,7 @@ function finishRec(mine) {
   if (rec !== mine || !mine.videoDone || !mine.audioDone || !mine.micDone || mine.muxing) return
   stopOverlay(mine)
   stopMouse(mine)
+  stopBar(mine)
   const outPath = path.join(REC_DIR, mine.file)
   const videoPath = mine.tempVideo || outPath
   let bytes = 0
@@ -827,7 +843,7 @@ function finishRec(mine) {
   }
   mine.muxing = true
   const off = (t) => clamp((t - mine.startedAt) / 1000, 0, 2).toFixed(3)
-  const args = ['-hide_banner', '-loglevel', 'error', '-i', videoPath]
+  const args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', videoPath]
   const maps = ['-map', '0:v']
   let filter = ''
   let audio = 'none'
@@ -868,35 +884,75 @@ function finishRec(mine) {
   })
 }
 
-// 录屏选区流程：selectadj 松开不关窗（F2 精调/自定义大小、方向键、手柄、Enter 确认）；bounds 取光标所在屏；camera 直录摄像头。
+// 录屏流程 v0.92：recbar 原生工具栏（声音/录屏提示/摄像头设置/全屏/开始/停止/计时）+ 持久选框（gdigrab 录不到）。
+// region 复用 Overlay 选区（工具栏同屏可见），Enter/全屏 确认后工具栏发 start 自动开录；full 直接开录；camera 工具栏「开始」。
+// 工具栏事件回写偏好（source/cursor/key/camdev/vb*）；提示开关录屏中实时重启覆盖层；stop→stopRec；cancel/Esc→busy 释放。
+let barChild = null
 function recordFlow(mode) {
   if (rec) throw new Error('已有录屏正在进行，请先「停止」')
   if (busy) throw new Error('已有截屏/选区正在进行，请先完成或取消（Esc）')
   busy = true
-  if (mode === 'camera') {
-    try {
-      const r = startRec(null, 'camera')
+  const cams = mode === 'camera' ? listVideoDevices() : []
+  if (mode === 'camera' && !cams.length) { busy = false; throw new Error('未找到摄像头设备（检查连接或是否被占用）') }
+  const launch = (rect) => {
+    const exe = ensureExe()
+    const p = state.prefs
+    const child = spawn(exe, [
+      'recbar', mode, String(rect ? rect.x : 0), String(rect ? rect.y : 0), String(rect ? rect.w : 0), String(rect ? rect.h : 0),
+      recSource(), p.cursorHint ? '1' : '0', p.keyHint ? '1' : '0', String(p.camDevice || ''), p.vbOn ? '1' : '0',
+      String(p.vbKey || '#00FF00'), String(Math.round((Number(p.vbTol) || 0.3) * 100)), String(p.vbBg || ''), cams.join('\t'),
+    ], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+    barChild = child
+    const rl = readline.createInterface({ input: child.stdout, terminal: false })
+    rl.on('line', (line) => {
+      let j = null
+      try { j = JSON.parse(line) } catch { return }
+      if (!j || !j.ev) return
+      if (j.ev === 'start') {
+        busy = false
+        try {
+          const r = startRec(mode === 'camera' ? null : { x: j.x, y: j.y, w: j.w, h: j.h }, mode, child)
+          toast(`🎬 录屏已开始 ${r.id}（${mode === 'camera' ? '摄像头' : j.w + '×' + j.h}，${sourceLabel(r.source)}），工具栏「停止」结束`)
+        } catch (e) {
+          log('录屏启动失败：' + e.message)
+          toast('录屏失败：' + e.message)
+          try { child.stdin.write('q\n') } catch { /* 已退出 */ }
+        }
+      } else if (j.ev === 'cancel') busy = false
+      else if (j.ev === 'stop') stopRec()
+      else if (j.ev === 'source') { if (REC_SOURCES.indexOf(j.v) >= 0) { state.prefs.recSource = j.v; save() } }
+      else if (j.ev === 'cursor' || j.ev === 'key') {
+        state.prefs[j.ev === 'cursor' ? 'cursorHint' : 'keyHint'] = !!j.on
+        save()
+        if (rec) { stopOverlay(rec); rec.overlayChild = null; startOverlay(rec) }
+      } else if (j.ev === 'camdev') { state.prefs.camDevice = String(j.v || ''); save() }
+      else if (j.ev === 'vbon') { state.prefs.vbOn = !!j.on; save() }
+      else if (j.ev === 'vbkey') { state.prefs.vbKey = String(j.v || ''); save() }
+      else if (j.ev === 'vbtol') { const n = Number(j.v); if (Number.isFinite(n)) { state.prefs.vbTol = clamp(n / 100, 0.05, 1); save() } }
+      else if (j.ev === 'vbbg') { state.prefs.vbBg = String(j.v || ''); save() }
+    })
+    child.on('error', (e) => {
+      if (barChild === child) barChild = null
       busy = false
-      return `录屏已开始 ${r.id}（摄像头，${sourceLabel(r.source)}），点「停止」结束`
-    } catch (e) { busy = false; throw e }
+      log('录屏工具栏启动失败：' + e.message)
+      toast('录屏工具栏启动失败：' + e.message)
+    })
+    child.on('close', () => {
+      if (barChild === child) barChild = null
+      if (rec && rec.barChild === child) rec.barChild = null
+      busy = false
+    })
   }
   if (mode === 'full') {
     return runExe(['bounds'], 5000).then((m) => {
-      busy = false
-      const r = startRec(m, 'full')
-      return `录屏已开始 ${r.id}（${m.w}×${m.h}，${sourceLabel(r.source)}），点「停止」结束`
+      launch(m)
+      return '录屏已开始（全屏，声音/提示/停止见录屏工具栏）'
     }).catch((e) => { busy = false; throw e })
   }
-  runExe(['selectadj'], 0).then((m) => {
-    busy = false
-    if (m.cancel) return
-    startRec(m, 'region')
-  }).catch((e) => {
-    busy = false
-    log('录屏选区失败：' + e.message)
-    toast('录屏失败：' + e.message)
-  })
-  return '选区覆盖层已启动：拖拽选择要录屏的区域，松开后 F2 精调/自定义大小、方向键移动、手柄缩放、Enter 确认；Esc 或右键取消'
+  launch(null)
+  return mode === 'camera'
+    ? '摄像头工具栏已启动：设备/虚拟背景/声音/提示在工具栏设置，「开始」录制、「取消」放弃'
+    : '选区覆盖层已启动：拖拽选择要录屏的区域，松开后 F2 精调/自定义大小、方向键移动、手柄缩放、Enter 确认；工具栏可设声音/提示/全屏；Esc 或右键取消'
 }
 
 // ---------- 以图搜图（百度 graph 直传，失败兜底复制+引擎页） ----------
@@ -1184,7 +1240,7 @@ const handlers = {
     return s ? `已在资源管理器中定位 ${s.id}` : '已打开截屏文件夹'
   },
 
-  // 录屏：ffmpeg gdigrab 画面 + 声音（recSource：system/mic/both/none）。region 选区异步立即返回（F2 精调）；full 光标所在屏；camera 摄像头。
+  // 录屏：ffmpeg gdigrab 画面 + 声音（recSource：system/mic/both/none）+ recbar 工具栏/持久选框。region 选区异步立即返回（F2 精调）；full 光标所在屏；camera 工具栏开始。
   screen_record(a) {
     return recordFlow(parseRecMode(a))
   },
@@ -1195,7 +1251,7 @@ const handlers = {
     return '正在停止录屏，完成后气泡通知并登记到列表'
   },
 
-  // 录屏开关（快捷键动作）：进行中=停止，否则全屏开始（声音来源随面板偏好 recSource）
+  // 录屏开关（快捷键动作）：进行中=停止，否则全屏开始+工具栏（声音来源随偏好 recSource）
   screen_record_toggle() {
     if (rec) {
       if (!rec.stopping) stopRec()
