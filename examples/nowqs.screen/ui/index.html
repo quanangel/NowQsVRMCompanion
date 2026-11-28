@@ -118,7 +118,7 @@
       <div class="hint" style="margin-top:8px">录屏（声音来源见顶部下拉）</div>
       <div id="rec-list"></div>
     </div>
-    <div class="hint">区域截屏：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化；Ctrl+Z 撤销、方向键微调选区、Shift+方向键 ×10、F2 输入四则运算式精调 X/Y/W/H（+10、*2、100+20，首位运算符相对当前值）），回车确认、Esc/右键取消；工具栏竖排于选区右侧（色块/线宽/圆角/羽化点开弹层），放大镜实时显示坐标与像素色值（未选区时同样可用，单击即复制色值），顶部信息栏显示选区坐标与尺寸；「框选后」可设确认即自动识字/翻译/复制/贴图；「滚动截屏」选区松开后自动滚动拼接长图（竖/横/对角的下拉，到底自动停）；全屏截屏：光标所在屏幕。「贴图」浮动窗：滚轮缩放、双击 1:1/适应、滑杆调可见度；「识字」离线 OCR；「翻译」识别后送入翻译窗口；「搜图」上传百度识图（失败自动复制图片并开引擎页手动粘贴）；「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟；声音来源：系统/麦克风/系统+麦克风同录/无声；区域录屏选区松开后 F2 精调/自定义大小、Enter 确认；「摄像头」录摄像头，可开虚拟背景（抠像色/容差/背景色或图片路径）；「录屏提示」光标高亮环+点击脉冲、击键浮显（透明覆盖层录进画面，钩子只读、击键不写盘，默认关）</div>
+    <div class="hint">区域截屏：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化；Ctrl+Z 撤销、方向键微调选区、Shift+方向键 ×10、F2 输入四则运算式精调 X/Y/W/H（+10、*2、100+20，首位运算符相对当前值）），回车确认、Esc/右键取消；工具栏竖排于选区右侧（色块/线宽/圆角/羽化点开弹层），放大镜实时显示坐标与像素色值（未选区时同样可用，单击即复制色值），顶部信息栏显示选区坐标与尺寸；「框选后」可设确认即自动识字/翻译/复制/贴图；「滚动截屏」选区松开后自动滚动拼接长图（竖/横/对角的下拉，到底自动停）；全屏截屏：光标所在屏幕。「贴图」浮动窗：滚轮缩放、双击 1:1/适应、滑杆调可见度；「识字」离线 OCR；「翻译」识别后送入翻译窗口；「搜图」上传百度识图（失败自动复制图片并开引擎页手动粘贴）；「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟；声音来源：系统/麦克风/系统+麦克风同录/无声；区域录屏选区松开后 F2 精调/自定义大小、Enter 确认；「摄像头」录摄像头，可开虚拟背景（抠像色/容差/背景色或图片路径）；「录屏提示」光标高亮环+点击脉冲、击键浮显（透明覆盖层录进画面，钩子只读、击键不写盘，默认关）；录屏列表「编辑」=预览/±1帧逐帧/存帧/时间+画面裁剪/变速（音画同步）/导出 MP4/WebM/GIF/WebP/APNG/AVIF</div>
   </section>
 
   <!-- 贴图窗口 -->
@@ -149,6 +149,37 @@
     </div>
     <textarea id="ocr-text" spellcheck="false" placeholder="识别结果"></textarea>
     <div class="hint" style="margin-top:6px">可直接编辑后复制/翻译；离线 OCR 跟随系统语言包，小字/艺术字可能有误差</div>
+  </section>
+
+  <!-- 编辑窗口 -->
+  <section id="page-edit" hidden>
+    <div class="bar">
+      <button id="ed-back">关闭</button>
+      <span class="hint" id="ed-title"></span>
+    </div>
+    <video id="ed-video" preload="metadata" style="width:100%;max-height:360px;background:#000"></video>
+    <div class="bar">
+      <button id="ed-play">播放</button>
+      <button id="ed-prev" title="上一帧（1/30s）">-1帧</button>
+      <button id="ed-next" title="下一帧（1/30s）">+1帧</button>
+      <span class="hint" id="ed-time">0.00 / 0.00s</span>
+      <input type="range" id="ed-seek" min="0" max="1000" value="0" style="flex:1" title="时间轴">
+      <button id="ed-frame" title="当前帧存为截屏">存帧</button>
+    </div>
+    <div class="row">时间裁剪
+      <button id="ed-in" title="当前时间设为入点">设入点</button><input type="number" id="ed-start" step="0.1" min="0" value="0" style="width:70px">
+      → <button id="ed-out" title="当前时间设为出点">设出点</button><input type="number" id="ed-end" step="0.1" min="0" style="width:70px"> 秒
+    </div>
+    <div class="row">画面裁剪 x<input type="number" id="ed-cx" min="0" value="0" style="width:64px"> y<input type="number" id="ed-cy" min="0" value="0" style="width:64px"> w<input type="number" id="ed-cw" min="0" value="0" style="width:64px"> h<input type="number" id="ed-ch" min="0" value="0" style="width:64px">
+      <button id="ed-crop-clear">清除</button><span class="hint">0=不裁</span>
+    </div>
+    <div class="row">变速
+      <select id="ed-speed"><option>0.25</option><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option><option>3</option><option>4</option></select>
+      格式 <select id="ed-format"><option value="mp4">MP4</option><option value="webm">WebM</option><option value="gif">GIF</option><option value="webp">WebP</option><option value="apng">APNG</option><option value="avif">AVIF</option></select>
+      <span id="ed-anim-opts" hidden>帧率<input type="number" id="ed-fps" min="1" max="30" value="12" style="width:50px"> 宽<input type="number" id="ed-width" min="16" max="1920" value="640" style="width:64px"></span>
+    </div>
+    <div class="row"><button id="ed-export" class="primary">导出</button><span class="hint" id="ed-prog"></span></div>
+    <div class="hint">预览走本地回环流（Range _seek）；±1帧逐帧查看、存帧登记为截屏；入/出点=时间裁剪、x/y/w/h=画面裁剪（自动偶数）；变速 setpts+atempo 链保音画同步；动图格式（GIF/WebP/APNG/AVIF）默认 12fps 宽 640 无声；导出异步、进度见此，完成登记录屏列表</div>
   </section>
 
 <script>
@@ -245,8 +276,9 @@ function renderRecs() {
   const list = board.recordings || []
   $('rec-section').hidden = !list.length
   $('rec-list').innerHTML = list.map((r) =>
-    `<div class="row"><span class="txt">${esc(r.id)} · ${r.w}×${r.h} · ${(r.durationMs / 1000).toFixed(1)}s · ${AUDIO_LABEL[r.audio] || '🔇无声'} · ${fmt(r.createdAt)}</span>` +
+    `<div class="row"><span class="txt">${esc(r.id)} · ${r.w}×${r.h} · ${(r.durationMs / 1000).toFixed(1)}s · ${AUDIO_LABEL[r.audio] || '🔇无声'}${r.format && r.format !== 'mp4' ? ' · ' + esc(r.format.toUpperCase()) : ''} · ${fmt(r.createdAt)}</span>` +
     `<button data-act="play" data-id="${esc(r.id)}">播放</button>` +
+    `<button data-act="edit" data-id="${esc(r.id)}" title="预览/逐帧/裁剪/变速/多格式导出">编辑</button>` +
     `<button data-act="folder" data-id="${esc(r.id)}">文件夹</button>` +
     `<button data-act="del" data-id="${esc(r.id)}" class="danger">删除</button></div>`
   ).join('')
@@ -283,6 +315,7 @@ async function refresh() {
     renderRec()
     renderRecs()
     renderCam()
+    if (route.page === 'edit') renderEditProg()
     $('auto-pin').checked = board.prefs.autoPin !== false
     const aa = board.prefs.autoAction || 'none'
     for (const k of ['none', 'ocr', 'translate', 'copy', 'pin']) $('aa-' + k).classList.toggle('on', aa === k)
@@ -369,6 +402,7 @@ $('rec-list').addEventListener('click', async (e) => {
   const id = b.dataset.id
   try {
     if (b.dataset.act === 'play') { const t = await invoke('screen_record_play', { id }); post({ type: 'toast', text: t }) }
+    if (b.dataset.act === 'edit') { await invoke('screen_record_edit', { id }) }
     if (b.dataset.act === 'folder') { await invoke('screen_folder', { id }) }
     if (b.dataset.act === 'del') { await invoke('screen_record_delete', { id }); await refresh() }
   } catch (err) { showErr(err) }
@@ -483,8 +517,73 @@ $('ocr-pin').addEventListener('click', async () => {
   try { await invoke('screen_pin', { id: route.id }) } catch (e) { showErr(e) }
 })
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && (route.page === 'pin' || route.page === 'ocr')) post({ type: 'close' })
+  if (e.key === 'Escape' && (route.page === 'pin' || route.page === 'ocr' || route.page === 'edit')) post({ type: 'close' })
 })
+
+// ---------- 编辑器（预览/逐帧/裁剪/变速/导出） ----------
+let edInfo = null
+let edSeeking = false
+let edLast = ''
+function edDur() {
+  const v = $('ed-video')
+  return Number.isFinite(v.duration) && v.duration > 0 ? v.duration : (edInfo ? edInfo.duration : 0)
+}
+function edSyncTime() {
+  const v = $('ed-video')
+  $('ed-time').textContent = `${v.currentTime.toFixed(2)} / ${edDur().toFixed(2)}s`
+  if (!edSeeking) $('ed-seek').value = String(Math.round(v.currentTime / Math.max(0.01, edDur()) * 1000))
+  $('ed-play').textContent = v.paused ? '播放' : '暂停'
+}
+async function loadEdit() {
+  edInfo = JSON.parse(await invoke('screen_record_info', { id: route.id }))
+  $('ed-title').textContent = `${edInfo.id} · ${edInfo.w}×${edInfo.h} · ${edInfo.duration}s · ${AUDIO_LABEL[edInfo.audio] || '🔇无声'} · ${edInfo.format}`
+  $('ed-video').src = edInfo.url
+  $('ed-start').value = '0'
+  $('ed-end').value = String(edInfo.duration)
+  for (const k of ['ed-cx', 'ed-cy', 'ed-cw', 'ed-ch']) $(k).value = '0'
+  $('ed-prog').textContent = ''
+  edLast = ''
+}
+function wireEdit() {
+  const v = $('ed-video')
+  v.addEventListener('loadedmetadata', () => {
+    edSyncTime()
+    if (Number($('ed-end').value) === (edInfo ? edInfo.duration : 0)) $('ed-end').value = edDur().toFixed(2)
+  })
+  v.addEventListener('timeupdate', edSyncTime)
+  v.addEventListener('play', edSyncTime)
+  v.addEventListener('pause', edSyncTime)
+  v.addEventListener('error', () => showErr('预览加载失败（媒体服务未就绪或文件缺失）'))
+  $('ed-play').addEventListener('click', () => { if (v.paused) void v.play(); else v.pause() })
+  $('ed-prev').addEventListener('click', () => { v.pause(); v.currentTime = Math.max(0, v.currentTime - 1 / 30) })
+  $('ed-next').addEventListener('click', () => { v.pause(); v.currentTime = Math.min(edDur(), v.currentTime + 1 / 30) })
+  $('ed-seek').addEventListener('input', () => { edSeeking = true; v.currentTime = Number($('ed-seek').value) / 1000 * edDur() })
+  $('ed-seek').addEventListener('change', () => { edSeeking = false })
+  $('ed-in').addEventListener('click', () => { $('ed-start').value = v.currentTime.toFixed(2) })
+  $('ed-out').addEventListener('click', () => { $('ed-end').value = v.currentTime.toFixed(2) })
+  $('ed-frame').addEventListener('click', async () => {
+    try { const t = await invoke('screen_record_frame', { id: route.id, t: v.currentTime }); post({ type: 'toast', text: t }) } catch (e) { showErr(e) }
+  })
+  $('ed-crop-clear').addEventListener('click', () => { for (const k of ['ed-cx', 'ed-cy', 'ed-cw', 'ed-ch']) $(k).value = '0' })
+  $('ed-format').addEventListener('change', () => { $('ed-anim-opts').hidden = ['mp4', 'webm'].indexOf($('ed-format').value) >= 0 })
+  $('ed-export').addEventListener('click', async () => {
+    try {
+      const crop = { x: Number($('ed-cx').value) || 0, y: Number($('ed-cy').value) || 0, w: Number($('ed-cw').value) || 0, h: Number($('ed-ch').value) || 0 }
+      const t = await invoke('screen_record_export', {
+        id: route.id, start: Number($('ed-start').value) || 0, end: Number($('ed-end').value) || edDur(),
+        speed: Number($('ed-speed').value), crop, format: $('ed-format').value,
+        fps: Number($('ed-fps').value) || 12, width: Number($('ed-width').value) || 0,
+      })
+      post({ type: 'toast', text: t })
+    } catch (e) { showErr(e) }
+  })
+  $('ed-back').addEventListener('click', () => post({ type: 'close' }))
+}
+function renderEditProg() {
+  const ex = board.exporting
+  if (ex) { edLast = ex.id; $('ed-prog').textContent = `导出中 ${ex.id}（${ex.format}）${ex.pct}%` }
+  else if (edLast) { $('ed-prog').textContent = `导出完成 ${edLast}，已登记录屏列表`; edLast = '' }
+}
 
 // ---------- 置顶 / 启动 ----------
 async function togglePin() {
@@ -508,6 +607,19 @@ async function boot(d) {
   $('page-list').hidden = route.page !== 'list'
   $('page-pin').hidden = route.page !== 'pin'
   $('page-ocr').hidden = route.page !== 'ocr'
+  $('page-edit').hidden = route.page !== 'edit'
+  if (route.page === 'edit') {
+    postPin(pinned)
+    try {
+      board = JSON.parse(await invoke('screen_board'))
+      if (!board.prefs) board.prefs = {}
+      wireEdit()
+      post({ type: 'title', text: `编辑 · ${route.id}` })
+      await loadEdit()
+    } catch (e) { showErr(e) }
+    setInterval(() => { void refresh() }, 1000)
+    return
+  }
   if (route.page === 'pin') {
     postPin(pinned)
     try {

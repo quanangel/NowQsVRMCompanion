@@ -10,6 +10,7 @@ const readline = require('readline')
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
+const http = require('http')
 const { spawn, spawnSync } = require('child_process')
 
 const DATA_DIR = path.join(
@@ -288,6 +289,159 @@ function probeSize(file) {
     if (m) return { w: Number(m[1]), h: Number(m[2]) }
   } catch { /* ffprobe 不可用 */ }
   return null
+}
+
+// 容器时长（秒，编辑器入出点/进度用）；ffprobe 缺失回退登记时长。
+function probeDuration(file) {
+  try {
+    const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8', timeout: 5000, windowsHide: true })
+    const n = Number(String(r.stdout || '').trim())
+    if (Number.isFinite(n) && n > 0) return n
+  } catch { /* ffprobe 不可用 */ }
+  return 0
+}
+
+// ---------- 编辑器媒体服务：仅 127.0.0.1 + 登记文件白名单 + Range（video _seek） ----------
+const MIME = { mp4: 'video/mp4', webm: 'video/webm', gif: 'image/gif', webp: 'image/webp', apng: 'image/apng', avif: 'image/avif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' }
+let mediaPort = 0
+function startMediaServer() {
+  const srv = http.createServer((req, res) => {
+    try {
+      const m = /^\/media\/([vs]\d+\.[a-z0-9]+)$/.exec(String(req.url || '').split('?')[0])
+      if (!m) { res.writeHead(404); res.end(); return }
+      const name = m[1]
+      const isRec = name[0] === 'v'
+      const entry = isRec ? state.recordings.find((r) => r.file === name) : state.shots.find((s) => s.file === name)
+      if (!entry) { res.writeHead(404); res.end(); return }
+      const file = path.join(isRec ? REC_DIR : SHOTS_DIR, name)
+      const st = fs.statSync(file)
+      const type = MIME[path.extname(name).slice(1)] || 'application/octet-stream'
+      const range = req.headers.range
+      if (range) {
+        const mm = /bytes=(\d*)-(\d*)/.exec(range)
+        let s0 = mm && mm[1] ? Number(mm[1]) : 0
+        let e0 = mm && mm[2] ? Number(mm[2]) : st.size - 1
+        if (mm && !mm[1] && mm[2]) { s0 = Math.max(0, st.size - Number(mm[2])); e0 = st.size - 1 }
+        if (s0 >= st.size) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); res.end(); return }
+        e0 = Math.min(e0, st.size - 1)
+        res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${s0}-${e0}/${st.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': e0 - s0 + 1 })
+        fs.createReadStream(file, { start: s0, end: e0 }).pipe(res)
+      } else {
+        res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': st.size })
+        fs.createReadStream(file).pipe(res)
+      }
+    } catch { try { res.writeHead(500); res.end() } catch { /* 已断 */ } }
+  })
+  srv.on('error', () => { mediaPort = 0 })
+  srv.listen(0, '127.0.0.1', () => { mediaPort = srv.address().port })
+}
+function mediaUrl(r) { return mediaPort ? `http://127.0.0.1:${mediaPort}/media/${r.file}` : '' }
+
+// ---------- 录屏导出：时间裁剪+空间裁剪+变速（atempo 链保音画同步）+六格式 ----------
+const EXPORT_FORMATS = ['mp4', 'webm', 'gif', 'webp', 'apng', 'avif']
+let exportJob = null
+// atempo 单实例 0.5-2：倍速分解为链（4=2*2、0.25=0.5*0.5、3=2*1.5）
+function atempoChain(speed) {
+  const f = []
+  let s = speed
+  while (s > 2) { f.push(2); s /= 2 }
+  while (s < 0.5) { f.push(0.5); s /= 0.5 }
+  if (Math.abs(s - 1) > 1e-6) f.push(Math.round(s * 10000) / 10000)
+  return f
+}
+function exportRec(r, a) {
+  const format = String(a.format || 'mp4')
+  if (EXPORT_FORMATS.indexOf(format) < 0) throw new Error('format 仅支持 ' + EXPORT_FORMATS.join('/'))
+  const dur = probeDuration(recPath(r)) || r.durationMs / 1000
+  const start = clamp(Number(a.start) || 0, 0, Math.max(0, dur - 0.1))
+  const end = clamp(Number(a.end) || dur, start + 0.1, dur)
+  const speed = clamp(Number(a.speed) || 1, 0.25, 4)
+  const anim = format !== 'mp4' && format !== 'webm'
+  const fps = clamp(Math.round(Number(a.fps) || 12), 1, 30)
+  let width = Math.round(Number(a.width) || 0)
+  if (anim) width = width > 0 ? clamp(width, 16, 1920) : 640
+  let crop = null
+  if (a.crop && typeof a.crop === 'object') {
+    const cx = Math.round(Number(a.crop.x) || 0), cy = Math.round(Number(a.crop.y) || 0)
+    const cw = Math.round(Number(a.crop.w) || 0), ch = Math.round(Number(a.crop.h) || 0)
+    if (cw >= 2 && ch >= 2) {
+      const x = clamp(cx, 0, r.w - 2) & ~1, y = clamp(cy, 0, r.h - 2) & ~1
+      crop = { x, y, w: Math.min(cw, r.w - x) & ~1, h: Math.min(ch, r.h - y) & ~1 }
+      if (crop.w < 2 || crop.h < 2) crop = null
+    }
+  }
+  const id = 'v' + state.vseq++
+  const file = id + '.' + format
+  const outPath = path.join(REC_DIR, file)
+  const seg = end - start
+  const outDur = seg / speed
+  const hasAudio = !!r.audio && r.audio !== 'none' && !anim
+  const vf = []
+  if (crop) vf.push(`crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`)
+  if (Math.abs(speed - 1) > 1e-6) vf.push(`setpts=PTS/${speed}`)
+  if (anim) vf.push(`fps=${fps}`, `scale=${width}:-2:flags=lanczos`)
+  else vf.push('scale=trunc(iw/2)*2:trunc(ih/2)*2')
+  let filter = '[0:v]' + vf.join(',')
+  const maps = ['-map', '[vout]']
+  if (format === 'gif') {
+    filter += ',split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5[vout]'
+  } else {
+    filter += '[vout]'
+  }
+  const enc = {
+    mp4: ['-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart'],
+    webm: ['-c:v', 'libvpx-vp9', '-crf', '32', '-b:v', '0', '-deadline', 'good', '-cpu-used', '4', '-pix_fmt', 'yuv420p'],
+    gif: ['-c:v', 'gif', '-loop', '0'],
+    webp: ['-c:v', 'libwebp_anim', '-lossless', '0', '-q:v', '60', '-loop', '0'],
+    apng: ['-c:v', 'apng', '-plays', '0', '-f', 'apng'],
+    avif: ['-c:v', 'libaom-av1', '-crf', '30', '-cpu-used', '6', '-pix_fmt', 'yuv420p', '-f', 'avif'],
+  }[format]
+  const args = ['-hide_banner', '-nostats', '-progress', 'pipe:1', '-ss', start.toFixed(3), '-t', seg.toFixed(3), '-i', recPath(r)]
+  if (hasAudio) {
+    const af = atempoChain(speed).map((v) => `atempo=${v}`)
+    if (af.length) { filter += ';[0:a]' + af.join(',') + '[aout]'; maps.push('-map', '[aout]') } else maps.push('-map', '0:a')
+    enc.push(...(format === 'webm' ? ['-c:a', 'libopus', '-b:a', '128k'] : ['-c:a', 'aac', '-b:a', '192k']))
+  } else {
+    args.push('-an')
+  }
+  args.push('-filter_complex', filter, ...maps, ...enc, '-y', outPath)
+  const child = spawn('ffmpeg', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  exportJob = { id, srcId: r.id, format, pct: 0 }
+  let err = ''
+  child.stderr.on('data', (d) => { err += String(d) })
+  child.stdout.on('data', (d) => {
+    const s = String(d)
+    const mu = /out_time_us=(\d+)/.exec(s)
+    const mm = /out_time_ms=(\d+)/.exec(s)
+    const us = mu ? Number(mu[1]) : (mm ? Number(mm[1]) * 1000 : 0)
+    if (us && exportJob && exportJob.id === id) exportJob.pct = Math.round(clamp(us / 1e6 / outDur, 0, 1) * 100)
+  })
+  child.on('error', (e) => {
+    exportJob = null
+    log('导出启动失败：' + e.message)
+    toast('导出失败：' + e.message)
+  })
+  child.on('close', (code) => {
+    if (!exportJob || exportJob.id !== id) return
+    exportJob = null
+    let bytes = 0
+    try { bytes = fs.statSync(outPath).size } catch { /* 未生成 */ }
+    if (code !== 0 || bytes <= 100) {
+      try { fs.unlinkSync(outPath) } catch { /* 无 */ }
+      log('导出失败：' + err.slice(-300))
+      toast('导出失败：' + (err.trim().slice(-160) || 'ffmpeg code=' + code))
+      return
+    }
+    const sz = probeSize(outPath)
+    const nr = {
+      id, file, w: sz ? sz.w : (crop ? crop.w : r.w), h: sz ? sz.h : (crop ? crop.h : r.h),
+      mode: 'edit', audio: hasAudio ? r.audio : 'none', format,
+      createdAt: now(), durationMs: Math.round(outDur * 1000), bytes,
+    }
+    registerRec(nr)
+    toast(`✂️ 导出完成 ${id}（${format}，${outDur.toFixed(1)}s，${nr.w}×${nr.h}）`)
+  })
+  return { id, format, outDur }
 }
 
 // 孤儿临时文件（崩溃/强杀残留）：启动时无进行中录屏，*.video.mp4 / *.pcm 可安全清
@@ -883,6 +1037,50 @@ const handlers = {
     return `已用默认播放器打开 ${r.id}`
   },
 
+  // 编辑器子页（预览走本地媒体服务 Range 流）
+  screen_record_edit(a) {
+    const r = findRec(String(a.id || a._raw || ''))
+    if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)
+    send({
+      id: outSeq++,
+      method: 'open',
+      params: { page: 'edit', kind: 'rec', id: r.id, title: `编辑 · ${r.id}`, width: 960, height: 780 },
+    })
+    return `已打开编辑器 ${r.id}`
+  },
+
+  screen_record_info(a) {
+    const r = findRec(String(a.id || a._raw || ''))
+    if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)
+    const dur = probeDuration(recPath(r)) || r.durationMs / 1000
+    return JSON.stringify({ id: r.id, file: r.file, w: r.w, h: r.h, audio: r.audio || 'none', format: r.format || 'mp4', duration: Math.round(dur * 1000) / 1000, url: mediaUrl(r) })
+  },
+
+  // 当前帧存为截屏（逐帧操作：-ss 精确抽帧登记 shots）
+  screen_record_frame(a) {
+    const r = findRec(String(a.id || a._raw || ''))
+    if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)
+    const dur = probeDuration(recPath(r)) || r.durationMs / 1000
+    const t = clamp(Number(a.t) || 0, 0, Math.max(0, dur - 0.05))
+    fs.mkdirSync(SHOTS_DIR, { recursive: true })
+    const out = path.join(SHOTS_DIR, 's' + state.seq + '.png')
+    const rr = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', t.toFixed(3), '-i', recPath(r), '-frames:v', '1', '-y', out], { encoding: 'utf8', timeout: 20000, windowsHide: true })
+    if (rr.status !== 0 || !fs.existsSync(out)) throw new Error('抽帧失败：' + String(rr.stderr || '').slice(-160))
+    const sz = probeSize(out) || { w: r.w, h: r.h }
+    const s = registerShot({ x: 0, y: 0, w: sz.w, h: sz.h, scale: 1, fmt: 'png', path: out, bytes: fs.statSync(out).size })
+    toast(`🎞 已存帧 ${r.id}@${t.toFixed(2)}s → ${s.id}`)
+    return `已存当前帧为截屏 ${s.id}（${t.toFixed(2)}s，${s.w}×${s.h}）`
+  },
+
+  // 导出：时间裁剪 start/end + 空间裁剪 crop + 变速 speed（atempo 音画同步）+ 六格式；异步进度见 board.exporting
+  screen_record_export(a) {
+    if (exportJob) throw new Error('已有导出正在进行，请等待完成')
+    const r = findRec(String(a.id || a._raw || ''))
+    if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)
+    const j = exportRec(r, a)
+    return `导出已开始 ${j.id}（${j.format}，${j.outDur.toFixed(1)}s），完成气泡通知并登记列表`
+  },
+
   screen_record_delete(a) {
     const id = String(a.id || a._raw || '')
     const i = state.recordings.findIndex((x) => x.id === id)
@@ -964,6 +1162,8 @@ const handlers = {
     return JSON.stringify({
       ...state,
       recording: rec ? { id: rec.id, w: rec.w, h: rec.h, mode: rec.mode, source: rec.source, startedAt: rec.startedAt, stopping: rec.stopping } : null,
+      mediaPort,
+      exporting: exportJob ? { id: exportJob.id, srcId: exportJob.srcId, format: exportJob.format, pct: exportJob.pct } : null,
     })
   },
 }
@@ -980,6 +1180,7 @@ rl.on('line', (line) => {
     load()
     fs.mkdirSync(SHOTS_DIR, { recursive: true })
     cleanRecTemps()
+    startMediaServer()
     send({ id: msg.id, result: { ok: true } })
     return
   }
