@@ -545,7 +545,7 @@ function captureFlow(mode, after, verb, annotate) {
     log('选区截屏失败：' + e.message)
     toast('截屏失败：' + e.message)
   })
-  if (annotate) return '选区覆盖层已启动：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克，8 色 3 线宽；Ctrl+Z 撤销、方向键微调选区），回车确认（移动工具下双击亦可），Esc/右键取消'
+  if (annotate) return '选区覆盖层已启动：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化弹层；Ctrl+Z 撤销、方向键微调选区），回车确认（移动工具下双击亦可），Esc/右键取消'
   return `选区覆盖层已启动：拖拽选择要${verb || '截屏'}的区域，Esc 或右键取消`
 }
 

@@ -587,14 +587,52 @@ static class ScreenCap
     abstract class Anno
     {
         public abstract void Draw(Graphics g, Point selOrigin, Bitmap bg, Point vsOrigin);
+
+        // 羽化：按到边缘距离线性衰减 alpha（遮罩软边）
+        protected static void ApplyFeather(Bitmap bmp, int feather)
+        {
+            if (feather <= 0) return;
+            int w = bmp.Width, h = bmp.Height;
+            var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            int stride = data.Stride;
+            byte[] buf = new byte[stride * h];
+            Marshal.Copy(data.Scan0, buf, 0, buf.Length);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int d = Math.Min(Math.Min(x, w - 1 - x), Math.Min(y, h - 1 - y));
+                    if (d >= feather) continue;
+                    int a = (int)(255.0 * d / feather);
+                    int idx = y * stride + x * 4 + 3;
+                    if (buf[idx] > a) buf[idx] = (byte)a;
+                }
+            Marshal.Copy(buf, 0, data.Scan0, buf.Length);
+            bmp.UnlockBits(data);
+        }
     }
 
     sealed class RectAnno : Anno
     {
-        public Rectangle r; public Color c; public int w;
+        public Rectangle r; public Color c; public int w; public int rad;
         public override void Draw(Graphics g, Point selOrigin, Bitmap bg, Point vsOrigin)
         {
-            using (var p = new Pen(c, w)) g.DrawRectangle(p, r);
+            using (var p = new Pen(c, w))
+            {
+                if (rad > 0)
+                {
+                    int d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
+                    using (var path = new GraphicsPath())
+                    {
+                        path.AddArc(r.X, r.Y, d, d, 180, 90);
+                        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+                        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+                        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+                        path.CloseFigure();
+                        g.DrawPath(p, path);
+                    }
+                }
+                else g.DrawRectangle(p, r);
+            }
         }
     }
 
@@ -655,34 +693,75 @@ static class ScreenCap
 
     sealed class MosaicAnno : Anno
     {
-        public Rectangle r;
+        public Rectangle r; public int feather;
         public override void Draw(Graphics g, Point selOrigin, Bitmap bg, Point vsOrigin)
         {
+            if (r.Width <= 0 || r.Height <= 0) return;
             var src = new Rectangle(selOrigin.X + r.X - vsOrigin.X, selOrigin.Y + r.Y - vsOrigin.Y, r.Width, r.Height);
             src.Intersect(new Rectangle(0, 0, bg.Width, bg.Height));
             if (src.Width <= 0 || src.Height <= 0) return;
             int block = Math.Max(6, Math.Min(r.Width, r.Height) / 8);
             int sw = Math.Max(1, r.Width / block), sh = Math.Max(1, r.Height / block);
-            using (var small = new Bitmap(sw, sh))
+            using (var full = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppArgb))
             {
-                using (var sg = Graphics.FromImage(small))
+                using (var small = new Bitmap(sw, sh))
                 {
-                    sg.InterpolationMode = InterpolationMode.NearestNeighbor;
-                    sg.PixelOffsetMode = PixelOffsetMode.Half;
-                    sg.DrawImage(bg, new Rectangle(0, 0, sw, sh), src, GraphicsUnit.Pixel);
+                    using (var sg = Graphics.FromImage(small))
+                    {
+                        sg.InterpolationMode = InterpolationMode.NearestNeighbor;
+                        sg.PixelOffsetMode = PixelOffsetMode.Half;
+                        sg.DrawImage(bg, new Rectangle(0, 0, sw, sh), src, GraphicsUnit.Pixel);
+                    }
+                    using (var fg = Graphics.FromImage(full))
+                    {
+                        fg.InterpolationMode = InterpolationMode.NearestNeighbor;
+                        fg.PixelOffsetMode = PixelOffsetMode.Half;
+                        fg.DrawImage(small, new Rectangle(0, 0, r.Width, r.Height));
+                    }
                 }
-                var oldI = g.InterpolationMode; var oldP = g.PixelOffsetMode;
-                g.InterpolationMode = InterpolationMode.NearestNeighbor;
-                g.PixelOffsetMode = PixelOffsetMode.Half;
-                g.DrawImage(small, r);
-                g.InterpolationMode = oldI; g.PixelOffsetMode = oldP;
+                ApplyFeather(full, feather);
+                g.DrawImage(full, r);
+            }
+        }
+    }
+
+    sealed class BlurAnno : Anno
+    {
+        public Rectangle r; public int feather;
+        public override void Draw(Graphics g, Point selOrigin, Bitmap bg, Point vsOrigin)
+        {
+            if (r.Width <= 0 || r.Height <= 0) return;
+            var src = new Rectangle(selOrigin.X + r.X - vsOrigin.X, selOrigin.Y + r.Y - vsOrigin.Y, r.Width, r.Height);
+            src.Intersect(new Rectangle(0, 0, bg.Width, bg.Height));
+            if (src.Width <= 0 || src.Height <= 0) return;
+            using (var full = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppArgb))
+            {
+                using (var fg = Graphics.FromImage(full))
+                    fg.DrawImage(bg, new Rectangle(0, 0, r.Width, r.Height), src, GraphicsUnit.Pixel);
+                // 降采样再放大（双线性）≈ 高斯模糊
+                int tw = Math.Max(1, r.Width / 8), th = Math.Max(1, r.Height / 8);
+                using (var tmp = new Bitmap(tw, th))
+                {
+                    using (var tg = Graphics.FromImage(tmp))
+                    {
+                        tg.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                        tg.DrawImage(full, new Rectangle(0, 0, tw, th), new Rectangle(0, 0, r.Width, r.Height), GraphicsUnit.Pixel);
+                    }
+                    using (var fg2 = Graphics.FromImage(full))
+                    {
+                        fg2.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                        fg2.DrawImage(tmp, new Rectangle(0, 0, r.Width, r.Height), new Rectangle(0, 0, tw, th), GraphicsUnit.Pixel);
+                    }
+                }
+                ApplyFeather(full, feather);
+                g.DrawImage(full, r);
             }
         }
     }
 
     sealed class ToolbarBtn
     {
-        public int kind;   // 0 工具 1 颜色 2 线宽 3 撤销 4 确认 5 取消 6 色块弹层触发 7 线宽弹层触发
+        public int kind;   // 0 工具 1 颜色 2 线宽 3 撤销 4 确认 5 取消 6 色块 7 线宽 8 圆角 9 羽化(弹层触发) 10 圆角档 11 羽化档
         public int index;
         public Rectangle rect;
     }
@@ -700,11 +779,17 @@ static class ScreenCap
         Bitmap resultImage;
 
         readonly List<Anno> annos = new List<Anno>();
-        int tool;          // 0 移动 1 矩形 2 椭圆 3 箭头 4 画笔 5 文字 6 马赛克
+        int tool;          // 0 移动 1 矩形 2 椭圆 3 箭头 4 画笔 5 文字 6 马赛克 7 取色器 8 模糊
         int colorIdx;      // 默认红
         int widthIdx = 1;  // 默认 4px
+        int radiusIdx;     // 圆角档
+        int featherIdx;    // 羽化档
         bool colorOpen;    // 颜色弹层
         bool widthOpen;    // 线宽弹层
+        bool radiusOpen;   // 圆角弹层
+        bool featherOpen;  // 羽化弹层
+        bool useCustom;    // 取色器吸取的自定义色
+        Color customColor;
         Anno drawing;
         int dragMode;      // 0 无 1 新选区 2 移动 3 缩放 4 绘制
         int resizeHandle;
@@ -723,11 +808,16 @@ static class ScreenCap
         };
         static readonly int[] Widths = { 2, 4, 8 };
         static readonly int[] TextPx = { 14, 20, 28 };
+        static readonly int[] RadiusPx = { 0, 6, 12, 24 };
+        static readonly int[] FeatherPx = { 0, 4, 8, 16 };
         // 工具栏/手柄尺寸按 DPI 缩放（物理像素），逻辑基准再放大一档保证 4K 高 DPI 下可读
         readonly float k;
         readonly int PAD, CELL, SEP, TBH, TBW, BTN, GAP, HANDLE, iconW, COLGAP, MAGCZ;
         const int MAGN = 13; // 放大镜源像素格数（奇数）
         static int R(float x) { return (int)Math.Floor(x + 0.5f); }
+        Color CurColor() { return useCustom ? customColor : Colors[colorIdx]; }
+        int CurRadius() { return R(RadiusPx[radiusIdx] * k); }
+        int CurFeather() { return R(FeatherPx[featherIdx] * k); }
 
         public Overlay(Rectangle vs, bool annotate)
         {
@@ -738,9 +828,9 @@ static class ScreenCap
             BTN = R(32 * k); GAP = R(8 * k); HANDLE = R(5 * k);
             COLGAP = R(6 * k); MAGCZ = R(9 * k);
             iconW = Math.Max(2, R(2 * k));
-            // eSearch 风格竖排双列：左操作列(取消/确认/撤销) + 右工具列(7工具+分隔+色/宽弹层触发)
+            // eSearch 风格竖排双列：左操作列(取消/确认/撤销) + 右工具列(9工具+分隔+色/宽/圆角/羽化弹层触发)
             TBW = 2 * (CELL + 2 * PAD) + COLGAP;
-            TBH = 2 * PAD + 9 * CELL + SEP;
+            TBH = 2 * PAD + 13 * CELL + SEP;
             bg = new Bitmap(vs.Width, vs.Height);
             using (var g = Graphics.FromImage(bg)) g.CopyFromScreen(vs.X, vs.Y, 0, 0, bg.Size);
             FormBorderStyle = FormBorderStyle.None;
@@ -807,8 +897,8 @@ static class ScreenCap
             if (editing)
             {
                 // 点弹层/工具栏以外区域先收起弹层
-                if ((colorOpen || widthOpen) && !PopContains(mouse) && !ToolbarRect().Contains(mouse))
-                { colorOpen = false; widthOpen = false; Invalidate(); }
+                if ((colorOpen || widthOpen || radiusOpen || featherOpen) && !PopContains(mouse) && !ToolbarRect().Contains(mouse))
+                { ClosePops(); Invalidate(); }
                 var btn = ToolbarHit(mouse);
                 if (btn != null) { ToolbarAction(btn); return; }
                 int h = HandleHit(mouse);
@@ -816,6 +906,13 @@ static class ScreenCap
                 {
                     dragMode = 3; resizeHandle = h; dragStart = scr; dragOrigSel = sel.Value;
                     return;
+                }
+                if (tool == 7) // 取色器：吸取光标像素为当前色
+                {
+                    int px = Math.Max(0, Math.Min(bg.Width - 1, scr.X - vs.X));
+                    int py = Math.Max(0, Math.Min(bg.Height - 1, scr.Y - vs.Y));
+                    customColor = bg.GetPixel(px, py); useCustom = true;
+                    Invalidate(); return;
                 }
                 if (sel.HasValue && sel.Value.Contains(scr))
                 {
@@ -962,8 +1059,8 @@ static class ScreenCap
         void BeginDraw(Point scr)
         {
             var loc = new Point(scr.X - sel.Value.X, scr.Y - sel.Value.Y);
-            var c = Colors[colorIdx]; var w = Widths[widthIdx];
-            if (tool == 1) drawing = new RectAnno { r = new Rectangle(loc.X, loc.Y, 0, 0), c = c, w = w };
+            var c = CurColor(); var w = Widths[widthIdx];
+            if (tool == 1) drawing = new RectAnno { r = new Rectangle(loc.X, loc.Y, 0, 0), c = c, w = w, rad = CurRadius() };
             else if (tool == 2) drawing = new EllipseAnno { r = new Rectangle(loc.X, loc.Y, 0, 0), c = c, w = w };
             else if (tool == 3) drawing = new ArrowAnno { a = loc, b = loc, c = c, w = w };
             else if (tool == 4)
@@ -972,7 +1069,8 @@ static class ScreenCap
                 pa.pts.Add(loc);
                 drawing = pa;
             }
-            else if (tool == 6) drawing = new MosaicAnno { r = new Rectangle(loc.X, loc.Y, 0, 0) };
+            else if (tool == 6) drawing = new MosaicAnno { r = new Rectangle(loc.X, loc.Y, 0, 0), feather = CurFeather() };
+            else if (tool == 8) drawing = new BlurAnno { r = new Rectangle(loc.X, loc.Y, 0, 0), feather = CurFeather() };
         }
 
         void UpdateDraw(Point scr)
@@ -993,6 +1091,8 @@ static class ScreenCap
             }
             var ma = drawing as MosaicAnno;
             if (ma != null) { ma.r = DragRect(ma.r.Location, loc); return; }
+            var ba = drawing as BlurAnno;
+            if (ba != null) { ba.r = DragRect(ba.r.Location, loc); return; }
         }
 
         static Rectangle DragRect(Point anchor, Point cur)
@@ -1009,6 +1109,7 @@ static class ScreenCap
             var aa = a as ArrowAnno; if (aa != null) return Math.Abs(aa.b.X - aa.a.X) + Math.Abs(aa.b.Y - aa.a.Y) >= 4;
             var pa = a as PenAnno; if (pa != null) return pa.pts.Count >= 2;
             var ma = a as MosaicAnno; if (ma != null) return ma.r.Width >= 6 && ma.r.Height >= 6;
+            var ba = a as BlurAnno; if (ba != null) return ba.r.Width >= 3 && ba.r.Height >= 3;
             return true;
         }
 
@@ -1022,7 +1123,7 @@ static class ScreenCap
         void StartText(Point scr)
         {
             tbPos = scr;
-            tbColor = Colors[colorIdx];
+            tbColor = CurColor();
             tbPx = TextPx[widthIdx];
             tb = new TextBox();
             tb.BorderStyle = BorderStyle.FixedSingle;
@@ -1091,10 +1192,12 @@ static class ScreenCap
             list.Add(new ToolbarBtn { kind = 4, index = 0, rect = new Rectangle(ax + off, y + off, BTN, BTN) }); y += CELL;
             list.Add(new ToolbarBtn { kind = 3, index = 0, rect = new Rectangle(ax + off, y + off, BTN, BTN) });
             y = tr.Y + PAD;
-            for (int i = 0; i < 7; i++) { list.Add(new ToolbarBtn { kind = 0, index = i, rect = new Rectangle(tx + off, y + off, BTN, BTN) }); y += CELL; }
+            for (int i = 0; i < 9; i++) { list.Add(new ToolbarBtn { kind = 0, index = i, rect = new Rectangle(tx + off, y + off, BTN, BTN) }); y += CELL; }
             y += SEP;
             list.Add(new ToolbarBtn { kind = 6, index = 0, rect = new Rectangle(tx + off, y + off, BTN, BTN) }); y += CELL;
-            list.Add(new ToolbarBtn { kind = 7, index = 0, rect = new Rectangle(tx + off, y + off, BTN, BTN) });
+            list.Add(new ToolbarBtn { kind = 7, index = 0, rect = new Rectangle(tx + off, y + off, BTN, BTN) }); y += CELL;
+            list.Add(new ToolbarBtn { kind = 8, index = 0, rect = new Rectangle(tx + off, y + off, BTN, BTN) }); y += CELL;
+            list.Add(new ToolbarBtn { kind = 9, index = 0, rect = new Rectangle(tx + off, y + off, BTN, BTN) });
             return list;
         }
 
@@ -1106,7 +1209,7 @@ static class ScreenCap
             int x = tr.X - w - GAP;
             if (x < 0) x = tr.Right + GAP;
             if (x + w > Width) x = Math.Max(0, Width - w);
-            int y = tr.Y + PAD + 7 * CELL + SEP;
+            int y = tr.Y + PAD + 9 * CELL + SEP;
             if (y + h > Height) y = Math.Max(0, Height - h);
             return new Rectangle(x, y, w, h);
         }
@@ -1118,7 +1221,31 @@ static class ScreenCap
             int x = tr.X - w - GAP;
             if (x < 0) x = tr.Right + GAP;
             if (x + w > Width) x = Math.Max(0, Width - w);
-            int y = tr.Y + PAD + 8 * CELL + SEP;
+            int y = tr.Y + PAD + 10 * CELL + SEP;
+            if (y + h > Height) y = Math.Max(0, Height - h);
+            return new Rectangle(x, y, w, h);
+        }
+
+        Rectangle RadiusPopRect()
+        {
+            var tr = ToolbarRect();
+            int w = 2 * PAD + CELL, h = 2 * PAD + 4 * CELL;
+            int x = tr.X - w - GAP;
+            if (x < 0) x = tr.Right + GAP;
+            if (x + w > Width) x = Math.Max(0, Width - w);
+            int y = tr.Y + PAD + 11 * CELL + SEP;
+            if (y + h > Height) y = Math.Max(0, Height - h);
+            return new Rectangle(x, y, w, h);
+        }
+
+        Rectangle FeatherPopRect()
+        {
+            var tr = ToolbarRect();
+            int w = 2 * PAD + CELL, h = 2 * PAD + 4 * CELL;
+            int x = tr.X - w - GAP;
+            if (x < 0) x = tr.Right + GAP;
+            if (x + w > Width) x = Math.Max(0, Width - w);
+            int y = tr.Y + PAD + 12 * CELL + SEP;
             if (y + h > Height) y = Math.Max(0, Height - h);
             return new Rectangle(x, y, w, h);
         }
@@ -1139,12 +1266,25 @@ static class ScreenCap
                 for (int i = 0; i < 3; i++)
                     list.Add(new ToolbarBtn { kind = 2, index = i, rect = new Rectangle(p.X + PAD + off, p.Y + PAD + i * CELL + off, BTN, BTN) });
             }
+            if (radiusOpen)
+            {
+                var p = RadiusPopRect();
+                for (int i = 0; i < 4; i++)
+                    list.Add(new ToolbarBtn { kind = 10, index = i, rect = new Rectangle(p.X + PAD + off, p.Y + PAD + i * CELL + off, BTN, BTN) });
+            }
+            if (featherOpen)
+            {
+                var p = FeatherPopRect();
+                for (int i = 0; i < 4; i++)
+                    list.Add(new ToolbarBtn { kind = 11, index = i, rect = new Rectangle(p.X + PAD + off, p.Y + PAD + i * CELL + off, BTN, BTN) });
+            }
             return list;
         }
 
         bool PopContains(Point m)
         {
-            return (colorOpen && ColorPopRect().Contains(m)) || (widthOpen && WidthPopRect().Contains(m));
+            return (colorOpen && ColorPopRect().Contains(m)) || (widthOpen && WidthPopRect().Contains(m))
+                || (radiusOpen && RadiusPopRect().Contains(m)) || (featherOpen && FeatherPopRect().Contains(m));
         }
 
         ToolbarBtn ToolbarHit(Point m)
@@ -1156,16 +1296,22 @@ static class ScreenCap
             return null;
         }
 
+        void ClosePops() { colorOpen = false; widthOpen = false; radiusOpen = false; featherOpen = false; }
+
         void ToolbarAction(ToolbarBtn b)
         {
-            if (b.kind == 0) { tool = b.index; colorOpen = false; widthOpen = false; }
-            else if (b.kind == 1) { colorIdx = b.index; colorOpen = false; }
+            if (b.kind == 0) { tool = b.index; ClosePops(); }
+            else if (b.kind == 1) { colorIdx = b.index; useCustom = false; colorOpen = false; }
             else if (b.kind == 2) { widthIdx = b.index; widthOpen = false; }
             else if (b.kind == 3) Undo();
             else if (b.kind == 4) Confirm();
             else if (b.kind == 5) Close();
-            else if (b.kind == 6) { colorOpen = !colorOpen; widthOpen = false; }
-            else if (b.kind == 7) { widthOpen = !widthOpen; colorOpen = false; }
+            else if (b.kind == 6) { bool o = colorOpen; ClosePops(); colorOpen = !o; }
+            else if (b.kind == 7) { bool o = widthOpen; ClosePops(); widthOpen = !o; }
+            else if (b.kind == 8) { bool o = radiusOpen; ClosePops(); radiusOpen = !o; }
+            else if (b.kind == 9) { bool o = featherOpen; ClosePops(); featherOpen = !o; }
+            else if (b.kind == 10) { radiusIdx = b.index; radiusOpen = false; }
+            else if (b.kind == 11) { featherIdx = b.index; featherOpen = false; }
             Invalidate();
         }
 
@@ -1281,6 +1427,8 @@ static class ScreenCap
             foreach (var b in ToolbarLayout()) PaintBtn(gr, b);
             if (colorOpen) FillRound(gr, ColorPopRect(), R(8 * k), Color.FromArgb(235, 24, 28, 44));
             if (widthOpen) FillRound(gr, WidthPopRect(), R(8 * k), Color.FromArgb(235, 24, 28, 44));
+            if (radiusOpen) FillRound(gr, RadiusPopRect(), R(8 * k), Color.FromArgb(235, 24, 28, 44));
+            if (featherOpen) FillRound(gr, FeatherPopRect(), R(8 * k), Color.FromArgb(235, 24, 28, 44));
             foreach (var b in PopLayout()) PaintBtn(gr, b);
         }
 
@@ -1355,7 +1503,8 @@ static class ScreenCap
             // 归一化坐标→按钮矩形，图标随按钮尺寸缩放（不再硬编码 28px 偏移）
             Func<float, float, PointF> P = delegate(float nx, float ny) { return new PointF(r.X + nx * W, r.Y + ny * H); };
             Func<float, float, float, float, RectangleF> RF = delegate(float nx, float ny, float nw, float nh) { return new RectangleF(r.X + nx * W, r.Y + ny * H, nw * W, nh * H); };
-            bool active = (b.kind == 0 && tool == b.index) || (b.kind == 6 && colorOpen) || (b.kind == 7 && widthOpen);
+            bool active = (b.kind == 0 && tool == b.index) || (b.kind == 6 && colorOpen) || (b.kind == 7 && widthOpen)
+                || (b.kind == 8 && radiusOpen) || (b.kind == 9 && featherOpen);
             if (active)
             {
                 using (var ab = new SolidBrush(Color.FromArgb(90, 80, 140, 255)))
@@ -1402,6 +1551,20 @@ static class ScreenCap
                                     gr.FillRectangle(br, RF(0.214f + xx * 0.214f, 0.214f + yy * 0.214f, 0.179f, 0.179f));
                             }
                     }
+                    else if (b.index == 7) // 取色器：滴管
+                    {
+                        gr.DrawLine(pen, P(0.32f, 0.68f), P(0.6f, 0.4f));
+                        gr.DrawEllipse(pen, RF(0.55f, 0.18f, 0.27f, 0.27f));
+                        using (var br = new SolidBrush(pen.Color))
+                            gr.FillPolygon(br, new PointF[] { P(0.22f, 0.78f), P(0.36f, 0.66f), P(0.3f, 0.6f) });
+                    }
+                    else if (b.index == 8) // 模糊：柔化方块
+                    {
+                        var rr = RF(0.25f, 0.25f, 0.5f, 0.5f);
+                        gr.DrawRectangle(pen, rr.X, rr.Y, rr.Width, rr.Height);
+                        using (var gp = new Pen(Color.FromArgb(120, 235, 240, 250), Math.Max(1, R(3 * k))))
+                        { var r2 = RF(0.36f, 0.36f, 0.28f, 0.28f); gr.DrawRectangle(gp, r2.X, r2.Y, r2.Width, r2.Height); }
+                    }
                 }
                 else if (b.kind == 1)
                 {
@@ -1447,7 +1610,7 @@ static class ScreenCap
                 else if (b.kind == 6) // 色块（当前颜色）→ 点开颜色弹层
                 {
                     var rr = RF(0.2f, 0.2f, 0.6f, 0.6f);
-                    using (var br = new SolidBrush(Colors[colorIdx])) gr.FillRectangle(br, rr);
+                    using (var br = new SolidBrush(CurColor())) gr.FillRectangle(br, rr);
                     using (var wp = new Pen(Color.White, Math.Max(1, R(1 * k))))
                         gr.DrawRectangle(wp, rr.X, rr.Y, rr.Width, rr.Height);
                 }
@@ -1461,6 +1624,69 @@ static class ScreenCap
                     float mw = Math.Max(2, Widths[widthIdx] * 0.6f * k);
                     using (var mp2 = new Pen(Color.FromArgb(230, 235, 240, 250), mw))
                         gr.DrawLine(mp2, P(0.25f, 0.5f), P(0.75f, 0.5f));
+                }
+                else if (b.kind == 8) // 圆角触发：圆角方框
+                {
+                    var rr = RF(0.22f, 0.22f, 0.56f, 0.56f);
+                    int d = (int)(Math.Min(rr.Width, rr.Height) * 0.4f);
+                    using (var path = new GraphicsPath())
+                    {
+                        path.AddArc(rr.X, rr.Y, d, d, 180, 90);
+                        path.AddArc(rr.Right - d, rr.Y, d, d, 270, 90);
+                        path.AddArc(rr.Right - d, rr.Bottom - d, d, d, 0, 90);
+                        path.AddArc(rr.X, rr.Bottom - d, d, d, 90, 90);
+                        path.CloseFigure();
+                        gr.DrawPath(pen, path);
+                    }
+                }
+                else if (b.kind == 9) // 羽化触发：软边渐变方块
+                {
+                    var rr = RF(0.22f, 0.22f, 0.56f, 0.56f);
+                    using (var path = new GraphicsPath())
+                    {
+                        path.AddRectangle(rr);
+                        using (var pgb = new PathGradientBrush(path))
+                        {
+                            pgb.CenterColor = Color.FromArgb(230, 235, 240, 250);
+                            pgb.SurroundColors = new Color[] { Color.FromArgb(0, 235, 240, 250) };
+                            gr.FillPath(pgb, path);
+                        }
+                    }
+                }
+                else if (b.kind == 10) // 圆角档：圆角程度示意
+                {
+                    var rr = RF(0.22f, 0.22f, 0.56f, 0.56f);
+                    int d = (int)(Math.Min(rr.Width, rr.Height) * 0.5f * RadiusPx[b.index] / 24f);
+                    if (d > 0)
+                    {
+                        using (var path = new GraphicsPath())
+                        {
+                            path.AddArc(rr.X, rr.Y, d, d, 180, 90);
+                            path.AddArc(rr.Right - d, rr.Y, d, d, 270, 90);
+                            path.AddArc(rr.Right - d, rr.Bottom - d, d, d, 0, 90);
+                            path.AddArc(rr.X, rr.Bottom - d, d, d, 90, 90);
+                            path.CloseFigure();
+                            gr.DrawPath(pen, path);
+                        }
+                    }
+                    else gr.DrawRectangle(pen, rr.X, rr.Y, rr.Width, rr.Height);
+                    if (radiusIdx == b.index) gr.DrawRectangle(Pens.White, r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2);
+                }
+                else if (b.kind == 11) // 羽化档：软边程度示意
+                {
+                    var rr = RF(0.22f, 0.22f, 0.56f, 0.56f);
+                    int sa = (int)(255 * (1 - FeatherPx[b.index] / 16f));
+                    using (var path = new GraphicsPath())
+                    {
+                        path.AddRectangle(rr);
+                        using (var pgb = new PathGradientBrush(path))
+                        {
+                            pgb.CenterColor = Color.FromArgb(230, 235, 240, 250);
+                            pgb.SurroundColors = new Color[] { Color.FromArgb(sa, 235, 240, 250) };
+                            gr.FillPath(pgb, path);
+                        }
+                    }
+                    if (featherIdx == b.index) gr.DrawRectangle(Pens.White, r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2);
                 }
             }
         }
