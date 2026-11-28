@@ -7,6 +7,7 @@ import type { PluginInfo } from '../bindings/nowqsvrmcompanion/models'
 const pluginId = new URLSearchParams(window.location.search).get('plugin') ?? ''
 const plugin = ref<PluginInfo | null>(null)
 const values = reactive<Record<string, string>>({})
+const actionValues = reactive<Record<string, string>>({})
 const busy = ref(false)
 const note = ref('')
 const error = ref('')
@@ -30,6 +31,9 @@ async function load() {
     for (const f of plugin.value.configFields ?? []) {
       const current = plugin.value.config?.[f.key] ?? ''
       values[f.key] = f.secret && current === 'encrypted' ? '' : current
+    }
+    for (const a of plugin.value.shortcutActions ?? []) {
+      actionValues[a.id] = a.accelerator ?? ''
     }
   } catch (e) {
     error.value = `读取插件失败：${e}`
@@ -63,7 +67,12 @@ async function save() {
       await PluginService.SavePluginConfig(p.id, cfg)
     }
     const statuses = await PluginService.SetPluginUI(p.id, !!p.showInToolbar, p.shortcut ?? '')
-    const failed = (statuses ?? []).find((s) => !s.ok)
+    let all = statuses ?? []
+    if ((p.shortcutActions ?? []).length > 0) {
+      const st2 = await PluginService.SetPluginActionShortcuts(p.id, { ...actionValues })
+      all = [...all, ...(st2 ?? [])]
+    }
+    const failed = all.find((s) => !s.ok)
     if (failed) {
       error.value = `快捷键 ${failed.accelerator} 注册失败（可能被其他程序占用）`
     } else {
@@ -133,6 +142,19 @@ onMounted(() => {
           <div class="hint">
             每个插件在主界面最多显示 1 个按钮（取第一条工具栏声明）；快捷键触发同一默认动作。
           </div>
+        </section>
+
+        <section v-if="(plugin.shortcutActions ?? []).length > 0" class="sec">
+          <h3>动作快捷键</h3>
+          <div v-for="a in plugin.shortcutActions ?? []" :key="a.id" class="field">
+            <label>{{ a.name }}</label>
+            <input
+              v-model="actionValues[a.id]"
+              :disabled="busy || !!plugin.error"
+              :placeholder="a.default ? `默认 ${a.default}，留空解绑` : '留空不绑定，例如 Ctrl+Alt+1'"
+            />
+          </div>
+          <div class="hint">插件声明的全局动作快捷键；保存后立即生效，被占用时提示，插件禁用时自动注销。</div>
         </section>
 
         <section v-if="(plugin.configFields ?? []).length > 0" class="sec">

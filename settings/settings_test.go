@@ -131,3 +131,22 @@ func TestPluginToolbarAndShortcutSettings(t *testing.T) {
 		t.Fatal("blank shortcut should clear binding")
 	}
 }
+
+func TestPluginActionShortcutSettings(t *testing.T) {
+	var p PluginSettings
+	if v, ok := p.ActionShortcut("nowqs.screen", "region"); ok || v != "" {
+		t.Fatal("unset action shortcut should report no override")
+	}
+	p.SetActionShortcut("nowqs.screen", "region", "  Ctrl+Alt+A  ")
+	if v, ok := p.ActionShortcut("nowqs.screen", "region"); !ok || v != "Ctrl+Alt+A" {
+		t.Fatalf("override not stored/trimmed: %q ok=%v", v, ok)
+	}
+	// 空串=解绑覆盖，仍须 ok=true 以区别于 manifest 默认值
+	p.SetActionShortcut("nowqs.screen", "region", " ")
+	if v, ok := p.ActionShortcut("nowqs.screen", "region"); !ok || v != "" {
+		t.Fatalf("blank override should unbind but stay present: %q ok=%v", v, ok)
+	}
+	if _, ok := p.ActionShortcut("nowqs.screen", "panel"); ok {
+		t.Fatal("other actions should stay untouched")
+	}
+}

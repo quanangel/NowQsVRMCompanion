@@ -110,6 +110,7 @@ export interface PluginInfo {
     "enabled": boolean;
     "showInToolbar": boolean;
     "shortcut": string;
+    "shortcutActions": PluginShortcutAction[] | null;
     "commands": PluginCommand[] | null;
     "toolbar": PluginToolbarItem[] | null;
     "panel": PluginPanelInfo | null;
@@ -132,6 +133,16 @@ export interface PluginPanelInfo {
 export interface PluginResult {
     "text": string;
     "speak": boolean;
+}
+
+/**
+ * PluginShortcutAction 插件声明的动作快捷键（manifest.contributes.shortcuts）。
+ */
+export interface PluginShortcutAction {
+    "id": string;
+    "name": string;
+    "accelerator": string;
+    "default": string;
 }
 
 /**

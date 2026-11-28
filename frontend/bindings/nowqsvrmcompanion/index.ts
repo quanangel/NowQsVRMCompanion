@@ -40,6 +40,7 @@ export type {
     PluginInfo,
     PluginPanelInfo,
     PluginResult,
+    PluginShortcutAction,
     PluginToolbarItem,
     SearchItem,
     Session,

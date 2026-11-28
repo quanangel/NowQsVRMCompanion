@@ -205,6 +205,13 @@ export function TogglePalette(): $CancellablePromise<void> {
     return $Call.ByID(2779510476);
 }
 
+/**
+ * TogglePluginPanel 面板快捷键开关：可见则隐藏，否则打开/聚焦。
+ */
+export function TogglePluginPanel(p: $models.PluginPanelInfo | null): $CancellablePromise<void> {
+    return $Call.ByID(3964302740, p);
+}
+
 export function TogglePlugins(): $CancellablePromise<void> {
     return $Call.ByID(772096751);
 }

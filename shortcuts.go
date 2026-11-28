@@ -153,12 +153,18 @@ func (s *ShortcutService) apply() []ShortcutStatus {
 		s.app.Event.Emit("ui:translate-clipboard", struct{}{})
 	}))
 
-	// 插件专属快捷键：有面板打开面板，否则执行首个命令。
+	// 插件专属快捷键：默认动作（有面板打开面板，否则首个命令）+ 声明的动作快捷键。
 	if s.plugins != nil {
 		for _, t := range s.plugins.shortcutTargets() {
 			target := t
-			register("plugin:"+target.ID, target.Accelerator, s.guard("plugin:"+target.ID, func() {
-				go s.plugins.runPrimaryAction(target.ID)
+			key := "plugin:" + target.ID
+			if target.Action != "" {
+				key += ":" + target.Action
+			}
+			register(key, target.Accelerator, s.guard(key, func() {
+				// 同步执行：窗口操作须在主线程（Wails 建窗后台 goroutine 静默失败）；
+				// 命令 RPC 在 runAction 内部自行起 goroutine，不阻塞主线程。
+				s.plugins.runShortcutAction(target.ID, target.Action)
 			}))
 		}
 	}

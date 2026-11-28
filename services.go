@@ -594,6 +594,22 @@ func (s *WindowService) HidePluginPanel(id string) {
 	s.emitPanel("plugin:"+id, false)
 }
 
+// TogglePluginPanel 面板快捷键开关：可见则隐藏，否则打开/聚焦。
+func (s *WindowService) TogglePluginPanel(p *PluginPanelInfo) {
+	if p == nil || s.app == nil {
+		return
+	}
+	s.mu.Lock()
+	win := s.pluginPanels[p.PluginID]
+	visible := win != nil && win.IsVisible()
+	s.mu.Unlock()
+	if visible {
+		s.HidePluginPanel(p.PluginID)
+		return
+	}
+	s.ShowPluginPanel(p)
+}
+
 // SetPluginPanelTopmost 设置插件面板窗口置顶（面板 UI 的置顶开关，偏好由插件自行持久化）。
 func (s *WindowService) SetPluginPanelTopmost(id string, on bool) {
 	s.mu.Lock()

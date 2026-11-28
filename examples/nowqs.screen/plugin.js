@@ -733,6 +733,15 @@ const handlers = {
     return '正在停止录屏，完成后气泡通知并登记到列表'
   },
 
+  // 录屏开关（快捷键动作）：进行中=停止，否则全屏开始（声音来源随面板偏好 recSource）
+  screen_record_toggle() {
+    if (rec) {
+      if (!rec.stopping) stopRec()
+      return '正在停止录屏，完成后气泡通知并登记到列表'
+    }
+    return recordFlow('full')
+  },
+
   screen_record_play(a) {
     const r = findRec(String(a.id || a._raw || ''))
     if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)

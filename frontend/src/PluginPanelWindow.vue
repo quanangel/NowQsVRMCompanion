@@ -74,6 +74,9 @@ async function init() {
     plugin = null
   }
   title.value = plugin?.panel?.title || plugin?.name || '插件面板'
+  // 同步 Win32 标题：WebView2 会用 document.title（空）覆盖创建时的 Title 选项，
+  // 导致任务栏/冒烟按标题找窗失败；子页面经桥 title 消息同路径。
+  void Window.SetTitle(title.value)
   try {
     html.value = await PluginService.ReadPanelHTML(pluginId)
   } catch (err) {

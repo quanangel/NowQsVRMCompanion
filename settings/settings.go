@@ -99,6 +99,9 @@ type PluginSettings struct {
 	Toolbar map[string]bool `json:"toolbar"`
 	// Shortcuts 记录插件专属全局快捷键（空=不绑定）。
 	Shortcuts map[string]string `json:"shortcuts"`
+	// ActionShortcuts 记录插件声明的动作快捷键（pluginID → actionID → 加速键）。
+	// 键存在=用户覆盖（空串=解绑），不存在=用 manifest 声明的默认值。
+	ActionShortcuts map[string]map[string]string `json:"actionShortcuts"`
 }
 
 func (p *PluginSettings) IsDisabled(id string) bool {
@@ -166,6 +169,29 @@ func (p *PluginSettings) SetShortcut(id, accelerator string) {
 		return
 	}
 	p.Shortcuts[id] = accelerator
+}
+
+// ActionShortcut 返回动作快捷键的用户覆盖值；ok=false 表示未覆盖（用 manifest 默认）。
+func (p *PluginSettings) ActionShortcut(pluginID, actionID string) (string, bool) {
+	m := p.ActionShortcuts[pluginID]
+	if m == nil {
+		return "", false
+	}
+	v, ok := m[actionID]
+	return strings.TrimSpace(v), ok
+}
+
+// SetActionShortcut 保存动作快捷键覆盖（空串=解绑，仍保留键以区别于默认值）。
+func (p *PluginSettings) SetActionShortcut(pluginID, actionID, accelerator string) {
+	if p.ActionShortcuts == nil {
+		p.ActionShortcuts = map[string]map[string]string{}
+	}
+	m := p.ActionShortcuts[pluginID]
+	if m == nil {
+		m = map[string]string{}
+		p.ActionShortcuts[pluginID] = m
+	}
+	m[actionID] = strings.TrimSpace(accelerator)
 }
 
 // SkillSettings 技能的启用状态与自动调用开关（默认全部启用，禁用项列入 Disabled）。

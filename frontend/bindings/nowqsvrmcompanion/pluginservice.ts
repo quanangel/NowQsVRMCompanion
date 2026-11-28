@@ -116,6 +116,13 @@ export function SetEnabled(id: string, enabled: boolean): $CancellablePromise<vo
 }
 
 /**
+ * SetPluginActionShortcuts 保存插件声明的动作快捷键覆盖（空串=解绑），立即重注册。
+ */
+export function SetPluginActionShortcuts(id: string, values: { [_ in string]?: string } | null): $CancellablePromise<$models.ShortcutStatus[] | null> {
+    return $Call.ByID(3465793406, id, values);
+}
+
+/**
  * SetPluginUI 保存插件的主界面按钮组显示开关和专属快捷键。
  */
 export function SetPluginUI(id: string, showInToolbar: boolean, shortcut: string): $CancellablePromise<$models.ShortcutStatus[] | null> {

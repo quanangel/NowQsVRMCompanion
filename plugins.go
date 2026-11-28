@@ -40,6 +40,7 @@ type PluginInfo struct {
 	Enabled       bool                     `json:"enabled"`
 	ShowInToolbar bool                     `json:"showInToolbar"`
 	Shortcut      string                   `json:"shortcut"`
+	ShortcutActions []PluginShortcutAction `json:"shortcutActions"`
 	Commands      []PluginCommand          `json:"commands"`
 	Toolbar       []PluginToolbarItem      `json:"toolbar"`
 	Panel         *PluginPanelInfo         `json:"panel"`
@@ -66,9 +67,28 @@ type PluginToolbarItem struct {
 	Panel    bool   `json:"panel"`
 }
 
+// PluginShortcutAction 插件声明的动作快捷键（manifest.contributes.shortcuts）。
+type PluginShortcutAction struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Accelerator string `json:"accelerator"`
+	Default     string `json:"default"`
+}
+
+// pluginShortcutDecl 是 manifest 中动作快捷键的声明。
+type pluginShortcutDecl struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Command string `json:"command"`
+	Args    string `json:"args"`
+	Panel   bool   `json:"panel"`
+	Default string `json:"default"`
+}
+
 // pluginShortcutTarget 用于向 ShortcutService 描述插件快捷键。
 type pluginShortcutTarget struct {
 	ID          string
+	Action      string // 空=默认动作；否则为 manifest 声明的动作 id
 	Label       string
 	Accelerator string
 }
@@ -124,8 +144,9 @@ type pluginManifest struct {
 	KeepAlive   bool                         `json:"keepAlive"`
 	Config      map[string]pluginConfigField `json:"config"`
 	Contributes struct {
-		Commands []PluginCommand `json:"commands"`
-		Events   []string        `json:"events"`
+		Commands  []PluginCommand      `json:"commands"`
+		Events    []string             `json:"events"`
+		Shortcuts []pluginShortcutDecl `json:"shortcuts"`
 		UI       struct {
 			Toolbar []struct {
 				Label   string `json:"label"`
@@ -219,6 +240,7 @@ type loadedPlugin struct {
 type pluginPrimaryAction struct {
 	Panel   bool
 	Command string
+	Args    string
 }
 
 // primaryAction 按工具栏第一条声明决定默认动作；没有声明时退回面板或首个命令。
@@ -391,6 +413,43 @@ func (s *PluginService) discoverLocked() {
 			}
 		}
 
+		seenActions := map[string]bool{}
+		for _, sc := range m.Contributes.Shortcuts {
+			if strings.TrimSpace(sc.ID) == "" || strings.TrimSpace(sc.Name) == "" {
+				info.Error = "shortcuts 声明缺少 id/name"
+				break
+			}
+			if seenActions[sc.ID] {
+				info.Error = fmt.Sprintf("快捷键动作 %s 重复声明", sc.ID)
+				break
+			}
+			seenActions[sc.ID] = true
+			if sc.Panel && info.Panel == nil {
+				info.Error = fmt.Sprintf("快捷键动作 %s 声明 panel 但插件无面板", sc.ID)
+				break
+			}
+			if cmd := strings.TrimSpace(sc.Command); cmd != "" {
+				found := false
+				for _, c := range info.Commands {
+					if c.Name == cmd {
+						found = true
+						break
+					}
+				}
+				if !found {
+					info.Error = fmt.Sprintf("快捷键动作 %s 引用未知命令 %s", sc.ID, cmd)
+					break
+				}
+			}
+			accel := sc.Default
+			if v, ok := s.cfg.Plugins.ActionShortcut(m.ID, sc.ID); ok {
+				accel = v
+			}
+			info.ShortcutActions = append(info.ShortcutActions, PluginShortcutAction{
+				ID: sc.ID, Name: sc.Name, Accelerator: accel, Default: sc.Default,
+			})
+		}
+
 		saved := s.cfg.Plugins.Values(info.ID)
 		keys := make([]string, 0, len(m.Config))
 		for k := range m.Config {
@@ -439,6 +498,11 @@ func (s *PluginService) ListPlugins() []PluginInfo {
 		info.Enabled = !s.cfg.Plugins.IsDisabled(id) && info.Error == ""
 		info.ShowInToolbar = s.cfg.Plugins.ShowInToolbar(id)
 		info.Shortcut = s.cfg.Plugins.Shortcut(id)
+		for i := range info.ShortcutActions {
+			if v, ok := s.cfg.Plugins.ActionShortcut(id, info.ShortcutActions[i].ID); ok {
+				info.ShortcutActions[i].Accelerator = v
+			}
+		}
 		out = append(out, info)
 	}
 	return out
@@ -497,9 +561,13 @@ func (s *PluginService) SetPluginUI(id string, showInToolbar bool, shortcut stri
 	return nil, nil
 }
 
-// runPrimaryAction 执行插件的默认动作：有面板则打开面板，否则执行首个命令。
-// 供全局快捷键调用。
-func (s *PluginService) runPrimaryAction(id string) {
+// runShortcutAction 执行插件声明的动作快捷键；面板动作为开关（再按关闭）。
+// actionID 空=默认动作（工具栏按钮同路径）。
+func (s *PluginService) runShortcutAction(id, actionID string) {
+	s.runAction(id, actionID, true)
+}
+
+func (s *PluginService) runAction(id, actionID string, togglePanel bool) {
 	s.mu.Lock()
 	pl, ok := s.plugins[id]
 	if !ok || pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) {
@@ -507,9 +575,26 @@ func (s *PluginService) runPrimaryAction(id string) {
 		return
 	}
 	action := pl.primaryAction()
+	if actionID != "" {
+		action = pluginPrimaryAction{}
+		for _, sc := range pl.manifest.Contributes.Shortcuts {
+			if sc.ID == actionID {
+				action = pluginPrimaryAction{Panel: sc.Panel, Command: strings.TrimSpace(sc.Command), Args: sc.Args}
+				break
+			}
+		}
+	}
+	panel := pl.info.Panel
 	s.mu.Unlock()
 
 	if action.Panel {
+		if panel == nil {
+			return
+		}
+		if togglePanel {
+			s.win.TogglePluginPanel(panel)
+			return
+		}
 		if err := s.OpenPanel(id); err != nil && s.app != nil {
 			s.app.Event.Emit("ui:plugin-toast", map[string]any{"text": "打开插件面板失败：" + err.Error()})
 		}
@@ -519,21 +604,23 @@ func (s *PluginService) runPrimaryAction(id string) {
 		return
 	}
 
-	res, err := s.InvokeCommand(action.Command, "")
-	if s.app != nil {
-		if err != nil {
-			s.app.Event.Emit("ui:plugin-toast", map[string]any{"text": "插件命令失败：" + err.Error()})
-			return
+	go func() {
+		res, err := s.InvokeCommand(action.Command, action.Args)
+		if s.app != nil {
+			if err != nil {
+				s.app.Event.Emit("ui:plugin-toast", map[string]any{"text": "插件命令失败：" + err.Error()})
+				return
+			}
+			text := strings.TrimSpace(res.Text)
+			if text != "" {
+				s.app.Event.Emit("ui:chat-reply", map[string]any{"text": text})
+				s.app.Event.Emit("chat:append", map[string]any{"text": text, "speak": res.Speak})
+			}
 		}
-		text := strings.TrimSpace(res.Text)
-		if text != "" {
-			s.app.Event.Emit("ui:chat-reply", map[string]any{"text": text})
-			s.app.Event.Emit("chat:append", map[string]any{"text": text, "speak": res.Speak})
-		}
-	}
+	}()
 }
 
-// shortcutTargets 返回已启用插件配置的全局快捷键。
+// shortcutTargets 返回已启用插件配置的全局快捷键（默认动作+声明的动作快捷键）。
 func (s *PluginService) shortcutTargets() []pluginShortcutTarget {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -544,12 +631,59 @@ func (s *PluginService) shortcutTargets() []pluginShortcutTarget {
 			continue
 		}
 		accel := s.cfg.Plugins.Shortcut(id)
-		if accel == "" {
-			continue
+		if accel != "" {
+			out = append(out, pluginShortcutTarget{ID: id, Label: pl.info.Name, Accelerator: accel})
 		}
-		out = append(out, pluginShortcutTarget{ID: id, Label: pl.info.Name, Accelerator: accel})
+		for _, sc := range pl.manifest.Contributes.Shortcuts {
+			accel := sc.Default
+			if v, ok := s.cfg.Plugins.ActionShortcut(id, sc.ID); ok {
+				accel = v
+			}
+			if accel == "" {
+				continue
+			}
+			out = append(out, pluginShortcutTarget{ID: id, Action: sc.ID, Label: pl.info.Name + "·" + sc.Name, Accelerator: accel})
+		}
 	}
 	return out
+}
+
+// SetPluginActionShortcuts 保存插件声明的动作快捷键覆盖（空串=解绑），立即重注册。
+func (s *PluginService) SetPluginActionShortcuts(id string, values map[string]string) ([]ShortcutStatus, error) {
+	s.mu.Lock()
+	pl, ok := s.plugins[id]
+	if !ok {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("插件不存在: %s", id)
+	}
+	decls := map[string]bool{}
+	for _, sc := range pl.manifest.Contributes.Shortcuts {
+		decls[sc.ID] = true
+	}
+	for k := range values {
+		if !decls[k] {
+			s.mu.Unlock()
+			return nil, fmt.Errorf("插件 %s 未声明快捷键动作: %s", id, k)
+		}
+	}
+	settings.Lock()
+	for k, v := range values {
+		s.cfg.Plugins.SetActionShortcut(id, k, v)
+	}
+	settings.Unlock()
+	for i := range pl.info.ShortcutActions {
+		if v, ok := values[pl.info.ShortcutActions[i].ID]; ok {
+			pl.info.ShortcutActions[i].Accelerator = strings.TrimSpace(v)
+		}
+	}
+	s.mu.Unlock()
+
+	s.save()
+	s.emitChanged()
+	if s.shortcuts != nil {
+		return s.shortcuts.ApplyShortcuts(), nil
+	}
+	return nil, nil
 }
 
 // Reload 重新扫描插件目录。
