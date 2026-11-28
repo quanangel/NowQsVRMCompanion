@@ -27,6 +27,8 @@ static class ScreenCap
 {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X; public int Y; }
 
     [STAThread]
@@ -470,15 +472,22 @@ static class ScreenCap
 
         Rectangle rect;
         Bitmap final = null;
-        if (mode == "region")
+        if (mode == "region" || mode == "scroll")
         {
             var vs = SystemInformation.VirtualScreen;
-            using (var ov = new Overlay(vs, annotate))
+            using (var ov = new Overlay(vs, annotate && mode == "region"))
             {
                 var res = ov.Run();
                 if (res == null) { Console.WriteLine("{\"cancel\":true}"); return 0; }
                 rect = res.Rect;
                 final = res.Image; // 标注模式：覆盖层已合成 背景+标注
+            }
+            if (mode == "scroll")
+            {
+                // 滚动拼接：覆盖层已关闭，屏幕恢复实时；自动向下滚动目标窗口并逐帧拼接
+                int totalH;
+                final = ScrollStitch(rect, out totalH);
+                rect = new Rectangle(rect.X, rect.Y, rect.Width, totalH);
             }
         }
         else
@@ -519,6 +528,104 @@ static class ScreenCap
             ",\"scale\":" + scale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) +
             ",\"path\":\"" + JEsc(outPath) + "\",\"fmt\":\"" + fmt + "\",\"bytes\":" + bytes + "}");
         return 0;
+    }
+
+    // ---------- 竖向滚动拼接（eSearch 清单第④批） ----------
+    // 选区松开后覆盖层关闭，向选区中心下的窗口发 WM_MOUSEWHEEL 自动下滚，
+    // 逐帧截取选区；相邻帧行匹配求重叠偏移 d，把新帧底部 d 行累积成长图。
+    // 帧相同=到底；无重叠=内容跳变/固定头，停止保留已拼部分。上限 40 帧/16000px。
+    static Bitmap ScrollStitch(Rectangle rect, out int totalH)
+    {
+        totalH = rect.Height;
+        Thread.Sleep(200); // 等覆盖层销毁、目标窗口重绘
+        var first = GrabRect(rect);
+        var center = new POINT { X = rect.X + rect.Width / 2, Y = rect.Y + rect.Height / 2 };
+        IntPtr target = WindowFromPoint(center);
+        if (target == IntPtr.Zero) return first;
+        int w = rect.Width, h = rect.Height;
+        int stride;
+        byte[] prev = PixelBytes(first, out stride);
+        var parts = new List<Bitmap>();
+        parts.Add(first);
+        IntPtr lp = (IntPtr)((center.Y << 16) | (center.X & 0xFFFF));
+        for (int i = 0; i < 40 && totalH < 16000; i++)
+        {
+            SendMessage(target, 0x020A, (IntPtr)(-360 << 16), lp); // 下滚 3 格
+            Thread.Sleep(450); // 等滚动渲染（含浏览器平滑滚动）
+            using (var f = GrabRect(rect))
+            {
+                byte[] cur = PixelBytes(f, out stride);
+                int d = MatchShift(prev, cur, stride, w, h);
+                if (d <= 0) break; // 0=到底 -1=无重叠
+                parts.Add(f.Clone(new Rectangle(0, h - d, w, d), f.PixelFormat));
+                totalH += d;
+                prev = cur;
+            }
+        }
+        var img = new Bitmap(w, totalH);
+        using (var g = Graphics.FromImage(img))
+        {
+            int y = 0;
+            foreach (var p in parts) { g.DrawImageUnscaled(p, 0, y); y += p.Height; p.Dispose(); }
+        }
+        return img;
+    }
+
+    static Bitmap GrabRect(Rectangle r)
+    {
+        var b = new Bitmap(r.Width, r.Height);
+        using (var g = Graphics.FromImage(b)) g.CopyFromScreen(r.X, r.Y, 0, 0, b.Size);
+        return b;
+    }
+
+    static byte[] PixelBytes(Bitmap b, out int stride)
+    {
+        var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        stride = d.Stride;
+        var buf = new byte[stride * b.Height];
+        Marshal.Copy(d.Scan0, buf, 0, buf.Length);
+        b.UnlockBits(d);
+        return buf;
+    }
+
+    // 求 B 相对 A 的下移像素 d：A[d..h) 与 B[0..h-d) 为重叠区。
+    // 先 3 行×8 列粗筛剪枝，再隔行隔列采样均差；d=0 即两帧相同。
+    static int MatchShift(byte[] a, byte[] b, int stride, int w, int h)
+    {
+        int bestD = -1;
+        double bestErr = 1e9;
+        int xstep = Math.Max(1, w / 8);
+        for (int d = 0; d <= h - 32; d++)
+        {
+            int ov = h - d;
+            bool ok = true;
+            for (int t = 0; t < 3 && ok; t++)
+            {
+                int ra = (d + (ov - 1) * t / 2) * stride, rb = ((ov - 1) * t / 2) * stride;
+                for (int x = 0; x < w; x += xstep)
+                {
+                    int ia = ra + x * 4, ib = rb + x * 4;
+                    if (Math.Abs(a[ia] - b[ib]) > 24 || Math.Abs(a[ia + 1] - b[ib + 1]) > 24 || Math.Abs(a[ia + 2] - b[ib + 2]) > 24)
+                    { ok = false; break; }
+                }
+            }
+            if (!ok) continue;
+            long sum = 0; int n = 0;
+            for (int y = 0; y < ov; y += 2)
+            {
+                int ra = (d + y) * stride, rb = y * stride;
+                for (int x = 0; x < w; x += 4)
+                {
+                    int ia = ra + x * 4, ib = rb + x * 4;
+                    sum += Math.Abs(a[ia] - b[ib]) + Math.Abs(a[ia + 1] - b[ib + 1]) + Math.Abs(a[ia + 2] - b[ib + 2]);
+                    n += 3;
+                }
+            }
+            double err = (double)sum / n;
+            if (err < bestErr) { bestErr = err; bestD = d; if (err == 0) break; }
+        }
+        if (bestD < 0 || bestErr > 6) return -1;
+        return bestD;
     }
 
     static int Copy(string path)

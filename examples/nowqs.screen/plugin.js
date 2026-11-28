@@ -536,7 +536,7 @@ function ocrShot(s, opts) {
 
 function parseMode(a) {
   const mode = String(a.mode || a._raw || 'region').trim().toLowerCase()
-  if (mode !== 'region' && mode !== 'full') throw new Error('mode 仅支持 region（选区）或 full（光标所在屏全屏）')
+  if (mode !== 'region' && mode !== 'full' && mode !== 'scroll') throw new Error('mode 仅支持 region（选区）/ full（光标所在屏全屏）/ scroll（竖向滚动拼接）')
   return mode
 }
 
@@ -554,8 +554,8 @@ function captureFlow(mode, after, verb, annotate) {
       return after(m)
     }).catch((e) => { busy = false; throw e })
   }
-  const args = ['capture', 'region', outPath]
-  if (annotate) args.push('annotate')
+  const args = mode === 'scroll' ? ['capture', 'scroll', outPath] : ['capture', 'region', outPath]
+  if (annotate && mode !== 'scroll') args.push('annotate')
   runExe(args, 0).then((m) => {
     busy = false
     if (m.cancel) return
@@ -565,6 +565,7 @@ function captureFlow(mode, after, verb, annotate) {
     log('选区截屏失败：' + e.message)
     toast('截屏失败：' + e.message)
   })
+  if (mode === 'scroll') return '滚动截屏已启动：拖拽选择要拼接的区域，松开后自动向下滚动并逐帧拼接（到底自动停止，上限 40 帧），Esc 或右键取消选区'
   if (annotate) return '选区覆盖层已启动：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化弹层；Ctrl+Z 撤销、方向键微调选区、F2 四则运算精调 X/Y/W/H；未选区时放大镜看色/坐标、单击复制色值），回车确认（移动工具下双击亦可），Esc/右键取消'
   return `选区覆盖层已启动：拖拽选择要${verb || '截屏'}的区域，Esc 或右键取消`
 }
@@ -576,9 +577,18 @@ const handlers = {
     const mode = parseMode(a)
     return captureFlow(mode, (m) => {
       const s = afterCapture(m)
-      if (mode === 'region') runAutoAction(s)
+      if (mode === 'region' || mode === 'scroll') runAutoAction(s)
       return `已截屏 ${s.id}（${s.w}×${s.h}）`
     }, null, true)
+  },
+
+  // 竖向滚动拼接（eSearch 清单第④批）：选区松开后自动下滚逐帧拼接，到底自动停
+  screen_scroll() {
+    return captureFlow('scroll', (m) => {
+      const s = afterCapture(m)
+      runAutoAction(s)
+      return `已滚动截屏 ${s.id}（${s.w}×${s.h}）`
+    }, '滚动拼接')
   },
 
   // 识字：Windows 离线 OCR。传 id 识别已有截屏；否则先截屏（默认选区）再识别。
