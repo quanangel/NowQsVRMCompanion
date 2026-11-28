@@ -3,6 +3,7 @@
 //   capture region|full <outPath>   region: drag-select overlay (Esc/right-click cancels); full: cursor's screen
 //   select                          drag-select overlay, returns rect only (no capture; for recording)
 //   bounds                          cursor's screen rect (no capture; for recording)
+//   recaudio <outPcm>               WASAPI loopback (system playback) -> raw s16le PCM; stdin 'q' stops
 //   copy <imagePath>                image -> clipboard (STA, retries)
 //   copytext <textFilePath>         UTF-8 text file -> clipboard (STA, retries)
 //   saveas <imagePath>              SaveFileDialog + copy
@@ -41,6 +42,11 @@ static class ScreenCap
                     return Select();
                 case "bounds":
                     return Bounds();
+                case "recaudio":
+                    if (args.Length < 2) return Err("recaudio needs outPath");
+                    return RecAudio(args[1]);
+                case "audiostate":
+                    return AudioState();
                 case "copy":
                     if (args.Length < 2) return Err("copy needs imagePath");
                     return Copy(args[1]);
@@ -155,6 +161,300 @@ static class ScreenCap
     static int Bounds()
     {
         return RectJson(CursorScreenRect());
+    }
+
+    // ---------- WASAPI loopback：系统播放声音 -> 原始 s16le PCM（录屏混流用） ----------
+    // 共享模式 + AUDCLNT_STREAMFLAGS_LOOPBACK 抓默认播放端点的混音输出；
+    // 混音格式（通常 float32/48k/2ch）转 s16le 写盘；首行 JSON 报 rate/channels，stdin 'q' 优雅停止。
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCom { }
+
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IntPtr endpoint);
+        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IntPtr device);
+        [PreserveSig] int RegisterEndpointNotificationCallback(IntPtr client);
+        [PreserveSig] int UnregisterEndpointNotificationCallback(IntPtr client);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, out IntPtr iface);
+        [PreserveSig] int OpenPropertyStore(int stgmAccess, out IntPtr properties);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetState(out int state);
+    }
+
+    [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioClient
+    {
+        [PreserveSig] int Initialize(int shareMode, int streamFlags, long hnsBufferDuration, long hnsPeriodicity, IntPtr pFormat, ref Guid audioSessionGuid);
+        [PreserveSig] int GetBufferSize(out uint bufferSize);
+        [PreserveSig] int GetStreamLatency(out long latency);
+        [PreserveSig] int GetCurrentPadding(out int currentPadding);
+        [PreserveSig] int IsFormatSupported(int shareMode, IntPtr pFormat, out IntPtr closestMatch);
+        [PreserveSig] int GetMixFormat(out IntPtr deviceFormat);
+        [PreserveSig] int GetDevicePeriod(out long defaultPeriod, out long minimumPeriod);
+        [PreserveSig] int Start();
+        [PreserveSig] int Stop();
+        [PreserveSig] int Reset();
+        [PreserveSig] int SetEventHandle(IntPtr eventHandle);
+        [PreserveSig] int GetService(ref Guid iid, out IntPtr iface);
+    }
+
+    [ComImport, Guid("C8ADBD64-E71E-48A0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioCaptureClient
+    {
+        [PreserveSig] int GetBuffer(out IntPtr dataBuffer, out int numFramesToRead, out uint bufferFlags, out long devicePosition, out long qpcPosition);
+        [PreserveSig] int ReleaseBuffer(int numFramesRead);
+        [PreserveSig] int GetNextPacketSize(out int numFramesInNextPacket);
+    }
+
+    [ComImport, Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioRenderClient
+    {
+        [PreserveSig] int GetBuffer(int numFramesRequested, out IntPtr dataBuffer);
+        [PreserveSig] int ReleaseBuffer(int numFramesWritten, uint dwFlags);
+    }
+
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioEndpointVolume
+    {
+        [PreserveSig] int RegisterControlChangeNotify(IntPtr pNotify);
+        [PreserveSig] int UnregisterControlChangeNotify(IntPtr pNotify);
+        [PreserveSig] int GetChannelCount(out int pnChannelCount);
+        [PreserveSig] int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
+        [PreserveSig] int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+        [PreserveSig] int GetMasterVolumeLevel(out float pfLevelDB);
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float pfLevel);
+        [PreserveSig] int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
+        [PreserveSig] int SetChannelVolumeLevelScalar(uint nChannel, float fLevel, ref Guid pguidEventContext);
+        [PreserveSig] int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
+        [PreserveSig] int GetChannelVolumeLevelScalar(uint nChannel, out float pfLevel);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
+        [PreserveSig] int GetVolumeStepInfo(out uint pnStep, out uint pnStepCount);
+        [PreserveSig] int VolumeStepUp(ref Guid pguidEventContext);
+        [PreserveSig] int VolumeStepDown(ref Guid pguidEventContext);
+        [PreserveSig] int QueryHardwareSupport(out uint pdwHardwareSupportMask);
+        [PreserveSig] int GetVolumeRange(out float pflVolumeMindB, out float pflVolumeMaxdB, out float pflVolumeIncrementdB);
+    }
+
+    // 默认播放端点静音/音量（录屏开始时提示「静音将录到无声」用）
+    static int AudioState()
+    {
+        try
+        {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+            IntPtr devPtr;
+            int hr = enumerator.GetDefaultAudioEndpoint(0 /* eRender */, 0 /* eConsole */, out devPtr);
+            if (hr < 0) return Err("无默认播放设备（hr=0x" + hr.ToString("X8") + "）");
+            var device = (IMMDevice)Marshal.GetObjectForIUnknown(devPtr);
+            Marshal.Release(devPtr);
+            Guid iidV = typeof(IAudioEndpointVolume).GUID;
+            IntPtr vPtr;
+            hr = device.Activate(ref iidV, 23 /* CLSCTX_ALL */, IntPtr.Zero, out vPtr);
+            if (hr < 0) return Err("激活 IAudioEndpointVolume 失败（hr=0x" + hr.ToString("X8") + "）");
+            var vol = (IAudioEndpointVolume)Marshal.GetObjectForIUnknown(vPtr);
+            Marshal.Release(vPtr);
+            bool mute; float scalar;
+            vol.GetMute(out mute);
+            vol.GetMasterVolumeLevelScalar(out scalar);
+            Console.WriteLine("{\"ok\":true,\"mute\":" + (mute ? "true" : "false") + ",\"vol\":" + scalar.ToString("F3") + "}");
+            return 0;
+        }
+        catch (Exception e) { return Err("audiostate: " + e.Message); }
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    struct WaveFormatEx
+    {
+        public ushort wFormatTag;
+        public ushort nChannels;
+        public uint nSamplesPerSec;
+        public uint nAvgBytesPerSec;
+        public ushort nBlockAlign;
+        public ushort wBitsPerSample;
+        public ushort cbSize;
+    }
+
+    static int RecAudio(string outPath)
+    {
+        try
+        {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+            IntPtr devPtr;
+            int hr = enumerator.GetDefaultAudioEndpoint(0 /* eRender */, 0 /* eConsole */, out devPtr);
+            if (hr < 0) return Err("无默认播放设备（hr=0x" + hr.ToString("X8") + "）");
+            var device = (IMMDevice)Marshal.GetObjectForIUnknown(devPtr);
+            Marshal.Release(devPtr);
+            Guid iidClient = typeof(IAudioClient).GUID;
+            IntPtr clientPtr;
+            hr = device.Activate(ref iidClient, 23 /* CLSCTX_ALL */, IntPtr.Zero, out clientPtr);
+            if (hr < 0) return Err("激活 IAudioClient 失败（hr=0x" + hr.ToString("X8") + "）");
+            var client = (IAudioClient)Marshal.GetObjectForIUnknown(clientPtr);
+            Marshal.Release(clientPtr);
+            IntPtr fmtPtr;
+            hr = client.GetMixFormat(out fmtPtr);
+            if (hr < 0) return Err("GetMixFormat 失败（hr=0x" + hr.ToString("X8") + "）");
+            var wf = (WaveFormatEx)Marshal.PtrToStructure(fmtPtr, typeof(WaveFormatEx));
+            int bits = wf.wBitsPerSample;
+            bool isFloat = wf.wFormatTag == 3;
+            if (wf.wFormatTag == 0xFFFE)
+            {
+                // WAVEFORMATEXTENSIBLE：SubFormat GUID 在偏移 24（IEEE float=...0003 / PCM=...0001）
+                if (wf.cbSize < 22) { Marshal.FreeCoTaskMem(fmtPtr); return Err("混音格式 EXTENSIBLE 但 cbSize 不足"); }
+                byte[] gb = new byte[8];
+                Marshal.Copy(IntPtr.Add(fmtPtr, 32), gb, 0, 8);
+                var sub = new Guid(Marshal.ReadInt32(fmtPtr, 24), Marshal.ReadInt16(fmtPtr, 28), Marshal.ReadInt16(fmtPtr, 30),
+                    gb[0], gb[1], gb[2], gb[3], gb[4], gb[5], gb[6], gb[7]);
+                isFloat = sub == new Guid("00000003-0000-0010-8000-00aa00389b71");
+                if (!isFloat && sub != new Guid("00000001-0000-0010-8000-00aa00389b71"))
+                { Marshal.FreeCoTaskMem(fmtPtr); return Err("不支持的混音 SubFormat=" + sub); }
+            }
+            else if (wf.wFormatTag != 1 && wf.wFormatTag != 3)
+            { Marshal.FreeCoTaskMem(fmtPtr); return Err("不支持的混音格式 tag=" + wf.wFormatTag); }
+            if (bits != 16 && bits != 32)
+            { Marshal.FreeCoTaskMem(fmtPtr); return Err("不支持的混音位深=" + bits); }
+            int channels = wf.nChannels;
+            uint rate = wf.nSamplesPerSec;
+            Guid session = Guid.Empty;
+            hr = client.Initialize(0 /* Shared */, 0x00020000 /* LOOPBACK */, 2000000, 0, fmtPtr, ref session);
+            Marshal.FreeCoTaskMem(fmtPtr);
+            if (hr < 0) return Err("IAudioClient.Initialize 失败（hr=0x" + hr.ToString("X8") + "）");
+            Guid iidCap = typeof(IAudioCaptureClient).GUID;
+            IntPtr capPtr;
+            hr = client.GetService(ref iidCap, out capPtr);
+            if (hr < 0) return Err("GetService IAudioCaptureClient 失败（hr=0x" + hr.ToString("X8") + "）");
+            var capture = (IAudioCaptureClient)Marshal.GetObjectForIUnknown(capPtr);
+            Marshal.Release(capPtr);
+            // 保活：共享模式 render 客户端喂静默。否则引擎空闲（静音/无播放）时 loopback 不发包，
+            // 录屏将没有音轨；静默流不可闻，不影响用户。失败则降级（空闲期无包）。
+            IAudioClient renderClient = null;
+            IAudioRenderClient render = null;
+            byte[] zeros = null;
+            IntPtr rcPtr2;
+            if (device.Activate(ref iidClient, 23, IntPtr.Zero, out rcPtr2) >= 0)
+            {
+                renderClient = (IAudioClient)Marshal.GetObjectForIUnknown(rcPtr2);
+                Marshal.Release(rcPtr2);
+                IntPtr fmt2;
+                if (renderClient.GetMixFormat(out fmt2) >= 0)
+                {
+                    Guid sess2 = Guid.Empty;
+                    if (renderClient.Initialize(0 /* Shared */, 0, 2000000, 0, fmt2, ref sess2) >= 0)
+                    {
+                        Guid iidR = typeof(IAudioRenderClient).GUID;
+                        IntPtr rPtr;
+                        if (renderClient.GetService(ref iidR, out rPtr) >= 0)
+                        {
+                            render = (IAudioRenderClient)Marshal.GetObjectForIUnknown(rPtr);
+                            Marshal.Release(rPtr);
+                            uint bs;
+                            renderClient.GetBufferSize(out bs);
+                            zeros = new byte[(int)bs * wf.nBlockAlign];
+                            renderClient.Start();
+                        }
+                    }
+                    Marshal.FreeCoTaskMem(fmt2);
+                }
+            }
+            Console.WriteLine("{\"ok\":true,\"rate\":" + rate + ",\"channels\":" + channels + "}");
+            bool stop = false;
+            var stdinThread = new Thread(delegate()
+            {
+                try
+                {
+                    while (!stop)
+                    {
+                        string line = Console.In.ReadLine();
+                        if (line == null || line.Trim() == "q") { stop = true; break; }
+                    }
+                }
+                catch { stop = true; }
+            });
+            stdinThread.IsBackground = true;
+            stdinThread.Start();
+            long bytes = 0;
+            using (var fs = new FileStream(outPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+            {
+                hr = client.Start();
+                if (hr < 0) return Err("IAudioClient.Start 失败（hr=0x" + hr.ToString("X8") + "）");
+                byte[] conv = new byte[channels * 2 * 4096];
+                while (!stop)
+                {
+                    int packet;
+                    capture.GetNextPacketSize(out packet);
+                    while (packet > 0 && !stop)
+                    {
+                        IntPtr buf; int frames; uint flags; long dp, qp;
+                        hr = capture.GetBuffer(out buf, out frames, out flags, out dp, out qp);
+                        if (hr < 0) { stop = true; break; }
+                        if (frames > 0)
+                        {
+                            int need = frames * channels * 2;
+                            if (conv.Length < need) conv = new byte[need];
+                            if ((flags & 2) != 0) // AUDCLNT_BUFFERFLAGS_SILENT
+                            {
+                                Array.Clear(conv, 0, need);
+                            }
+                            else if (isFloat && bits == 32)
+                            {
+                                for (int i = 0; i < frames * channels; i++)
+                                {
+                                    float v = BitConverter.ToSingle(BitConverter.GetBytes(Marshal.ReadInt32(buf, i * 4)), 0);
+                                    if (v > 1f) v = 1f; else if (v < -1f) v = -1f;
+                                    short s = (short)(v * 32767f);
+                                    conv[i * 2] = (byte)(s & 0xFF);
+                                    conv[i * 2 + 1] = (byte)((s >> 8) & 0xFF);
+                                }
+                            }
+                            else if (bits == 16)
+                            {
+                                Marshal.Copy(buf, conv, 0, need);
+                            }
+                            else // int32 PCM
+                            {
+                                for (int i = 0; i < frames * channels; i++)
+                                {
+                                    short s = (short)(Marshal.ReadInt32(buf, i * 4) >> 16);
+                                    conv[i * 2] = (byte)(s & 0xFF);
+                                    conv[i * 2 + 1] = (byte)((s >> 8) & 0xFF);
+                                }
+                            }
+                            fs.Write(conv, 0, need);
+                            bytes += need;
+                        }
+                        capture.ReleaseBuffer(frames);
+                        capture.GetNextPacketSize(out packet);
+                    }
+                    if (render != null)
+                    {
+                        uint bs; int pad;
+                        renderClient.GetBufferSize(out bs);
+                        renderClient.GetCurrentPadding(out pad);
+                        int avail = (int)(bs - pad);
+                        if (avail > 0)
+                        {
+                            IntPtr rb;
+                            if (render.GetBuffer(avail, out rb) >= 0)
+                            {
+                                Marshal.Copy(zeros, 0, rb, avail * wf.nBlockAlign);
+                                render.ReleaseBuffer(avail, 0);
+                            }
+                        }
+                    }
+                    Thread.Sleep(10);
+                }
+                client.Stop();
+                if (renderClient != null) { try { renderClient.Stop(); } catch { /* 已退出 */ } }
+            }
+            Console.WriteLine("{\"ok\":true,\"stopped\":true,\"bytes\":" + bytes + "}");
+            return 0;
+        }
+        catch (Exception e) { return Err("系统声音捕获异常：" + e.Message); }
     }
 
     static int Capture(string mode, string outPath)

@@ -13,6 +13,7 @@
   button.primary:hover { filter: brightness(1.06); }
   button.danger { color: #e05a6a; background: #fdecec; border-color: rgba(224,90,106,.3); }
   button.danger:hover { background: #fbdcdc; }
+  select { font: inherit; color: #3c4356; background: rgba(255,255,255,.85); border: 1px solid rgba(30,40,90,.14); border-radius: 8px; padding: 4px 6px; cursor: pointer; }
   .bar { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
   .hint { color: #8a91a3; font-size: 11px; }
   .err { color: #e05a6a; margin-bottom: 8px; white-space: pre-wrap; }
@@ -48,6 +49,7 @@
   body[data-theme="dark"] button.primary:hover { filter: none; background: rgba(124,199,255,.2); }
   body[data-theme="dark"] button.danger { color: #ffb4b4; background: rgba(255,180,180,.1); border-color: rgba(255,180,180,.3); }
   body[data-theme="dark"] button.danger:hover { background: rgba(255,180,180,.18); }
+  body[data-theme="dark"] select { color: #cdd4e6; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); }
   body[data-theme="dark"] .hint { color: #8891a8; }
   body[data-theme="dark"] .err { color: #ffb4b4; }
   body[data-theme="dark"] .checkline input { accent-color: #7aa2ff; }
@@ -72,6 +74,11 @@
       <button id="rec-full" title="光标所在屏全屏录屏（仅画面无声）">录全屏</button>
       <button id="rec-stop" class="danger" hidden title="停止录屏并保存">停止</button>
       <span id="rec-time" class="hint" hidden></span>
+      <select id="rec-source" title="录屏声音来源：系统声音=电脑播放声（静音时录到无声）；麦克风=环境声">
+        <option value="system">系统声音</option>
+        <option value="mic">麦克风</option>
+        <option value="none">无声</option>
+      </select>
       <button id="open-folder" title="打开截屏文件夹">文件夹</button>
     </div>
     <label class="checkline"><input type="checkbox" id="auto-pin"> 截屏后自动贴图</label>
@@ -80,7 +87,7 @@
       <div class="hint" style="margin-top:8px">录屏（仅画面无声）</div>
       <div id="rec-list"></div>
     </div>
-    <div class="hint">区域截屏：拖拽选择，Esc / 右键取消；全屏截屏：光标所在屏幕。「贴图」开浮动窗（滚轮缩放、双击适应、可调可见度）；「识字」离线 OCR，「翻译」识别后送入翻译窗口；「搜图」直传百度识图；「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟</div>
+    <div class="hint">区域截屏：拖拽选择，Esc / 右键取消；全屏截屏：光标所在屏幕。「贴图」开浮动窗（滚轮缩放、双击适应、可调可见度）；「识字」离线 OCR，「翻译」识别后送入翻译窗口；「搜图」直传百度识图；「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟，声音来源可选系统声音/麦克风/无声</div>
   </section>
 
   <!-- 贴图窗口 -->
@@ -142,7 +149,9 @@ window.addEventListener('message', (e) => {
 post({ type: 'ready' })
 
 // ---------- 状态与路由 ----------
-let board = { shots: [], recordings: [], recording: null, prefs: { panelTopmost: true, autoPin: true, opacity: {}, size: {}, zoom: {} } }
+let board = { shots: [], recordings: [], recording: null, prefs: { panelTopmost: true, autoPin: true, recSource: 'system', opacity: {}, size: {}, zoom: {} } }
+const SRC_LABEL = { system: '系统声音', mic: '麦克风', none: '无声' }
+const AUDIO_LABEL = { system: '🔊系统', mic: '🎤麦克', none: '🔇无声' }
 let route = { page: 'list', kind: '', id: '' }
 let booted = false
 let pinned = true // 贴图窗自身置顶（不持久化）
@@ -195,14 +204,14 @@ function renderRec() {
   $('rec-full').disabled = !!r
   if (r) {
     const sec = Math.max(0, Math.round((Date.now() - r.startedAt) / 1000))
-    $('rec-time').textContent = `${r.id} · ${r.w}×${r.h} · ${sec}s${r.stopping ? '（停止中）' : ''}`
+    $('rec-time').textContent = `${r.id} · ${r.w}×${r.h} · ${sec}s · ${SRC_LABEL[r.source] || '系统声音'}${r.stopping ? '（停止中）' : ''}`
   }
 }
 function renderRecs() {
   const list = board.recordings || []
   $('rec-section').hidden = !list.length
   $('rec-list').innerHTML = list.map((r) =>
-    `<div class="row"><span class="txt">${esc(r.id)} · ${r.w}×${r.h} · ${(r.durationMs / 1000).toFixed(1)}s · ${fmt(r.createdAt)}</span>` +
+    `<div class="row"><span class="txt">${esc(r.id)} · ${r.w}×${r.h} · ${(r.durationMs / 1000).toFixed(1)}s · ${AUDIO_LABEL[r.audio] || '🔇无声'} · ${fmt(r.createdAt)}</span>` +
     `<button data-act="play" data-id="${esc(r.id)}">播放</button>` +
     `<button data-act="folder" data-id="${esc(r.id)}">文件夹</button>` +
     `<button data-act="del" data-id="${esc(r.id)}" class="danger">删除</button></div>`
@@ -212,6 +221,7 @@ async function refresh() {
   try {
     board = JSON.parse(await invoke('screen_board'))
     if (!board.prefs) board.prefs = { panelTopmost: true, autoPin: true }
+    $('rec-source').value = board.prefs.recSource || 'system'
     renderShots()
     renderRec()
     renderRecs()
@@ -261,6 +271,9 @@ $('rec-full').addEventListener('click', async () => {
 })
 $('rec-stop').addEventListener('click', async () => {
   try { const t = await invoke('screen_record_stop'); post({ type: 'toast', text: t }) } catch (e) { showErr(e) }
+})
+$('rec-source').addEventListener('change', async (e) => {
+  try { await invoke('screen_prefs', { recSource: e.target.value }) } catch (err) { showErr(err) }
 })
 $('rec-list').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-act]')
