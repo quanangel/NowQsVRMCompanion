@@ -799,6 +799,8 @@ static class ScreenCap
         Point dragStart;
         Rectangle dragOrigSel;
         TextBox tb;
+        Panel adj;         // F2 选区四则运算精调面板
+        TextBox adjX, adjY, adjW, adjH;
         EventHandler tbLostFocus;
         Point tbPos;
         Color tbColor;
@@ -866,9 +868,10 @@ static class ScreenCap
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            // KeyPreview：文字输入框优先处理自己的 Enter/Esc/方向键，表单不拦截
-            if (tb != null) return;
+            // KeyPreview：文字输入框/精调面板优先处理自己的 Enter/Esc/Tab，表单不拦截
+            if (tb != null || adj != null) return;
             if (e.KeyCode == Keys.Escape) { Close(); return; }
+            if (e.KeyCode == Keys.F2) { OpenAdjust(); return; }
             if (!editing) return;
             if (e.KeyCode == Keys.Enter) { Confirm(); return; }
             if (e.Control && e.KeyCode == Keys.Z) { Undo(); return; }
@@ -895,6 +898,7 @@ static class ScreenCap
             if (e.Button == MouseButtons.Right) { Close(); return; }
             if (e.Button != MouseButtons.Left) return;
             if (tb != null) CommitText();
+            if (adj != null) { RemoveAdjust(); return; }  // 点面板外=收起精调（不启动选区）
             mouse = new Point(e.X, e.Y);
             var scr = new Point(e.X + vs.X, e.Y + vs.Y);
             if (editing)
@@ -1175,6 +1179,186 @@ static class ScreenCap
 
         void CancelText() { RemoveTb(); Invalidate(); }
 
+        // ---------- 选区四则运算精调（F2） ----------
+        void OpenAdjust()
+        {
+            if (!sel.HasValue || tb != null) return;
+            RemoveAdjust();
+            var r = sel.Value;
+            int pad = R(8 * k), labW = R(16 * k), boxW = R(76 * k), boxH = R(24 * k), gap = R(6 * k);
+            int rowW = labW + gap + boxW;
+            int w = pad * 2 + rowW * 4 + gap * 3;
+            int hintH = R(18 * k);
+            int h = pad * 2 + boxH + R(4 * k) + hintH;
+            adj = new Panel();
+            adj.BackColor = Color.FromArgb(235, 24, 28, 44);
+            adj.Size = new Size(w, h);
+            int x = r.X - vs.X, y = r.Y - vs.Y - h - R(8 * k);
+            if (y < 0) y = r.Bottom - vs.Y + R(8 * k);
+            x = Math.Max(0, Math.Min(Width - w, x));
+            y = Math.Max(0, Math.Min(Height - h, y));
+            adj.Location = new Point(x, y);
+            var font = new Font("Segoe UI", R(12 * k), FontStyle.Regular, GraphicsUnit.Pixel);
+            string[] labs = { "X", "Y", "W", "H" };
+            var boxes = new TextBox[4];
+            for (int i = 0; i < 4; i++)
+            {
+                var lb = new Label();
+                lb.Text = labs[i];
+                lb.ForeColor = Color.White;
+                lb.Font = font;
+                lb.AutoSize = false;
+                lb.TextAlign = ContentAlignment.MiddleRight;
+                lb.Size = new Size(labW, boxH);
+                lb.Location = new Point(pad + i * (rowW + gap), pad);
+                adj.Controls.Add(lb);
+                var bx = new TextBox();
+                bx.BorderStyle = BorderStyle.FixedSingle;
+                bx.Multiline = true;
+                bx.Font = font;
+                bx.BackColor = Color.White;
+                bx.Size = new Size(boxW, boxH);
+                bx.Location = new Point(pad + i * (rowW + gap) + labW + gap, pad);
+                bx.KeyDown += delegate(object s, KeyEventArgs ev)
+                {
+                    if (ev.KeyCode == Keys.Enter) { ApplyAdjust(); ev.Handled = true; ev.SuppressKeyPress = true; }
+                    else if (ev.KeyCode == Keys.Escape) { RemoveAdjust(); ev.Handled = true; ev.SuppressKeyPress = true; }
+                };
+                adj.Controls.Add(bx);
+                boxes[i] = bx;
+            }
+            adjX = boxes[0]; adjY = boxes[1]; adjW = boxes[2]; adjH = boxes[3];
+            adjX.Text = r.X.ToString(); adjY.Text = r.Y.ToString();
+            adjW.Text = r.Width.ToString(); adjH.Text = r.Height.ToString();
+            var hint = new Label();
+            hint.Text = "Enter\u5e94\u7528 \u00b7 Esc\u5173\u95ed \u00b7 \u9996\u4f4d+-*/\u76f8\u5bf9\u5f53\u524d\u503c";
+            hint.ForeColor = Color.FromArgb(200, 220, 228, 240);
+            hint.Font = new Font("Segoe UI", R(10 * k), FontStyle.Regular, GraphicsUnit.Pixel);
+            hint.AutoSize = false;
+            hint.Size = new Size(w - pad * 2, hintH);
+            hint.Location = new Point(pad, pad + boxH + R(4 * k));
+            adj.Controls.Add(hint);
+            Controls.Add(adj);
+            adjX.Focus();
+            adjX.SelectAll();
+        }
+
+        void ApplyAdjust()
+        {
+            if (adj == null || !sel.HasValue) return;
+            var r = sel.Value;
+            int nx, ny, nw, nh;
+            if (!EvalAdj(adjX.Text, r.X, out nx) || !EvalAdj(adjY.Text, r.Y, out ny)
+                || !EvalAdj(adjW.Text, r.Width, out nw) || !EvalAdj(adjH.Text, r.Height, out nh))
+            { Flash("\u8868\u8fbe\u5f0f\u9519\u8bef"); return; }
+            nw = Math.Max(1, nw); nh = Math.Max(1, nh);
+            nx = Math.Max(vs.X, Math.Min(vs.Right - nw, nx));
+            ny = Math.Max(vs.Y, Math.Min(vs.Bottom - nh, ny));
+            sel = new Rectangle(nx, ny, nw, nh);
+            RemoveAdjust();
+        }
+
+        void RemoveAdjust()
+        {
+            if (adj == null) return;
+            var p = adj;
+            adj = null; adjX = adjY = adjW = adjH = null;  // 先置空防重入
+            Controls.Remove(p);
+            p.Dispose();
+            Invalidate();
+        }
+
+        // 表达式求值：空=保持；首位 + - * / = 相对当前值；否则绝对赋值；支持括号/小数/一元负号
+        static bool EvalAdj(string s, int cur, out int val)
+        {
+            val = cur;
+            s = (s ?? "").Trim();
+            if (s.Length == 0) return true;
+            if (s[0] == '+' || s[0] == '-' || s[0] == '*' || s[0] == '/')
+                s = cur.ToString(System.Globalization.CultureInfo.InvariantCulture) + s;
+            int p = 0;
+            double v;
+            if (!ParseExpr(s, ref p, out v)) return false;
+            SkipWs(s, ref p);
+            if (p != s.Length || double.IsNaN(v) || double.IsInfinity(v)) return false;
+            val = (int)Math.Floor(v + 0.5);
+            return true;
+        }
+
+        static void SkipWs(string s, ref int p) { while (p < s.Length && s[p] == ' ') p++; }
+
+        static bool ParseNum(string s, ref int p, out double v)
+        {
+            SkipWs(s, ref p);
+            int start = p;
+            while (p < s.Length && ((s[p] >= '0' && s[p] <= '9') || s[p] == '.')) p++;
+            if (p == start) { v = 0; return false; }
+            return double.TryParse(s.Substring(start, p - start), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out v);
+        }
+
+        static bool ParseFactor(string s, ref int p, out double v)
+        {
+            SkipWs(s, ref p);
+            if (p < s.Length && s[p] == '(')
+            {
+                p++;
+                if (!ParseExpr(s, ref p, out v)) return false;
+                SkipWs(s, ref p);
+                if (p >= s.Length || s[p] != ')') return false;
+                p++;
+                return true;
+            }
+            if (p < s.Length && (s[p] == '-' || s[p] == '+'))
+            {
+                bool neg = s[p] == '-';
+                p++;
+                if (!ParseFactor(s, ref p, out v)) return false;
+                if (neg) v = -v;
+                return true;
+            }
+            return ParseNum(s, ref p, out v);
+        }
+
+        static bool ParseTerm(string s, ref int p, out double v)
+        {
+            double a;
+            if (!ParseFactor(s, ref p, out a)) { v = 0; return false; }
+            while (true)
+            {
+                SkipWs(s, ref p);
+                if (p < s.Length && (s[p] == '*' || s[p] == '/'))
+                {
+                    char op = s[p]; p++;
+                    double b;
+                    if (!ParseFactor(s, ref p, out b)) { v = 0; return false; }
+                    if (op == '/') { if (b == 0) { v = 0; return false; } a /= b; }
+                    else a *= b;
+                }
+                else break;
+            }
+            v = a; return true;
+        }
+
+        static bool ParseExpr(string s, ref int p, out double v)
+        {
+            double a;
+            if (!ParseTerm(s, ref p, out a)) { v = 0; return false; }
+            while (true)
+            {
+                SkipWs(s, ref p);
+                if (p < s.Length && (s[p] == '+' || s[p] == '-'))
+                {
+                    char op = s[p]; p++;
+                    double b;
+                    if (!ParseTerm(s, ref p, out b)) { v = 0; return false; }
+                    a = op == '+' ? a + b : a - b;
+                }
+                else break;
+            }
+            v = a; return true;
+        }
+
         // ---------- 工具栏 ----------
         Rectangle ToolbarRect()
         {
@@ -1381,7 +1565,7 @@ static class ScreenCap
             if (!sel.HasValue)
             {
                 // 未选区也显示放大镜（看色/坐标，单击复制色值）
-                if (tb == null && dragMode != 4) PaintMagnifier(gr);
+                if (tb == null && adj == null && dragMode != 4) PaintMagnifier(gr);
                 PaintCopyFlash(gr);
                 PaintPreHint(gr);
                 return;
@@ -1411,7 +1595,7 @@ static class ScreenCap
                 }
             }
             // eSearch 顶部信息栏：左上坐标 右下坐标 W×H（屏幕坐标，顶部居中）
-            string info = sr.Left + ", " + sr.Top + "  " + sr.Right + ", " + sr.Bottom + "  " + sr.Width + " \u00d7 " + sr.Height;
+            string info = sr.Left + ", " + sr.Top + "  " + sr.Right + ", " + sr.Bottom + "  " + sr.Width + " \u00d7 " + sr.Height + "  F2\u7cbe\u8c03";
             using (var font = new Font("Segoe UI", R(12 * k), FontStyle.Bold, GraphicsUnit.Pixel))
             {
                 var sz = gr.MeasureString(info, font);
@@ -1428,7 +1612,7 @@ static class ScreenCap
             if (editing) PaintToolbar(gr);
             // 放大镜：非绘制拖拽/非文字输入/光标不在工具栏弹层上时显示
             bool overUi = editing && (ToolbarRect().Contains(mouse) || PopContains(mouse));
-            if (tb == null && dragMode != 4 && !overUi) PaintMagnifier(gr);
+            if (tb == null && adj == null && dragMode != 4 && !overUi) PaintMagnifier(gr);
             PaintCopyFlash(gr);
         }
 
@@ -1525,7 +1709,12 @@ static class ScreenCap
                 try { Clipboard.SetText(hex); ok = true; }
                 catch { System.Threading.Thread.Sleep(30); }
             }
-            flashText = (ok ? "\u5df2\u590d\u5236 " : "\u590d\u5236\u5931\u8d25 ") + hex;
+            Flash((ok ? "\u5df2\u590d\u5236 " : "\u590d\u5236\u5931\u8d25 ") + hex);
+        }
+
+        void Flash(string text)
+        {
+            flashText = text;
             flashUntil = DateTime.UtcNow.AddMilliseconds(1200);
             if (flashTimer == null)
             {
