@@ -41,6 +41,9 @@
   #ocr-meta { margin-left: auto; }
   #ocr-text { flex: 1; min-height: 0; resize: none; font: 12px/1.7 Consolas, "Microsoft YaHei", monospace; color: #2b3242; background: rgba(255,255,255,.85); border: 1px solid rgba(30,40,90,.14); border-radius: 8px; padding: 8px 10px; outline: none; }
   #ocr-text:focus { border-color: rgba(124,92,255,.5); }
+  #aa-line { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #8a91a3; margin: 4px 0; flex-wrap: wrap; }
+  #aa-line button { padding: 2px 8px; }
+  #aa-line button.on { color: #7c5cff; border-color: rgba(124,92,255,.55); background: rgba(124,92,255,.12); }
   /* 深色主题（设置→通用→主题）：与设置界面一致的暗色 */
   body[data-theme="dark"] { background: #0e111a; color: #cdd4e6; }
   body[data-theme="dark"] button { color: #cdd4e6; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); }
@@ -53,6 +56,7 @@
   body[data-theme="dark"] .hint { color: #8891a8; }
   body[data-theme="dark"] .err { color: #ffb4b4; }
   body[data-theme="dark"] .checkline input { accent-color: #7aa2ff; }
+  body[data-theme="dark"] #aa-line button.on { color: #7cc7ff; background: rgba(124,199,255,.15); border-color: rgba(124,199,255,.4); }
   body[data-theme="dark"] .row { border-bottom-color: rgba(255,255,255,.06); }
   body[data-theme="dark"] .opline { color: #8891a8; }
   body[data-theme="dark"] #pin-img { box-shadow: 0 2px 12px rgba(0,0,0,.5); }
@@ -82,12 +86,19 @@
       <button id="open-folder" title="打开截屏文件夹">文件夹</button>
     </div>
     <label class="checkline"><input type="checkbox" id="auto-pin"> 截屏后自动贴图</label>
+    <div id="aa-line" title="区域截屏确认后立即执行（eSearch 式框选后自动操作）；自动贴图仅在关闭「截屏后自动贴图」时补开">框选后
+      <button id="aa-none">不执行</button>
+      <button id="aa-ocr">自动识字</button>
+      <button id="aa-translate">自动翻译</button>
+      <button id="aa-copy">自动复制</button>
+      <button id="aa-pin">自动贴图</button>
+    </div>
     <div id="shot-list"></div>
     <div id="rec-section" hidden>
       <div class="hint" style="margin-top:8px">录屏（声音来源见顶部下拉）</div>
       <div id="rec-list"></div>
     </div>
-    <div class="hint">区域截屏：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化；Ctrl+Z 撤销、方向键微调选区、Shift+方向键 ×10、F2 输入四则运算式精调 X/Y/W/H（+10、*2、100+20，首位运算符相对当前值）），回车确认、Esc/右键取消；工具栏竖排于选区右侧（色块/线宽/圆角/羽化点开弹层），放大镜实时显示坐标与像素色值（未选区时同样可用，单击即复制色值），顶部信息栏显示选区坐标与尺寸；全屏截屏：光标所在屏幕。「贴图」浮动窗：滚轮缩放、双击 1:1/适应、滑杆调可见度；「识字」离线 OCR；「翻译」识别后送入翻译窗口；「搜图」上传百度识图（失败自动复制图片并开引擎页手动粘贴）；「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟，声音来源见顶部下拉</div>
+    <div class="hint">区域截屏：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化；Ctrl+Z 撤销、方向键微调选区、Shift+方向键 ×10、F2 输入四则运算式精调 X/Y/W/H（+10、*2、100+20，首位运算符相对当前值）），回车确认、Esc/右键取消；工具栏竖排于选区右侧（色块/线宽/圆角/羽化点开弹层），放大镜实时显示坐标与像素色值（未选区时同样可用，单击即复制色值），顶部信息栏显示选区坐标与尺寸；「框选后」可设确认即自动识字/翻译/复制/贴图；全屏截屏：光标所在屏幕。「贴图」浮动窗：滚轮缩放、双击 1:1/适应、滑杆调可见度；「识字」离线 OCR；「翻译」识别后送入翻译窗口；「搜图」上传百度识图（失败自动复制图片并开引擎页手动粘贴）；「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟，声音来源见顶部下拉</div>
   </section>
 
   <!-- 贴图窗口 -->
@@ -228,6 +239,8 @@ async function refresh() {
     renderRec()
     renderRecs()
     $('auto-pin').checked = board.prefs.autoPin !== false
+    const aa = board.prefs.autoAction || 'none'
+    for (const k of ['none', 'ocr', 'translate', 'copy', 'pin']) $('aa-' + k).classList.toggle('on', aa === k)
     if (route.page === 'list') postPin(!!board.prefs.panelTopmost)
     if (route.page === 'pin' && shot && !board.shots.some((s) => s.id === shot.id)) {
       post({ type: 'close' }) // 条目已在别处删除
@@ -291,6 +304,15 @@ $('rec-list').addEventListener('click', async (e) => {
 $('auto-pin').addEventListener('change', async () => {
   try { await invoke('screen_prefs', { autoPin: $('auto-pin').checked }) } catch (e) { showErr(e) }
 })
+for (const k of ['none', 'ocr', 'translate', 'copy', 'pin']) {
+  $('aa-' + k).addEventListener('click', async () => {
+    try {
+      await invoke('screen_prefs', { autoAction: k })
+      board.prefs.autoAction = k
+      for (const j of ['none', 'ocr', 'translate', 'copy', 'pin']) $('aa-' + j).classList.toggle('on', j === k)
+    } catch (e) { showErr(e) }
+  })
+}
 
 // ---------- 贴图窗口 ----------
 function cssW() { return shot.w / (shot.scale || 1) }

@@ -31,7 +31,7 @@ const MAX_RECORDINGS = 20
 const MAX_REC_MS = 10 * 60 * 1000 // 单次录屏上限 10 分钟，防失控大文件
 
 let config = {}
-let state = { seq: 1, vseq: 1, shots: [], recordings: [], prefs: { panelTopmost: true, autoPin: true, recSource: 'system', opacity: {}, size: {}, zoom: {} } }
+let state = { seq: 1, vseq: 1, shots: [], recordings: [], prefs: { panelTopmost: true, autoPin: true, recSource: 'system', autoAction: 'none', opacity: {}, size: {}, zoom: {} } }
 let outSeq = 1
 let busy = false
 let activeChild = null
@@ -50,7 +50,7 @@ function load() {
       vseq: Number(s.vseq) || 1,
       shots: Array.isArray(s.shots) ? s.shots : [],
       recordings: Array.isArray(s.recordings) ? s.recordings : [],
-      prefs: { panelTopmost: true, autoPin: true, recSource: 'system', opacity: {}, size: {}, zoom: {}, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
+      prefs: { panelTopmost: true, autoPin: true, recSource: 'system', autoAction: 'none', opacity: {}, size: {}, zoom: {}, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
     }
   } catch { /* 首次运行 */ }
 }
@@ -500,6 +500,26 @@ function afterCapture(m) {
   return s
 }
 
+// eSearch 式「框选后立马执行操作」：区域截屏确认后按偏好自动 识字/翻译/复制/贴图（异步，失败仅气泡）
+const AUTO_ACTIONS = ['none', 'ocr', 'translate', 'copy', 'pin']
+function runAutoAction(s) {
+  const act = state.prefs.autoAction || 'none'
+  if (act === 'ocr') {
+    ocrShot(s).catch((e) => { log('自动识字失败：' + e.message); toast('自动识字失败：' + e.message) })
+  } else if (act === 'translate') {
+    ocrShot(s, { open: false }).then((r) => {
+      sendTranslate(r.text)
+      toast(`🌐 ${s.id} 已识别 ${r.text.length} 字并送入翻译窗口`)
+    }).catch((e) => { log('自动翻译失败：' + e.message); toast('自动翻译失败：' + e.message) })
+  } else if (act === 'copy') {
+    runExe(['copy', shotPath(s)], 10000).then((m) => {
+      if (m.ok) toast(`📋 已复制截屏 ${s.id} 到剪贴板`)
+    }).catch(() => { /* 剪贴板占用忽略 */ })
+  } else if (act === 'pin') {
+    if (state.prefs.autoPin === false) openPin(s)
+  }
+}
+
 // OCR 识别（4K 整屏实测约 1s，25s 超时留足余量）；结果存 shot.ocr，默认开识字子页。
 function ocrShot(s, opts) {
   const open = !opts || opts.open !== false
@@ -553,8 +573,10 @@ function captureFlow(mode, after, verb, annotate) {
 
 const handlers = {
   screen_capture(a) {
-    return captureFlow(parseMode(a), (m) => {
+    const mode = parseMode(a)
+    return captureFlow(mode, (m) => {
       const s = afterCapture(m)
+      if (mode === 'region') runAutoAction(s)
       return `已截屏 ${s.id}（${s.w}×${s.h}）`
     }, null, true)
   },
@@ -733,6 +755,10 @@ const handlers = {
     if (a.recSource !== undefined) {
       const s = String(a.recSource)
       if (REC_SOURCES.indexOf(s) >= 0) state.prefs.recSource = s
+    }
+    if (a.autoAction !== undefined) {
+      const s = String(a.autoAction)
+      if (AUTO_ACTIONS.indexOf(s) >= 0) state.prefs.autoAction = s
     }
     if (a.opacity && typeof a.opacity === 'object') {
       if (!state.prefs.opacity) state.prefs.opacity = {}
