@@ -51,6 +51,8 @@ static class ScreenCap
                     return Select(false);
                 case "selectadj":
                     return Select(true);
+                case "recoverlay":
+                    return RecOverlay.Run(args.Length > 1 && args[1] == "1", args.Length > 2 && args[2] == "1", args.Length > 3 && args[3] == "dbg");
                 case "bounds":
                     return Bounds();
                 case "recaudio":
@@ -931,6 +933,200 @@ static class ScreenCap
         public int kind;   // 0 工具 1 颜色 2 线宽 3 撤销 4 确认 5 取消 6 色块 7 线宽 8 圆角 9 羽化(弹层触发) 10 圆角档 11 羽化档
         public int index;
         public Rectangle rect;
+    }
+
+    // ---------- 录屏覆盖层：光标高亮环 + 点击脉冲 + 击键浮显 ----------
+    // 透明/穿透/置顶（不抢焦点、不在任务栏），gdigrab 原样录进画面；LL 钩子只读不拦截，
+    // 击键仅浮显不写盘；stdin 'q' 优雅退出。开关由插件偏好控制（默认关，隐私）。
+    sealed class RecOverlay : Form
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct MSLL { public int X, Y; public uint mouseData, flags, time; public IntPtr extra; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct KBLL { public uint vk, scan, flags, time; public IntPtr extra; }
+        delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr mod, uint tid);
+        [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, IntPtr l);
+        [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string n);
+
+        readonly bool showCursor, showKeys;
+        readonly bool dbg;
+        readonly float k;
+        readonly Rectangle vs;
+        Point cur;
+        DateTime clickAt = DateTime.MinValue;
+        Point clickPt;
+        readonly List<object[]> keys = new List<object[]>(); // {text, DateTime}
+        bool ctrl, alt, shift, win;
+        IntPtr hMouse, hKey;
+        HookProc mouseProc, keyProc;
+        System.Windows.Forms.Timer tick;
+
+        public RecOverlay(bool showCursor, bool showKeys, bool dbg)
+        {
+            this.showCursor = showCursor;
+            this.showKeys = showKeys;
+            this.dbg = dbg;
+            vs = SystemInformation.VirtualScreen;
+            using (var dg = Graphics.FromHwnd(IntPtr.Zero)) k = dg.DpiX / 96f;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            Bounds = vs;
+            TopMost = true;
+            ShowInTaskbar = false;
+            BackColor = Color.Black;
+            TransparencyKey = Color.Black; // 黑底：抗锯齿边缘混黑=自然暗晕（品红底会出粉边）
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            mouseProc = MouseHook;
+            keyProc = KeyHook;
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= 0x20 | 0x80 | 0x08000000; // TRANSPARENT | TOOLWINDOW | NOACTIVATE
+                return cp;
+            }
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (dbg) Console.WriteLine("{\"dbg\":\"shown\"}");
+            var mod = GetModuleHandle(null);
+            hMouse = SetWindowsHookEx(14, mouseProc, mod, 0);
+            hKey = SetWindowsHookEx(13, keyProc, mod, 0);
+            tick = new System.Windows.Forms.Timer();
+            tick.Interval = 33;
+            tick.Tick += delegate { Invalidate(); };
+            tick.Start();
+            var stdinThread = new Thread(delegate()
+            {
+                if (dbg) Console.WriteLine("{\"dbg\":\"stdin-start\"}");
+                try
+                {
+                    while (true)
+                    {
+                        string line = Console.In.ReadLine();
+                        if (dbg) Console.WriteLine("{\"dbg\":\"line\",\"v\":" + (line == null ? "null" : "\"" + line + "\"") + "}");
+                        if (line == null) break;
+                        string t = line.Trim().TrimStart('\uFEFF'); // PS 等写入端可能带 BOM
+                        if (t == "q") break;
+                    }
+                }
+                catch (Exception ex) { if (dbg) Console.WriteLine("{\"dbg\":\"stdin-ex\",\"v\":\"" + ex.Message + "\"}"); }
+                if (dbg) Console.WriteLine("{\"dbg\":\"closing\"}");
+                try { BeginInvoke((MethodInvoker)delegate { Close(); }); } catch { }
+            });
+            stdinThread.IsBackground = true;
+            stdinThread.Start();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (tick != null) tick.Dispose();
+                if (hMouse != IntPtr.Zero) UnhookWindowsHookEx(hMouse);
+                if (hKey != IntPtr.Zero) UnhookWindowsHookEx(hKey);
+            }
+            base.Dispose(disposing);
+        }
+
+        IntPtr MouseHook(int n, IntPtr w, IntPtr l)
+        {
+            if (n >= 0)
+            {
+                var m = (MSLL)Marshal.PtrToStructure(l, typeof(MSLL));
+                cur = new Point(m.X, m.Y);
+                int msg = w.ToInt32();
+                if (msg == 0x0201 || msg == 0x0204) { clickAt = DateTime.Now; clickPt = cur; }
+            }
+            return CallNextHookEx(hMouse, n, w, l);
+        }
+
+        IntPtr KeyHook(int n, IntPtr w, IntPtr l)
+        {
+            if (n >= 0 && showKeys)
+            {
+                var kb = (KBLL)Marshal.PtrToStructure(l, typeof(KBLL));
+                int msg = w.ToInt32();
+                uint vk = kb.vk;
+                bool down = msg == 0x0100 || msg == 0x0104;
+                if (vk == 162 || vk == 163) ctrl = down;
+                else if (vk == 164 || vk == 165) alt = down;
+                else if (vk == 160 || vk == 161) shift = down;
+                else if (vk == 91 || vk == 92) win = down;
+                else if (down && vk != 145) // ScrollLock 常被防睡眠工具周期发送，不浮显
+                {
+                    var sb = new System.Text.StringBuilder();
+                    if (ctrl) sb.Append("Ctrl + ");
+                    if (alt) sb.Append("Alt + ");
+                    if (shift) sb.Append("Shift + ");
+                    if (win) sb.Append("Win + ");
+                    sb.Append(((Keys)(int)vk).ToString());
+                    keys.Add(new object[] { sb.ToString(), DateTime.Now });
+                    if (keys.Count > 3) keys.RemoveAt(0);
+                }
+            }
+            return CallNextHookEx(hKey, n, w, l);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var gr = e.Graphics;
+            gr.SmoothingMode = SmoothingMode.AntiAlias;
+            var now = DateTime.Now;
+            if (showCursor)
+            {
+                int r0 = (int)Math.Floor(18 * k + 0.5);
+                using (var pen = new Pen(Color.FromArgb(210, 255, 200, 0), (int)Math.Floor(3 * k + 0.5)))
+                    gr.DrawEllipse(pen, cur.X - vs.X - r0, cur.Y - vs.Y - r0, r0 * 2, r0 * 2);
+                double dt = (now - clickAt).TotalMilliseconds;
+                if (dt < 350)
+                {
+                    int rr = r0 + (int)(dt / 350 * 26 * k);
+                    int alpha = (int)(200 * (1 - dt / 350));
+                    using (var pen = new Pen(Color.FromArgb(alpha, 255, 255, 255), (int)Math.Floor(2 * k + 0.5)))
+                        gr.DrawEllipse(pen, clickPt.X - vs.X - rr, clickPt.Y - vs.Y - rr, rr * 2, rr * 2);
+                }
+            }
+            if (showKeys)
+            {
+                var alive = new List<string>();
+                foreach (var en in keys)
+                {
+                    if ((now - (DateTime)en[1]).TotalMilliseconds < 1600) alive.Add((string)en[0]);
+                }
+                if (alive.Count > 0)
+                {
+                    string text = string.Join("   ", alive.ToArray());
+                    using (var font = new Font("Segoe UI", (int)Math.Floor(16 * k + 0.5), FontStyle.Bold, GraphicsUnit.Pixel))
+                    {
+                        var sz = gr.MeasureString(text, font);
+                        int w = (int)sz.Width + (int)Math.Floor(24 * k + 0.5), h = (int)sz.Height + (int)Math.Floor(12 * k + 0.5);
+                        var mb = Screen.FromPoint(cur).Bounds;
+                        int x = mb.X - vs.X + (mb.Width - w) / 2;
+                        int y = mb.Bottom - vs.Y - h - (int)Math.Floor(48 * k + 0.5);
+                        using (var br = new SolidBrush(Color.FromArgb(210, 20, 24, 40)))
+                            gr.FillRectangle(br, x, y, w, h);
+                        gr.DrawString(text, font, Brushes.White, x + (w - sz.Width) / 2, y + (h - sz.Height) / 2);
+                    }
+                }
+            }
+        }
+
+        public static int Run(bool showCursor, bool showKeys, bool dbg)
+        {
+            Console.WriteLine("{\"ok\":true}");
+            Application.Run(new RecOverlay(showCursor, showKeys, dbg));
+            if (dbg) Console.WriteLine("{\"dbg\":\"run-exit\"}");
+            return 0;
+        }
     }
 
     sealed class Overlay : Form

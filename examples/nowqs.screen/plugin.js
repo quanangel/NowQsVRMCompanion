@@ -31,7 +31,7 @@ const MAX_RECORDINGS = 20
 const MAX_REC_MS = 10 * 60 * 1000 // 单次录屏上限 10 分钟，防失控大文件
 
 let config = {}
-let state = { seq: 1, vseq: 1, shots: [], recordings: [], prefs: { panelTopmost: true, autoPin: true, recSource: 'system', autoAction: 'none', camDevice: '', vbOn: false, vbKey: '#00FF00', vbTol: 0.3, vbBg: '#20243c', opacity: {}, size: {}, zoom: {} } }
+let state = { seq: 1, vseq: 1, shots: [], recordings: [], prefs: { panelTopmost: true, autoPin: true, recSource: 'system', autoAction: 'none', camDevice: '', vbOn: false, vbKey: '#00FF00', vbTol: 0.3, vbBg: '#20243c', cursorHint: false, keyHint: false, opacity: {}, size: {}, zoom: {} } }
 let outSeq = 1
 let busy = false
 let activeChild = null
@@ -228,6 +228,23 @@ function stopRec() {
   try { rec.child.stdin.write('q\n') } catch { /* 已退出 */ }
   if (rec.audioChild) { try { rec.audioChild.stdin.write('q\n') } catch { /* 已退出 */ } }
   if (rec.micChild) { try { rec.micChild.stdin.write('q\n') } catch { /* 已退出 */ } }
+  stopOverlay(rec)
+}
+
+// 录屏覆盖层（光标高亮/击键浮显，偏好默认关）：透明穿透置顶窗，gdigrab 原样录进画面；
+// 钩子只读不拦截、击键仅浮显不写盘；stdin q 优雅退出。启动失败不阻断录屏。
+function startOverlay(mine) {
+  if (!state.prefs.cursorHint && !state.prefs.keyHint) return
+  try {
+    const exe = ensureExe()
+    const c = spawn(exe, ['recoverlay', state.prefs.cursorHint ? '1' : '0', state.prefs.keyHint ? '1' : '0'], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
+    mine.overlayChild = c
+    c.on('error', (e) => { mine.overlayChild = null; log('录屏覆盖层启动失败：' + e.message) })
+    c.on('close', () => { if (mine.overlayChild === c) mine.overlayChild = null })
+  } catch (e) { log('录屏覆盖层启动失败：' + e.message) }
+}
+function stopOverlay(mine) {
+  if (mine && mine.overlayChild) { try { mine.overlayChild.stdin.write('q\n') } catch { /* 已退出 */ } }
 }
 
 function registerRec(r) {
@@ -325,10 +342,12 @@ function startRec(rect, mode) {
   const child = spawn('ffmpeg', args, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
   mine.child = child
   rec = mine
+  startOverlay(mine)
   child.stderr.on('data', (d) => { mine.err += String(d) })
   child.on('error', (e) => {
     if (rec !== mine) return
     rec = null
+    stopOverlay(mine)
     log('ffmpeg 启动失败：' + e.message)
     toast('录屏失败：未找到 ffmpeg，请安装并加入 PATH（' + e.message + '）')
   })
@@ -443,6 +462,7 @@ function startAudioCapture(mine) {
 // 单路可用降级单路，全失败降级仅画面（临时 mp4 改名）；mic/none 单进程直接登记。itsoffset 补偿各路启动延迟保音画同步。
 function finishRec(mine) {
   if (rec !== mine || !mine.videoDone || !mine.audioDone || !mine.micDone || mine.muxing) return
+  stopOverlay(mine)
   const outPath = path.join(REC_DIR, mine.file)
   const videoPath = mine.tempVideo || outPath
   let bytes = 0
@@ -904,6 +924,8 @@ const handlers = {
       if (Number.isFinite(n)) state.prefs.vbTol = Math.round(clamp(n, 0.05, 1) * 100) / 100
     }
     if (a.vbBg !== undefined) state.prefs.vbBg = String(a.vbBg).slice(0, 500)
+    if (a.cursorHint !== undefined) state.prefs.cursorHint = !!a.cursorHint
+    if (a.keyHint !== undefined) state.prefs.keyHint = !!a.keyHint
     if (a.autoAction !== undefined) {
       const s = String(a.autoAction)
       if (AUTO_ACTIONS.indexOf(s) >= 0) state.prefs.autoAction = s
@@ -994,6 +1016,7 @@ process.on('SIGTERM', () => {
     try { rec.child.stdin.write('q\n') } catch { /* 已退出 */ }
     if (rec.audioChild) { try { rec.audioChild.stdin.write('q\n') } catch { /* 已退出 */ } }
     if (rec.micChild) { try { rec.micChild.stdin.write('q\n') } catch { /* 已退出 */ } }
+    stopOverlay(rec)
   }
   if (activeChild) { try { activeChild.kill() } catch { /* 已退出 */ } }
   process.exit(0)
@@ -1005,6 +1028,7 @@ rl.on('close', () => {
     try { rec.child.stdin.write('q\n') } catch { /* 已退出 */ }
     if (rec.audioChild) { try { rec.audioChild.stdin.write('q\n') } catch { /* 已退出 */ } }
     if (rec.micChild) { try { rec.micChild.stdin.write('q\n') } catch { /* 已退出 */ } }
+    stopOverlay(rec)
   }
   process.exit(0)
 })
