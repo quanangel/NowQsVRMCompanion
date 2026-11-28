@@ -721,13 +721,20 @@ static class ScreenCap
         };
         static readonly int[] Widths = { 2, 4, 8 };
         static readonly int[] TextPx = { 14, 20, 28 };
-        const int PAD = 6, CELL = 30, SEP = 8, TBH = 40;
-        const int TBW = PAD * 2 + 21 * CELL + 3 * SEP;
+        // 工具栏/手柄尺寸按 DPI 缩放（物理像素），逻辑基准再放大一档保证 4K 高 DPI 下可读
+        readonly float k;
+        readonly int PAD, CELL, SEP, TBH, TBW, BTN, GAP, HANDLE, iconW;
+        static int R(float x) { return (int)Math.Floor(x + 0.5f); }
 
         public Overlay(Rectangle vs, bool annotate)
         {
             this.vs = vs;
             this.annotate = annotate;
+            using (var dg = Graphics.FromHwnd(IntPtr.Zero)) k = dg.DpiX / 96f;
+            PAD = R(7 * k); CELL = R(36 * k); SEP = R(9 * k); TBH = R(46 * k);
+            BTN = R(32 * k); GAP = R(8 * k); HANDLE = R(5 * k);
+            iconW = Math.Max(2, R(2 * k));
+            TBW = PAD * 2 + 21 * CELL + 3 * SEP;
             bg = new Bitmap(vs.Width, vs.Height);
             using (var g = Graphics.FromImage(bg)) g.CopyFromScreen(vs.X, vs.Y, 0, 0, bg.Size);
             FormBorderStyle = FormBorderStyle.None;
@@ -913,7 +920,7 @@ static class ScreenCap
                 new Point(rx + w / 2, ry + h), new Point(rx, ry + h), new Point(rx, ry + h / 2),
             };
             var rects = new Rectangle[8];
-            for (int i = 0; i < 8; i++) rects[i] = new Rectangle(pts[i].X - 4, pts[i].Y - 4, 8, 8);
+            for (int i = 0; i < 8; i++) rects[i] = new Rectangle(pts[i].X - HANDLE, pts[i].Y - HANDLE, HANDLE * 2, HANDLE * 2);
             return rects;
         }
 
@@ -921,9 +928,10 @@ static class ScreenCap
         {
             if (!sel.HasValue) return -1;
             var rects = HandleRects();
+            int inf = (int)Math.Round(3 * k);
             for (int i = 0; i < 8; i++)
             {
-                var big = rects[i]; big.Inflate(3, 3);
+                var big = rects[i]; big.Inflate(inf, inf);
                 if (big.Contains(m)) return i;
             }
             return -1;
@@ -1053,9 +1061,9 @@ static class ScreenCap
         {
             var r = sel.Value;
             int x = Math.Max(vs.X, Math.Min(r.X, vs.Right - TBW));
-            int y = r.Bottom + 8;
-            if (y + TBH > vs.Bottom) y = r.Top - TBH - 8;
-            if (y < vs.Y) y = Math.Max(vs.Y, r.Bottom - TBH - 8);
+            int y = r.Bottom + GAP;
+            if (y + TBH > vs.Bottom) y = r.Top - TBH - GAP;
+            if (y < vs.Y) y = Math.Max(vs.Y, r.Bottom - TBH - GAP);
             return new Rectangle(x - vs.X, y - vs.Y, TBW, TBH);
         }
 
@@ -1063,16 +1071,18 @@ static class ScreenCap
         {
             var tr = ToolbarRect();
             var list = new List<ToolbarBtn>();
+            int off = (CELL - BTN) / 2;
+            int by = tr.Y + (TBH - BTN) / 2;
             int x = tr.X + PAD;
-            for (int i = 0; i < 7; i++) { list.Add(new ToolbarBtn { kind = 0, index = i, rect = new Rectangle(x + 1, tr.Y + 6, 28, 28) }); x += CELL; }
+            for (int i = 0; i < 7; i++) { list.Add(new ToolbarBtn { kind = 0, index = i, rect = new Rectangle(x + off, by, BTN, BTN) }); x += CELL; }
             x += SEP;
-            for (int i = 0; i < 8; i++) { list.Add(new ToolbarBtn { kind = 1, index = i, rect = new Rectangle(x + 1, tr.Y + 6, 28, 28) }); x += CELL; }
+            for (int i = 0; i < 8; i++) { list.Add(new ToolbarBtn { kind = 1, index = i, rect = new Rectangle(x + off, by, BTN, BTN) }); x += CELL; }
             x += SEP;
-            for (int i = 0; i < 3; i++) { list.Add(new ToolbarBtn { kind = 2, index = i, rect = new Rectangle(x + 1, tr.Y + 6, 28, 28) }); x += CELL; }
+            for (int i = 0; i < 3; i++) { list.Add(new ToolbarBtn { kind = 2, index = i, rect = new Rectangle(x + off, by, BTN, BTN) }); x += CELL; }
             x += SEP;
-            list.Add(new ToolbarBtn { kind = 3, index = 0, rect = new Rectangle(x + 1, tr.Y + 6, 28, 28) }); x += CELL;
-            list.Add(new ToolbarBtn { kind = 4, index = 0, rect = new Rectangle(x + 1, tr.Y + 6, 28, 28) }); x += CELL;
-            list.Add(new ToolbarBtn { kind = 5, index = 0, rect = new Rectangle(x + 1, tr.Y + 6, 28, 28) });
+            list.Add(new ToolbarBtn { kind = 3, index = 0, rect = new Rectangle(x + off, by, BTN, BTN) }); x += CELL;
+            list.Add(new ToolbarBtn { kind = 4, index = 0, rect = new Rectangle(x + off, by, BTN, BTN) }); x += CELL;
+            list.Add(new ToolbarBtn { kind = 5, index = 0, rect = new Rectangle(x + off, by, BTN, BTN) });
             return list;
         }
 
@@ -1163,7 +1173,7 @@ static class ScreenCap
                 gr.ResetTransform();
                 gr.ResetClip();
             }
-            using (var pen = new Pen(Color.FromArgb(255, 80, 120, 255), 2))
+            using (var pen = new Pen(Color.FromArgb(255, 80, 120, 255), iconW))
                 gr.DrawRectangle(pen, sx, sy, sr.Width, sr.Height);
             if (editing)
             {
@@ -1175,7 +1185,7 @@ static class ScreenCap
                 }
             }
             string txt = sr.Width + " \u00d7 " + sr.Height;
-            using (var font = new Font("Segoe UI", 11, FontStyle.Bold))
+            using (var font = new Font("Segoe UI", R(12 * k), FontStyle.Bold, GraphicsUnit.Pixel))
             {
                 var sz = gr.MeasureString(txt, font);
                 float tx = sx, ty = sy - sz.Height - 6;
@@ -1201,14 +1211,18 @@ static class ScreenCap
         void PaintBtn(Graphics gr, ToolbarBtn b)
         {
             var r = b.rect;
-            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
+            float W = r.Width, H = r.Height;
+            float cx = r.X + W / 2f, cy = r.Y + H / 2f;
+            // 归一化坐标→按钮矩形，图标随按钮尺寸缩放（不再硬编码 28px 偏移）
+            Func<float, float, PointF> P = delegate(float nx, float ny) { return new PointF(r.X + nx * W, r.Y + ny * H); };
+            Func<float, float, float, float, RectangleF> RF = delegate(float nx, float ny, float nw, float nh) { return new RectangleF(r.X + nx * W, r.Y + ny * H, nw * W, nh * H); };
             bool active = (b.kind == 0 && tool == b.index);
             if (active)
             {
                 using (var ab = new SolidBrush(Color.FromArgb(90, 80, 140, 255)))
                     gr.FillRectangle(ab, r);
             }
-            using (var pen = new Pen(Color.FromArgb(230, 235, 240, 250), 2))
+            using (var pen = new Pen(Color.FromArgb(230, 235, 240, 250), iconW))
             {
                 if (b.kind == 0)
                 {
@@ -1216,30 +1230,29 @@ static class ScreenCap
                     {
                         using (var br = new SolidBrush(Color.FromArgb(230, 235, 240, 250)))
                             gr.FillPolygon(br, new PointF[] {
-                                new PointF(r.X + 8, r.Y + 6), new PointF(r.X + 8, r.Y + 21),
-                                new PointF(r.X + 12, r.Y + 17), new PointF(r.X + 15, r.Y + 23),
-                                new PointF(r.X + 18, r.Y + 21), new PointF(r.X + 15, r.Y + 16),
-                                new PointF(r.X + 20, r.Y + 15) });
+                                P(0.286f,0.214f), P(0.286f,0.75f), P(0.429f,0.607f), P(0.536f,0.821f),
+                                P(0.643f,0.75f), P(0.536f,0.571f), P(0.714f,0.536f) });
                     }
-                    else if (b.index == 1) gr.DrawRectangle(pen, r.X + 7, r.Y + 9, 14, 11);
-                    else if (b.index == 2) gr.DrawEllipse(pen, r.X + 7, r.Y + 8, 14, 12);
+                    else if (b.index == 1) { var rr = RF(0.25f, 0.321f, 0.5f, 0.393f); gr.DrawRectangle(pen, rr.X, rr.Y, rr.Width, rr.Height); }
+                    else if (b.index == 2) gr.DrawEllipse(pen, RF(0.25f, 0.286f, 0.5f, 0.429f));
                     else if (b.index == 3)
                     {
-                        gr.DrawLine(pen, r.X + 7, r.Y + 21, r.X + 20, r.Y + 8);
+                        gr.DrawLine(pen, P(0.25f, 0.75f), P(0.714f, 0.286f));
                         using (var br = new SolidBrush(pen.Color))
-                            gr.FillPolygon(br, new PointF[] {
-                                new PointF(r.X + 22, r.Y + 6), new PointF(r.X + 13, r.Y + 8), new PointF(r.X + 20, r.Y + 15) });
+                            gr.FillPolygon(br, new PointF[] { P(0.786f, 0.214f), P(0.464f, 0.286f), P(0.714f, 0.536f) });
                     }
                     else if (b.index == 4)
                     {
-                        gr.DrawLines(pen, new PointF[] {
-                            new PointF(r.X + 6, r.Y + 20), new PointF(r.X + 11, r.Y + 10),
-                            new PointF(r.X + 16, r.Y + 18), new PointF(r.X + 22, r.Y + 8) });
+                        gr.DrawLines(pen, new PointF[] { P(0.214f, 0.714f), P(0.393f, 0.357f), P(0.571f, 0.643f), P(0.786f, 0.286f) });
                     }
                     else if (b.index == 5)
                     {
-                        using (var f = new Font("Segoe UI", 14, FontStyle.Bold))
-                            gr.DrawString("T", f, Brushes.White, r.X + 8, r.Y + 5);
+                        // 像素字体 + 居中，避免 Point 字体在高 DPI 下放大下坠
+                        using (var f = new Font("Segoe UI", H * 0.55f, FontStyle.Bold, GraphicsUnit.Pixel))
+                        {
+                            var ts = gr.MeasureString("T", f);
+                            gr.DrawString("T", f, Brushes.White, r.X + (W - ts.Width) / 2, r.Y + (H - ts.Height) / 2);
+                        }
                     }
                     else if (b.index == 6)
                     {
@@ -1247,51 +1260,49 @@ static class ScreenCap
                             for (int xx = 0; xx < 3; xx++)
                             {
                                 using (var br = new SolidBrush((xx + yy) % 2 == 0 ? Color.FromArgb(230, 235, 240, 250) : Color.FromArgb(110, 120, 140, 160)))
-                                    gr.FillRectangle(br, r.X + 6 + xx * 6, r.Y + 6 + yy * 6, 5, 5);
+                                    gr.FillRectangle(br, RF(0.214f + xx * 0.214f, 0.214f + yy * 0.214f, 0.179f, 0.179f));
                             }
                     }
                 }
                 else if (b.kind == 1)
                 {
                     using (var br = new SolidBrush(Colors[b.index]))
-                        gr.FillEllipse(br, r.X + 6, r.Y + 6, 16, 16);
+                        gr.FillEllipse(br, RF(0.214f, 0.214f, 0.571f, 0.571f));
                     if (colorIdx == b.index)
-                        gr.DrawEllipse(Pens.White, r.X + 3, r.Y + 3, 22, 22);
+                        gr.DrawEllipse(Pens.White, RF(0.107f, 0.107f, 0.786f, 0.786f));
                     else
                         using (var gp = new Pen(Color.FromArgb(70, 255, 255, 255), 1))
-                            gr.DrawEllipse(gp, r.X + 6, r.Y + 6, 16, 16);
+                            gr.DrawEllipse(gp, RF(0.214f, 0.214f, 0.571f, 0.571f));
                 }
                 else if (b.kind == 2)
                 {
-                    float d = 4 + b.index * 3;
+                    float d = (4 + b.index * 3) / 28f * W;
                     using (var br = new SolidBrush(Color.FromArgb(230, 235, 240, 250)))
                         gr.FillEllipse(br, cx - d / 2, cy - d / 2, d, d);
                     if (widthIdx == b.index)
-                        gr.DrawEllipse(Pens.White, r.X + 3, r.Y + 3, 22, 22);
+                        gr.DrawEllipse(Pens.White, RF(0.107f, 0.107f, 0.786f, 0.786f));
                 }
                 else if (b.kind == 3) // 撤销：弧形箭头
                 {
-                    gr.DrawArc(pen, r.X + 7, r.Y + 8, 14, 14, 180, 200);
+                    gr.DrawArc(pen, RF(0.25f, 0.286f, 0.5f, 0.5f), 180, 200);
                     using (var br = new SolidBrush(pen.Color))
-                        gr.FillPolygon(br, new PointF[] {
-                            new PointF(r.X + 5, r.Y + 12), new PointF(r.X + 12, r.Y + 10), new PointF(r.X + 8, r.Y + 17) });
+                        gr.FillPolygon(br, new PointF[] { P(0.179f, 0.429f), P(0.429f, 0.357f), P(0.286f, 0.607f) });
                 }
                 else if (b.kind == 4) // 确认
                 {
                     using (var br = new SolidBrush(Color.FromArgb(52, 199, 89)))
-                        gr.FillEllipse(br, r.X + 4, r.Y + 4, 20, 20);
-                    using (var wp = new Pen(Color.White, 2))
-                        gr.DrawLines(wp, new PointF[] {
-                            new PointF(r.X + 9, r.Y + 14), new PointF(r.X + 13, r.Y + 18), new PointF(r.X + 19, r.Y + 10) });
+                        gr.FillEllipse(br, RF(0.143f, 0.143f, 0.714f, 0.714f));
+                    using (var wp = new Pen(Color.White, iconW))
+                        gr.DrawLines(wp, new PointF[] { P(0.321f, 0.5f), P(0.464f, 0.643f), P(0.679f, 0.357f) });
                 }
                 else if (b.kind == 5) // 取消
                 {
                     using (var br = new SolidBrush(Color.FromArgb(255, 69, 58)))
-                        gr.FillEllipse(br, r.X + 4, r.Y + 4, 20, 20);
-                    using (var wp = new Pen(Color.White, 2))
+                        gr.FillEllipse(br, RF(0.143f, 0.143f, 0.714f, 0.714f));
+                    using (var wp = new Pen(Color.White, iconW))
                     {
-                        gr.DrawLine(wp, r.X + 10, r.Y + 10, r.X + 18, r.Y + 18);
-                        gr.DrawLine(wp, r.X + 18, r.Y + 10, r.X + 10, r.Y + 18);
+                        gr.DrawLine(wp, P(0.357f, 0.357f), P(0.643f, 0.643f));
+                        gr.DrawLine(wp, P(0.643f, 0.357f), P(0.357f, 0.643f));
                     }
                 }
             }
