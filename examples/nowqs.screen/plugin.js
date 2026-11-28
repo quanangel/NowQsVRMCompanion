@@ -31,7 +31,7 @@ const MAX_RECORDINGS = 20
 const MAX_REC_MS = 10 * 60 * 1000 // 单次录屏上限 10 分钟，防失控大文件
 
 let config = {}
-let state = { seq: 1, vseq: 1, shots: [], recordings: [], prefs: { panelTopmost: true, autoPin: true, recSource: 'system', autoAction: 'none', opacity: {}, size: {}, zoom: {} } }
+let state = { seq: 1, vseq: 1, shots: [], recordings: [], prefs: { panelTopmost: true, autoPin: true, recSource: 'system', autoAction: 'none', camDevice: '', vbOn: false, vbKey: '#00FF00', vbTol: 0.3, vbBg: '#20243c', opacity: {}, size: {}, zoom: {} } }
 let outSeq = 1
 let busy = false
 let activeChild = null
@@ -208,13 +208,13 @@ function openUrl(url) {
   child.unref()
 }
 
-// ---------- 录屏（ffmpeg gdigrab 画面 + 声音来源 system/mic/none） ----------
+// ---------- 录屏（ffmpeg gdigrab 画面 + 声音来源 system/mic/both/none；camera 模式录摄像头） ----------
 // system=C# WASAPI loopback 抓系统播放声（原始 s16le PCM），停止后与画面 ffmpeg 混流 aac；
-// mic=ffmpeg dshow 单进程直录；none=仅画面。画面/音频均 stdin 发 q 优雅停止；混流后删临时文件。
+// both=系统 PCM + 麦克风 PCM 双路 amix；mic=ffmpeg dshow 单进程直录；none=仅画面。stdin 发 q 优雅停止；混流后删临时文件。
 // 实测：WASAPI loopback 为端点音量后信号——系统静音时录到无声（audiostate 检测并气泡提示）。
 
-const REC_SOURCES = ['system', 'mic', 'none']
-const SOURCE_LABEL = { system: '系统声音', mic: '麦克风', none: '无声' }
+const REC_SOURCES = ['system', 'mic', 'both', 'none']
+const SOURCE_LABEL = { system: '系统声音', mic: '麦克风', both: '系统+麦克风', none: '无声' }
 function recSource() {
   const s = state.prefs.recSource
   return REC_SOURCES.indexOf(s) >= 0 ? s : 'system'
@@ -227,6 +227,7 @@ function stopRec() {
   if (rec.timer) clearTimeout(rec.timer)
   try { rec.child.stdin.write('q\n') } catch { /* 已退出 */ }
   if (rec.audioChild) { try { rec.audioChild.stdin.write('q\n') } catch { /* 已退出 */ } }
+  if (rec.micChild) { try { rec.micChild.stdin.write('q\n') } catch { /* 已退出 */ } }
 }
 
 function registerRec(r) {
@@ -250,6 +251,28 @@ function listMicDevices() {
   return names
 }
 
+// dshow 视频采集设备名（摄像头）；面板下拉与 camera 模式共用。
+function listVideoDevices() {
+  const r = spawnSync('ffmpeg', ['-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy'], { encoding: 'utf8', timeout: 10000, windowsHide: true })
+  const out = String(r.stderr || '') + String(r.stdout || '')
+  const names = []
+  for (const line of out.split(/\r?\n/)) {
+    const m = line.match(/"([^"]+)"\s*\(video\)/)
+    if (m) names.push(m[1])
+  }
+  return names
+}
+
+// 摄像头实际输出尺寸（登记用）；ffprobe 缺失时保留请求值。
+function probeSize(file) {
+  try {
+    const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8', timeout: 5000, windowsHide: true })
+    const m = String(r.stdout || '').trim().match(/(\d+)[,\s]+(\d+)/)
+    if (m) return { w: Number(m[1]), h: Number(m[2]) }
+  } catch { /* ffprobe 不可用 */ }
+  return null
+}
+
 // 孤儿临时文件（崩溃/强杀残留）：启动时无进行中录屏，*.video.mp4 / *.pcm 可安全清
 function cleanRecTemps() {
   try {
@@ -260,37 +283,42 @@ function cleanRecTemps() {
 }
 
 // 启动录屏：gdigrab 物理像素选区（offset 可负=副屏），libx264 ultrafast，宽高强制偶数。
-// system 源画面先写临时 mp4，音频并行抓 PCM，双进程都结束后混流登记；mic/none 单进程直写。
+// camera=dshow 摄像头（请求 1280×720，虚拟背景可选 colorkey 抠像+背景色/图）。
+// system/both 画面先写临时 mp4：system 音频并行抓 PCM，both 再并行麦克风 PCM，全部结束后混流登记；mic/none 单进程直写。
 function startRec(rect, mode) {
-  const w = Math.max(2, rect.w & ~1) // yuv420p 要求偶数宽高
-  const h = Math.max(2, rect.h & ~1)
+  const camera = mode === 'camera'
+  const w = camera ? 1280 : Math.max(2, rect.w & ~1) // yuv420p 要求偶数宽高
+  const h = camera ? 720 : Math.max(2, rect.h & ~1)
   const id = 'v' + state.vseq++
   const file = id + '.mp4'
   fs.mkdirSync(REC_DIR, { recursive: true })
   const outPath = path.join(REC_DIR, file)
   let source = recSource()
   let micDevice = ''
-  if (source === 'mic') {
+  if (source === 'mic' || source === 'both') {
     const devs = listMicDevices()
     if (!devs.length) {
       source = 'system'
       toast('未找到麦克风采集设备，已改用系统声音')
     } else micDevice = devs[0]
   }
-  const videoArgs = [
+  const needSys = source === 'system' || source === 'both'
+  const mine = {
+    id, file, w, h, mode, source, startedAt: now(), stopping: false, err: '',
+    child: null, audioChild: null, audioInfo: null, audioErr: '', audioStartedAt: 0,
+    micChild: null, micErr: '', micStartedAt: 0,
+    tempVideo: needSys ? path.join(REC_DIR, id + '.video.mp4') : null,
+    tempPcm: needSys ? path.join(REC_DIR, id + '.pcm') : null,
+    tempMicPcm: source === 'both' ? path.join(REC_DIR, id + '.mic.pcm') : null,
+    videoDone: false, audioDone: !needSys, micDone: source !== 'both', muxing: false,
+  }
+  const videoArgs = camera ? cameraVideoArgs() : [
     '-hide_banner', '-loglevel', 'error',
     '-f', 'gdigrab', '-framerate', '30',
     '-offset_x', String(rect.x), '-offset_y', String(rect.y),
     '-video_size', `${w}x${h}`, '-i', 'desktop',
   ]
   const encArgs = ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-movflags', '+faststart']
-  const mine = {
-    id, file, w, h, mode, source, startedAt: now(), stopping: false, err: '',
-    child: null, audioChild: null, audioInfo: null, audioErr: '', audioStartedAt: 0,
-    tempVideo: source === 'system' ? path.join(REC_DIR, id + '.video.mp4') : null,
-    tempPcm: source === 'system' ? path.join(REC_DIR, id + '.pcm') : null,
-    videoDone: false, audioDone: source !== 'system', muxing: false,
-  }
   const args = source === 'mic'
     ? videoArgs.concat(['-f', 'dshow', '-i', 'audio=' + micDevice], encArgs, ['-c:a', 'aac', '-b:a', '192k', outPath])
     : videoArgs.concat(encArgs, [mine.tempVideo || outPath])
@@ -309,17 +337,69 @@ function startRec(rect, mode) {
     mine.videoDone = true
     finishRec(mine)
   })
-  if (source === 'system') {
+  if (needSys) {
     startAudioCapture(mine)
     runExe(['audiostate'], 5000).then((m) => {
-      if (rec === mine && m.mute) toast('系统输出当前静音，本次录屏声音将为无声')
+      if (rec === mine && m.mute) toast('系统输出当前静音，本次录屏系统声音将为无声')
     }).catch(() => { /* 检测失败不阻断录屏 */ })
   }
+  if (source === 'both') startMicCapture(mine, micDevice)
   mine.timer = setTimeout(() => {
     log('录屏达到 10 分钟上限，自动停止')
     stopRec()
   }, MAX_REC_MS)
   return { id, source }
+}
+
+// 摄像头视频输入：dshow 设备（偏好 camDevice 优先，否则首个）；虚拟背景=colorkey 抠像叠背景色/图。
+function cameraVideoArgs() {
+  const devs = listVideoDevices()
+  if (!devs.length) throw new Error('未找到摄像头设备（检查连接或是否被占用）')
+  const want = String(state.prefs.camDevice || '')
+  const dev = devs.indexOf(want) >= 0 ? want : devs[0]
+  const args = ['-hide_banner', '-loglevel', 'error', '-f', 'dshow', '-framerate', '30', '-video_size', '1280x720', '-i', 'video=' + dev]
+  const p = state.prefs
+  if (p.vbOn) {
+    const key = /^#[0-9a-fA-F]{6}$/.test(p.vbKey || '') ? p.vbKey.replace('#', '0x') : '0x00FF00'
+    const tol = clamp(Number(p.vbTol) || 0.3, 0.05, 1)
+    const bg = String(p.vbBg || '#20243c')
+    if (/^#[0-9a-fA-F]{6}$/.test(bg)) {
+      args.push('-f', 'lavfi', '-i', `color=c=${bg.replace('#', '0x')}:s=1920x1080:r=30`)
+    } else {
+      if (!fs.existsSync(bg)) throw new Error('虚拟背景图片不存在：' + bg)
+      args.push('-loop', '1', '-framerate', '30', '-i', bg)
+    }
+    // 抠像→偶数化→背景缩放至画面尺寸→叠加（shortest 随摄像头结束）
+    args.push('-filter_complex',
+      `[0:v]colorkey=${key}:${tol.toFixed(2)}:0.10[ck];[ck]scale=trunc(iw/2)*2:trunc(ih/2)*2[ck2];[1:v][ck2]scale2ref[bg][ref];[bg][ref]overlay=shortest=1:format=auto,format=yuv420p[v]`,
+      '-map', '[v]')
+  } else {
+    args.push('-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2')
+  }
+  return args
+}
+
+// both 的麦克风路：dshow → 原始 s16le 48k 立体声 PCM；停止后与系统 PCM amix（itsoffset 各自补偿启动延迟）。
+function startMicCapture(mine, device) {
+  const m = spawn('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error',
+    '-f', 'dshow', '-i', 'audio=' + device,
+    '-f', 's16le', '-ar', '48000', '-ac', '2', mine.tempMicPcm,
+  ], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
+  mine.micChild = m
+  mine.micStartedAt = now()
+  m.stderr.on('data', (d) => { mine.micErr += String(d) })
+  m.on('error', (e) => {
+    mine.micErr = e.message
+    mine.micDone = true
+    log('麦克风捕获失败：' + e.message)
+    toast('麦克风捕获不可用，本次仅系统声音')
+    finishRec(mine)
+  })
+  m.on('close', () => {
+    mine.micDone = true
+    finishRec(mine)
+  })
 }
 
 // 系统声音：screencap recaudio → 原始 s16le PCM；首行 JSON 报 rate/channels；失败降级仅画面。
@@ -359,18 +439,19 @@ function startAudioCapture(mine) {
   })
 }
 
-// 画面/音频双结束后：system 混流（视频 copy + PCM→aac，itsoffset 补偿音频启动延迟）再登记；
-// 混流/音频失败降级仅画面（临时 mp4 改名），mic/none 直接登记。
+// 画面/音频全部结束后混流登记：system=视频 copy+PCM→aac；both=系统 PCM+麦克风 PCM amix（normalize=0 不衰减）；
+// 单路可用降级单路，全失败降级仅画面（临时 mp4 改名）；mic/none 单进程直接登记。itsoffset 补偿各路启动延迟保音画同步。
 function finishRec(mine) {
-  if (rec !== mine || !mine.videoDone || !mine.audioDone || mine.muxing) return
+  if (rec !== mine || !mine.videoDone || !mine.audioDone || !mine.micDone || mine.muxing) return
   const outPath = path.join(REC_DIR, mine.file)
   const videoPath = mine.tempVideo || outPath
   let bytes = 0
   try { bytes = fs.statSync(videoPath).size } catch { /* 未生成 */ }
   const dropTemps = () => {
-    for (const p of [mine.tempVideo, mine.tempPcm]) { if (p) { try { fs.unlinkSync(p) } catch { /* 已不存在 */ } } }
+    for (const p of [mine.tempVideo, mine.tempPcm, mine.tempMicPcm]) { if (p) { try { fs.unlinkSync(p) } catch { /* 已不存在 */ } } }
   }
   const register = (audio, size) => {
+    if (mine.mode === 'camera') { const sz = probeSize(outPath); if (sz) { mine.w = sz.w; mine.h = sz.h } }
     const r = { id: mine.id, file: mine.file, w: mine.w, h: mine.h, mode: mine.mode, audio, createdAt: mine.startedAt, durationMs: now() - mine.startedAt, bytes: size }
     registerRec(r)
     toast(`🎬 录屏已保存 ${mine.id}（${(r.durationMs / 1000).toFixed(1)}s，${mine.w}×${mine.h}，${sourceLabel(audio)}）`)
@@ -381,24 +462,45 @@ function finishRec(mine) {
     toast('录屏失败：' + (mine.err.trim().slice(-200) || '未生成视频文件'))
     return
   }
-  let pcmBytes = 0
-  if (mine.tempPcm) { try { pcmBytes = fs.statSync(mine.tempPcm).size } catch { /* 无 */ } }
-  if (!mine.audioInfo || pcmBytes <= 0) {
+  if (!mine.tempVideo) {
     rec = null
-    if (mine.tempVideo) { try { fs.renameSync(mine.tempVideo, outPath) } catch { /* 已不存在 */ } }
-    dropTemps()
     register(mine.source === 'mic' ? 'mic' : 'none', bytes)
     return
   }
+  const pcmBytes = (p) => { try { return fs.statSync(p).size } catch { return 0 } }
+  const sysOk = !!mine.audioInfo && pcmBytes(mine.tempPcm) > 0
+  const micOk = !!mine.tempMicPcm && pcmBytes(mine.tempMicPcm) > 0
+  if (!sysOk && !micOk) {
+    rec = null
+    try { fs.renameSync(mine.tempVideo, outPath) } catch { /* 已不存在 */ }
+    dropTemps()
+    register('none', bytes)
+    return
+  }
   mine.muxing = true
-  const offset = clamp((mine.audioStartedAt - mine.startedAt) / 1000, 0, 2).toFixed(3)
-  const mux = spawn('ffmpeg', [
-    '-hide_banner', '-loglevel', 'error',
-    '-i', videoPath,
-    '-f', 's16le', '-ar', String(mine.audioInfo.rate), '-ac', String(mine.audioInfo.channels),
-    '-itsoffset', offset, '-i', mine.tempPcm,
-    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', outPath,
-  ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
+  const off = (t) => clamp((t - mine.startedAt) / 1000, 0, 2).toFixed(3)
+  const args = ['-hide_banner', '-loglevel', 'error', '-i', videoPath]
+  const maps = ['-map', '0:v']
+  let filter = ''
+  let audio = 'none'
+  if (sysOk && micOk) {
+    args.push('-f', 's16le', '-ar', String(mine.audioInfo.rate), '-ac', String(mine.audioInfo.channels), '-itsoffset', off(mine.audioStartedAt), '-i', mine.tempPcm)
+    args.push('-f', 's16le', '-ar', '48000', '-ac', '2', '-itsoffset', off(mine.micStartedAt), '-i', mine.tempMicPcm)
+    filter = '[1:a]aresample=48000,aformat=channel_layouts=stereo[a1];[2:a]aresample=48000,aformat=channel_layouts=stereo[a2];[a1][a2]amix=inputs=2:duration=longest:normalize=0[aout]'
+    maps.push('-map', '[aout]')
+    audio = 'both'
+  } else if (sysOk) {
+    args.push('-f', 's16le', '-ar', String(mine.audioInfo.rate), '-ac', String(mine.audioInfo.channels), '-itsoffset', off(mine.audioStartedAt), '-i', mine.tempPcm)
+    maps.push('-map', '1:a')
+    audio = 'system'
+  } else {
+    args.push('-f', 's16le', '-ar', '48000', '-ac', '2', '-itsoffset', off(mine.micStartedAt), '-i', mine.tempMicPcm)
+    maps.push('-map', '1:a')
+    audio = 'mic'
+  }
+  if (filter) args.push('-filter_complex', filter)
+  args.push(...maps, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', outPath)
+  const mux = spawn('ffmpeg', args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
   let muxErr = ''
   mux.stderr.on('data', (d) => { muxErr += String(d) })
   mux.on('error', (e) => { muxErr = e.message })
@@ -407,7 +509,6 @@ function finishRec(mine) {
     rec = null
     let outBytes = 0
     try { outBytes = fs.statSync(outPath).size } catch { /* 未生成 */ }
-    let audio = 'system'
     if (outBytes <= 1000) {
       audio = 'none'
       try { fs.renameSync(videoPath, outPath) } catch { /* 已不存在 */ }
@@ -419,11 +520,18 @@ function finishRec(mine) {
   })
 }
 
-// 录屏选区流程：与 captureFlow 类似但不截屏——select 只返回矩形，bounds 取光标所在屏。
+// 录屏选区流程：selectadj 松开不关窗（F2 精调/自定义大小、方向键、手柄、Enter 确认）；bounds 取光标所在屏；camera 直录摄像头。
 function recordFlow(mode) {
   if (rec) throw new Error('已有录屏正在进行，请先「停止」')
   if (busy) throw new Error('已有截屏/选区正在进行，请先完成或取消（Esc）')
   busy = true
+  if (mode === 'camera') {
+    try {
+      const r = startRec(null, 'camera')
+      busy = false
+      return `录屏已开始 ${r.id}（摄像头，${sourceLabel(r.source)}），点「停止」结束`
+    } catch (e) { busy = false; throw e }
+  }
   if (mode === 'full') {
     return runExe(['bounds'], 5000).then((m) => {
       busy = false
@@ -431,7 +539,7 @@ function recordFlow(mode) {
       return `录屏已开始 ${r.id}（${m.w}×${m.h}，${sourceLabel(r.source)}），点「停止」结束`
     }).catch((e) => { busy = false; throw e })
   }
-  runExe(['select'], 0).then((m) => {
+  runExe(['selectadj'], 0).then((m) => {
     busy = false
     if (m.cancel) return
     startRec(m, 'region')
@@ -440,7 +548,7 @@ function recordFlow(mode) {
     log('录屏选区失败：' + e.message)
     toast('录屏失败：' + e.message)
   })
-  return '选区覆盖层已启动：拖拽选择要录屏的区域，Esc 或右键取消'
+  return '选区覆盖层已启动：拖拽选择要录屏的区域，松开后 F2 精调/自定义大小、方向键移动、手柄缩放、Enter 确认；Esc 或右键取消'
 }
 
 // ---------- 以图搜图（百度 graph 直传，失败兜底复制+引擎页） ----------
@@ -537,6 +645,12 @@ function ocrShot(s, opts) {
 function parseMode(a) {
   const mode = String(a.mode || a._raw || 'region').trim().toLowerCase()
   if (mode !== 'region' && mode !== 'full' && mode !== 'scroll') throw new Error('mode 仅支持 region（选区）/ full（光标所在屏全屏）/ scroll（竖向滚动拼接）')
+  return mode
+}
+
+function parseRecMode(a) {
+  const mode = String(a.mode || a._raw || 'region').trim().toLowerCase()
+  if (mode !== 'region' && mode !== 'full' && mode !== 'camera') throw new Error('mode 仅支持 region（选区）/ full（光标所在屏全屏）/ camera（摄像头）')
   return mode
 }
 
@@ -722,9 +836,9 @@ const handlers = {
     return s ? `已在资源管理器中定位 ${s.id}` : '已打开截屏文件夹'
   },
 
-  // 录屏：ffmpeg gdigrab 画面 + 声音（recSource：system/mic/none）。region 选区异步立即返回；full 光标所在屏。
+  // 录屏：ffmpeg gdigrab 画面 + 声音（recSource：system/mic/both/none）。region 选区异步立即返回（F2 精调）；full 光标所在屏；camera 摄像头。
   screen_record(a) {
-    return recordFlow(parseMode(a))
+    return recordFlow(parseRecMode(a))
   },
 
   screen_record_stop() {
@@ -770,6 +884,11 @@ const handlers = {
   },
 
   // 面板偏好（置顶、自动贴图、贴图窗可见度/尺寸/缩放），面板 UI 使用；随 screen_board 下发
+  // 采集设备枚举（面板摄像头/声音下拉用）：dshow 音频=麦克风、视频=摄像头。
+  screen_devices() {
+    return JSON.stringify({ mics: listMicDevices(), cameras: listVideoDevices() })
+  },
+
   screen_prefs(a) {
     if (a.panelTopmost !== undefined) state.prefs.panelTopmost = !!a.panelTopmost
     if (a.autoPin !== undefined) state.prefs.autoPin = !!a.autoPin
@@ -777,6 +896,14 @@ const handlers = {
       const s = String(a.recSource)
       if (REC_SOURCES.indexOf(s) >= 0) state.prefs.recSource = s
     }
+    if (a.camDevice !== undefined) state.prefs.camDevice = String(a.camDevice).slice(0, 200)
+    if (a.vbOn !== undefined) state.prefs.vbOn = !!a.vbOn
+    if (a.vbKey !== undefined && /^#[0-9a-fA-F]{6}$/.test(String(a.vbKey))) state.prefs.vbKey = String(a.vbKey)
+    if (a.vbTol !== undefined) {
+      const n = Number(a.vbTol)
+      if (Number.isFinite(n)) state.prefs.vbTol = Math.round(clamp(n, 0.05, 1) * 100) / 100
+    }
+    if (a.vbBg !== undefined) state.prefs.vbBg = String(a.vbBg).slice(0, 500)
     if (a.autoAction !== undefined) {
       const s = String(a.autoAction)
       if (AUTO_ACTIONS.indexOf(s) >= 0) state.prefs.autoAction = s
@@ -866,6 +993,7 @@ process.on('SIGTERM', () => {
   if (rec) {
     try { rec.child.stdin.write('q\n') } catch { /* 已退出 */ }
     if (rec.audioChild) { try { rec.audioChild.stdin.write('q\n') } catch { /* 已退出 */ } }
+    if (rec.micChild) { try { rec.micChild.stdin.write('q\n') } catch { /* 已退出 */ } }
   }
   if (activeChild) { try { activeChild.kill() } catch { /* 已退出 */ } }
   process.exit(0)
@@ -876,6 +1004,7 @@ rl.on('close', () => {
   if (rec) {
     try { rec.child.stdin.write('q\n') } catch { /* 已退出 */ }
     if (rec.audioChild) { try { rec.audioChild.stdin.write('q\n') } catch { /* 已退出 */ } }
+    if (rec.micChild) { try { rec.micChild.stdin.write('q\n') } catch { /* 已退出 */ } }
   }
   process.exit(0)
 })

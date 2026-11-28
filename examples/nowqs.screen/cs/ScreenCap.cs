@@ -48,7 +48,9 @@ static class ScreenCap
                     if (args.Length < 3) return Err("capture needs mode and outPath");
                     return Capture(args[1], args[2], args.Length > 3 ? args[3] : "");
                 case "select":
-                    return Select();
+                    return Select(false);
+                case "selectadj":
+                    return Select(true);
                 case "bounds":
                     return Bounds();
                 case "recaudio":
@@ -140,10 +142,10 @@ static class ScreenCap
         return Screen.FromPoint(new Point(p.X, p.Y)).Bounds;
     }
 
-    static bool TrySelectRect(out Rectangle rect)
+    static bool TrySelectRect(out Rectangle rect, bool linger)
     {
         var vs = SystemInformation.VirtualScreen;
-        using (var ov = new Overlay(vs, false))
+        using (var ov = new Overlay(vs, false, linger))
         {
             var res = ov.Run();
             if (res == null) { rect = Rectangle.Empty; return false; }
@@ -159,10 +161,11 @@ static class ScreenCap
     }
 
     // Selection overlay only (recording region); Esc/right-click cancels.
-    static int Select()
+    // linger=true（selectadj）：松开不关窗，进入精调态（F2 四则运算/方向键/手柄缩放/Enter 确认），供录屏自定义大小。
+    static int Select(bool linger)
     {
         Rectangle r;
-        if (!TrySelectRect(out r)) { Console.WriteLine("{\"cancel\":true}"); return 0; }
+        if (!TrySelectRect(out r, linger)) { Console.WriteLine("{\"cancel\":true}"); return 0; }
         return RectJson(r);
     }
 
@@ -934,6 +937,7 @@ static class ScreenCap
     {
         readonly Rectangle vs;
         readonly bool annotate;
+        readonly bool linger;
         readonly Bitmap bg;
         Point? start;
         Rectangle? sel;
@@ -988,10 +992,13 @@ static class ScreenCap
         int CurRadius() { return R(RadiusPx[radiusIdx] * k); }
         int CurFeather() { return R(FeatherPx[featherIdx] * k); }
 
-        public Overlay(Rectangle vs, bool annotate)
+        public Overlay(Rectangle vs, bool annotate) : this(vs, annotate, false) { }
+
+        public Overlay(Rectangle vs, bool annotate, bool linger)
         {
             this.vs = vs;
             this.annotate = annotate;
+            this.linger = linger;
             using (var dg = Graphics.FromHwnd(IntPtr.Zero)) k = dg.DpiX / 96f;
             PAD = R(7 * k); CELL = R(36 * k); SEP = R(9 * k);
             BTN = R(32 * k); GAP = R(8 * k); HANDLE = R(5 * k);
@@ -1070,7 +1077,7 @@ static class ScreenCap
                 // 点弹层/工具栏以外区域先收起弹层
                 if ((colorOpen || widthOpen || radiusOpen || featherOpen) && !PopContains(mouse) && !ToolbarRect().Contains(mouse))
                 { ClosePops(); Invalidate(); }
-                var btn = ToolbarHit(mouse);
+                var btn = annotate ? ToolbarHit(mouse) : null;
                 if (btn != null) { ToolbarAction(btn); return; }
                 int h = HandleHit(mouse);
                 if (h >= 0)
@@ -1153,6 +1160,7 @@ static class ScreenCap
                 if (sel.HasValue && sel.Value.Width >= 5 && sel.Value.Height >= 5)
                 {
                     if (annotate) { editing = true; }
+                    else if (linger) { editing = true; }
                     else { done = true; Close(); }
                 }
                 else
@@ -1178,7 +1186,7 @@ static class ScreenCap
         void UpdateCursor()
         {
             if (!editing) { Cursor = Cursors.Cross; return; }
-            if (ToolbarRect().Contains(mouse) || PopContains(mouse)) { Cursor = Cursors.Hand; return; }
+            if (annotate && (ToolbarRect().Contains(mouse) || PopContains(mouse))) { Cursor = Cursors.Hand; return; }
             int h = HandleHit(mouse);
             if (h >= 0)
             {
@@ -1346,7 +1354,17 @@ static class ScreenCap
         // ---------- 选区四则运算精调（F2） ----------
         void OpenAdjust()
         {
-            if (!sel.HasValue || tb != null) return;
+            if (tb != null) return;
+            if (!sel.HasValue)
+            {
+                if (!linger) return;
+                // linger 未选区按 F2：以光标为中心默认 800×600，直接输入自定义大小
+                int dw = 800, dh = 600;
+                int nx = Math.Max(vs.X, Math.Min(vs.Right - dw, mouse.X + vs.X - dw / 2));
+                int ny = Math.Max(vs.Y, Math.Min(vs.Bottom - dh, mouse.Y + vs.Y - dh / 2));
+                sel = new Rectangle(nx, ny, dw, dh);
+                editing = true;
+            }
             RemoveAdjust();
             var r = sel.Value;
             int pad = R(8 * k), labW = R(16 * k), boxW = R(76 * k), boxH = R(24 * k), gap = R(6 * k);
@@ -1759,7 +1777,7 @@ static class ScreenCap
                 }
             }
             // eSearch 顶部信息栏：左上坐标 右下坐标 W×H（屏幕坐标，顶部居中）
-            string info = sr.Left + ", " + sr.Top + "  " + sr.Right + ", " + sr.Bottom + "  " + sr.Width + " \u00d7 " + sr.Height + "  F2\u7cbe\u8c03";
+            string info = sr.Left + ", " + sr.Top + "  " + sr.Right + ", " + sr.Bottom + "  " + sr.Width + " \u00d7 " + sr.Height + "  F2\u7cbe\u8c03" + (linger && editing ? "  Enter\u786e\u8ba4" : "");
             using (var font = new Font("Segoe UI", R(12 * k), FontStyle.Bold, GraphicsUnit.Pixel))
             {
                 var sz = gr.MeasureString(info, font);
@@ -1773,9 +1791,9 @@ static class ScreenCap
                 FillRound(gr, new Rectangle(ix, iy, w, h), R(6 * k), Color.FromArgb(210, 20, 24, 40));
                 gr.DrawString(info, font, Brushes.White, ix + (w - sz.Width) / 2, iy + (h - sz.Height) / 2);
             }
-            if (editing) PaintToolbar(gr);
+            if (editing && annotate) PaintToolbar(gr);
             // 放大镜：非绘制拖拽/非文字输入/光标不在工具栏弹层上时显示
-            bool overUi = editing && (ToolbarRect().Contains(mouse) || PopContains(mouse));
+            bool overUi = editing && annotate && (ToolbarRect().Contains(mouse) || PopContains(mouse));
             if (tb == null && adj == null && dragMode != 4 && !overUi) PaintMagnifier(gr);
             PaintCopyFlash(gr);
         }
