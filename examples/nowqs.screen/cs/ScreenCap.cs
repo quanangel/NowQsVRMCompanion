@@ -30,8 +30,11 @@ static class ScreenCap
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+
+
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X; public int Y; }
 
     [STAThread]
@@ -701,10 +704,10 @@ static class ScreenCap
     {
         using (var img = Image.FromFile(path))
         {
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 10; i++)
             {
                 try { Clipboard.SetImage(img); Console.WriteLine("{\"ok\":true}"); return 0; }
-                catch { Thread.Sleep(120); }
+                catch { Thread.Sleep(150); }
             }
         }
         return Err("clipboard busy");
@@ -714,10 +717,10 @@ static class ScreenCap
     {
         var text = File.ReadAllText(path, System.Text.Encoding.UTF8);
         if (text.Length == 0) return Err("empty text");
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < 10; i++)
         {
             try { Clipboard.SetText(text); Console.WriteLine("{\"ok\":true}"); return 0; }
-            catch { Thread.Sleep(120); }
+            catch { Thread.Sleep(150); }
         }
         return Err("clipboard busy");
     }
@@ -1039,6 +1042,7 @@ static class ScreenCap
         IntPtr hMouse, hKey;
         HookProc mouseProc, keyProc;
         System.Windows.Forms.Timer tick;
+        bool dirty; // 事件驱动重绘：钩子置位，tick 仅在脏/动画活跃时 Invalidate（空闲不重绘，v0.94 卡顿修复）
 
         public RecOverlay(bool showCursor, bool showKeys, bool dbg)
         {
@@ -1078,7 +1082,14 @@ static class ScreenCap
             hKey = SetWindowsHookEx(13, keyProc, mod, 0);
             tick = new System.Windows.Forms.Timer();
             tick.Interval = 33;
-            tick.Tick += delegate { Invalidate(); };
+            tick.Tick += delegate
+            {
+                var now = DateTime.Now;
+                for (int i = keys.Count - 1; i >= 0; i--)
+                    if ((now - (DateTime)keys[i][1]).TotalMilliseconds >= 1600) keys.RemoveAt(i);
+                bool anim = (now - clickAt).TotalMilliseconds < 400 || keys.Count > 0;
+                if (dirty || anim) { dirty = false; Invalidate(); }
+            };
             tick.Start();
             var stdinThread = new Thread(delegate()
             {
@@ -1121,6 +1132,7 @@ static class ScreenCap
                 cur = new Point(m.X, m.Y);
                 int msg = w.ToInt32();
                 if (msg == 0x0201 || msg == 0x0204) { clickAt = DateTime.Now; clickPt = cur; }
+                dirty = true;
             }
             return CallNextHookEx(hMouse, n, w, l);
         }
@@ -1147,6 +1159,7 @@ static class ScreenCap
                     sb.Append(((Keys)(int)vk).ToString());
                     keys.Add(new object[] { sb.ToString(), DateTime.Now });
                     if (keys.Count > 3) keys.RemoveAt(0);
+                    dirty = true;
                 }
             }
             return CallNextHookEx(hKey, n, w, l);
@@ -1294,8 +1307,14 @@ static class ScreenCap
                 ov = new Overlay(vs, false, true);
                 ov.Shown += delegate { RecBar.Top(tool.Handle); };
                 ov.Activated += delegate { RecBar.Top(tool.Handle); };
+                // 小窗显隐/插顶会连带 owner 漂移压住工具栏→周期 NOACTIVATE 纠偏（不抢焦点，Enter 仍落 overlay）
+                var zt = new System.Windows.Forms.Timer();
+                zt.Interval = 500;
+                zt.Tick += delegate { if (ov != null) RecBar.Top(tool.Handle); };
+                zt.Start();
                 ov.FormClosed += delegate
                 {
+                    zt.Stop(); zt.Dispose();
                     var res = ov.TakeResult();
                     ov = null;
                     if (res == null)
@@ -1535,6 +1554,64 @@ static class ScreenCap
         readonly bool annotate;
         readonly bool linger;
         readonly Bitmap bg;
+        // v0.94 卡顿修复：bg+全屏暗化预合成为不透明底图（每帧 alpha 混合→不透明 blit）；
+        // 鼠标移动置 needPaint，33ms tick 节流重绘（原每鼠标事件全虚拟屏重绘，4K 下单核近满）
+        readonly Bitmap dimmed;
+        // 底图/原图 256px 瓦片：GDI+ 任何读 4K 源的操作（DrawImage 小源矩形/Clone/GetHdc）都整幅处理 ~20-35ms/帧
+        // （探针实测）；小源瓦片绘制才便宜。脏区 blit 与放大镜只取相交瓦片
+        const int TILE = 256;
+        readonly Bitmap[] tilesBg;
+        readonly int tilesX, tilesY;
+        readonly Font infoFont, magFont, hintFont;
+        bool needPaint;
+        bool fullPaint; // 点击/工具栏等低频操作：下一 tick 全部小窗重绘
+        System.Windows.Forms.Timer paintTick;
+        // v0.94 卡顿修复·拆窗架构：本机 GDI/ULW 提交成本∝窗体可见面积（全幅 6336×2160 ~25ms/帧、
+        // 200×257 ~0.1ms，smallwin/overlay 探针实测；双缓冲 Render/ULW/直绘皆然）。故全屏 Overlay 只绘
+        // 静态底图一次（每帧零提交），动态元素各占一个小 owned 窗：sel/info/toolbar/十字线/放大镜/提示/flash。
+        // 小窗 WS_EX_TRANSPARENT 命中穿透回 Overlay（鼠标逻辑层不变）；文字框/精调面板宿主窗不穿透
+        Mini selF, infoF, tbF, crossV, crossH, magF, hintF, flashF, tbHost, adjHost;
+        Rectangle? lastSel;
+        bool lastEditing, lastHintVis, lastTbVis;
+#if DEBUGAFF
+        long pN, pMs, mN, mMs, tN, tMs, tAll, lastPaintMs;
+        int dN, dbgDrag, dmN, duN, kN; bool dbgCap;
+        [DllImport("user32.dll")] static extern IntPtr GetCapture();
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll", CharSet = CharSet.Auto)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+        string DbgWin(IntPtr h)
+        {
+            if (h == IntPtr.Zero) return "0";
+            var sb = new System.Text.StringBuilder(64); GetClassName(h, sb, 64);
+            return sb.ToString() + (h == Handle ? "(self)" : "");
+        }
+        Rectangle lastRg;
+        string dbgRects = "";
+        long wMs, wN;
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x000F) { var sw = System.Diagnostics.Stopwatch.StartNew(); base.WndProc(ref m); wMs += sw.ElapsedMilliseconds; wN++; return; }
+            if (m.Msg == 0x0201) dmN++;
+            if (m.Msg == 0x0202) duN++;
+            base.WndProc(ref m);
+        }
+        void WritePerf()
+        {
+            try
+            {
+                System.IO.File.AppendAllText(@"C:\Users\quana\AppData\Local\Temp\opencode\perf-dbg.txt",
+                    "tc=" + Environment.TickCount + " pN=" + pN + " last=" + lastPaintMs + " mN=" + mN + " tAll=" + tAll + " rg=" + lastRg
+                    + " tAvg=" + (tN > 0 ? tMs / tN : 0) + " mAvg=" + (mN > 0 ? mMs / mN : 0) + " wAvg=" + (wN > 0 ? wMs / wN : 0)
+                    + " dN=" + dN + "/" + dmN + "/" + duN + " cap=" + dbgCap + " drag=" + dbgDrag + " ed=" + editing
+                    + " sel=" + (sel.HasValue ? sel.Value.ToString() : "null") + " tool=" + tool
+                    + " kN=" + kN + " adj=" + (adj != null) + " tb=" + (tb != null)
+                    + " adjV=" + (adjHost != null && adjHost.Visible) + " adjR=" + (adjHost != null ? adjHost.Rect.ToString() : "")
+                    + " fg=" + DbgWin(GetForegroundWindow()) + " hit=" + DbgWin(WindowFromPoint(new POINT { X = mouse.X + vs.X, Y = mouse.Y + vs.Y }))
+                    + " " + dbgRects + "\n");
+            }
+            catch { }
+        }
+#endif
         Point? start;
         Rectangle? sel;
         Point mouse;
@@ -1605,6 +1682,23 @@ static class ScreenCap
             TBH = 2 * PAD + 13 * CELL + SEP;
             bg = new Bitmap(vs.Width, vs.Height);
             using (var g = Graphics.FromImage(bg)) g.CopyFromScreen(vs.X, vs.Y, 0, 0, bg.Size);
+            dimmed = new Bitmap(vs.Width, vs.Height);
+            using (var g = Graphics.FromImage(dimmed))
+            {
+                g.DrawImage(bg, 0, 0);
+                using (var dim = new SolidBrush(Color.FromArgb(89, 0, 0, 0))) g.FillRectangle(dim, 0, 0, vs.Width, vs.Height);
+            }
+            tilesX = (vs.Width + TILE - 1) / TILE; tilesY = (vs.Height + TILE - 1) / TILE;
+            tilesBg = new Bitmap[tilesX * tilesY];
+            for (int ty = 0; ty < tilesY; ty++)
+                for (int tx = 0; tx < tilesX; tx++)
+                {
+                    var tr = new Rectangle(tx * TILE, ty * TILE, Math.Min(TILE, vs.Width - tx * TILE), Math.Min(TILE, vs.Height - ty * TILE));
+                    tilesBg[ty * tilesX + tx] = bg.Clone(tr, bg.PixelFormat);
+                }
+            infoFont = new Font("Segoe UI", R(12 * k), FontStyle.Bold, GraphicsUnit.Pixel);
+            magFont = new Font("Segoe UI", R(11 * k), FontStyle.Regular, GraphicsUnit.Pixel);
+            hintFont = new Font("Segoe UI", R(12 * k), FontStyle.Regular, GraphicsUnit.Pixel);
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             Bounds = vs;
@@ -1613,12 +1707,24 @@ static class ScreenCap
             BackColor = Color.Black;
             Cursor = Cursors.Cross;
             KeyPreview = true;
+            // 双缓冲 + 事件驱动 tick + 脏区直传（v0.94 卡顿修复，见 OnPaint 注释）
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { bg.Dispose(); if (tb != null) tb.Dispose(); if (flashTimer != null) flashTimer.Dispose(); }
+            if (disposing)
+            {
+                foreach (var t in tilesBg) t.Dispose();
+                foreach (var mf in new[] { selF, infoF, tbF, crossV, crossH, magF, hintF, flashF, tbHost, adjHost })
+                    if (mf != null) mf.Dispose();
+                bg.Dispose(); dimmed.Dispose(); infoFont.Dispose(); magFont.Dispose(); hintFont.Dispose();
+                if (paintTick != null) paintTick.Dispose();
+                if (tb != null) tb.Dispose(); if (flashTimer != null) flashTimer.Dispose();
+#if DEBUGAFF
+                WritePerf();
+#endif
+            }
             base.Dispose(disposing);
         }
 
@@ -1635,12 +1741,102 @@ static class ScreenCap
             return new SelectResult { Rect = sel.Value, Image = resultImage };
         }
 
-        protected override void OnShown(EventArgs e) { base.OnShown(e); Activate(); }
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+#if DEBUGAFF
+            WritePerf();
+#endif
+            // 动态元素小窗（owned，恒在 Overlay 之上）；Z 序自底向上：选区<信息<工具栏<十字线<放大镜<提示<flash<宿主
+            selF = NewMini(delegate(Graphics g) { if (sel.HasValue) PaintSelContent(g); }, null);
+            infoF = NewMini(PaintInfoBox, delegate(Rectangle r) { return RoundRegion(r, R(6 * k)); });
+            tbF = NewMini(PaintToolbar, TbShape);
+            crossV = NewMini(delegate(Graphics g) { using (var p = new Pen(Color.FromArgb(210, 210, 210), 1)) g.DrawLine(p, mouse.X + 0.5f, 0, mouse.X + 0.5f, Height); }, null);
+            crossH = NewMini(delegate(Graphics g) { using (var p = new Pen(Color.FromArgb(210, 210, 210), 1)) g.DrawLine(p, 0, mouse.Y + 0.5f, Width, mouse.Y + 0.5f); }, null);
+            magF = NewMini(PaintMagnifier, delegate(Rectangle r) { return RoundRegion(r, R(8 * k)); });
+            hintF = NewMini(PaintPreHint, delegate(Rectangle r) { return RoundRegion(r, R(6 * k)); });
+            flashF = NewMini(PaintCopyFlash, delegate(Rectangle r) { return RoundRegion(r, R(6 * k)); });
+            tbHost = NewMini(null, null, false);
+            adjHost = NewMini(null, null, false);
+            foreach (var mf in new[] { selF, infoF, tbF, crossV, crossH, magF, hintF, flashF, tbHost, adjHost })
+                SetWindowPos(mf.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // SWP_NOSIZE|NOMOVE|NOACTIVATE
+            Invalidate(); // 静态底图首帧（此后 Overlay 每帧零提交）
+#if DEBUGAFF
+            try { System.IO.File.WriteAllText(@"C:\Users\quana\AppData\Local\Temp\opencode\overlay-hwnd.txt", Handle.ToInt64().ToString()); } catch { }
+#endif
+            paintTick = new System.Windows.Forms.Timer();
+            paintTick.Interval = 33;
+            paintTick.Tick += delegate
+            {
+#if DEBUGAFF
+                tAll++; if (tAll % 20 == 0) WritePerf();
+#endif
+                if (!needPaint) return;
+                needPaint = false;
+#if DEBUGAFF
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+#endif
+                // 拆窗更新：小窗移动/重绘各自脏元素；移动不改内容的小窗（十字线/提示）只移不绘
+                bool mag = MagShown(); var mr = MagRectAt(mouse);
+                bool fl = flashText != null; var fr = FlashRectAt(mouse);
+                bool hi = !sel.HasValue; var hr = HintRectAt(mouse);
+                bool selChanged = sel.HasValue != lastSel.HasValue || (sel.HasValue && sel.Value != lastSel.Value);
+                bool edChanged = editing != lastEditing;
+                crossV.Visible = crossH.Visible = !editing;
+                if (!editing)
+                {
+                    crossV.Rect = new Rectangle(mouse.X, 0, 1, Height);
+                    crossH.Rect = new Rectangle(0, mouse.Y, Width, 1);
+                }
+                magF.Visible = mag;
+                if (mag) { magF.Rect = mr; magF.Invalidate(); }
+                hintF.Visible = hi;
+                if (hi) { hintF.Rect = hr; if (!lastHintVis) hintF.Invalidate(); }
+                flashF.Visible = fl;
+                if (fl) { flashF.Rect = fr; flashF.Invalidate(); }
+                selF.Visible = sel.HasValue;
+                infoF.Visible = sel.HasValue;
+                if (sel.HasValue)
+                {
+                    // sel 存屏幕坐标；Mini.Rect 收 Overlay 客户坐标（内部再加 vs）→先减 vs 免双重偏移
+                    selF.Rect = Rectangle.Inflate(new Rectangle(sel.Value.X - vs.X, sel.Value.Y - vs.Y, sel.Value.Width, sel.Value.Height), iconW + HANDLE, iconW + HANDLE);
+                    if (selChanged || edChanged || dragMode == 4 || fullPaint) selF.Invalidate();
+                    infoF.Rect = InfoBoxRect(sel.Value);
+                    if (selChanged || edChanged || fullPaint) infoF.Invalidate();
+                }
+                bool tbv = editing && annotate;
+                tbF.Visible = tbv;
+                if (tbv) { tbF.Rect = ToolbarUnionRect(); if (fullPaint || !lastTbVis) tbF.Invalidate(); }
+                if (fullPaint)
+                {
+                    if (mag) magF.Invalidate();
+                    if (hi) hintF.Invalidate();
+                    if (fl) flashF.Invalidate();
+                    fullPaint = false;
+                }
+                lastSel = sel; lastEditing = editing; lastHintVis = hi; lastTbVis = tbv;
+#if DEBUGAFF
+                var bb = mr;
+                if (hi) bb = Rectangle.Union(bb, hr);
+                if (sel.HasValue) bb = Rectangle.Union(bb, Rectangle.Inflate(sel.Value, iconW + HANDLE, iconW + HANDLE));
+                lastRg = bb;
+                dbgRects = "mr=" + mr + " m=" + mouse;
+                tMs += sw.ElapsedMilliseconds; tN++; if (tN % 50 == 0) WritePerf();
+#endif
+            };
+            paintTick.Start();
+            needPaint = true; fullPaint = true; // 首帧交给首个 tick
+            // Activate 放最后：小窗插顶会连带 owner 上浮；runner 的 Activated→RecBar.Top(tool) 须最后执行把工具栏压回最上
+            Activate();
+        }
 
         // ---------- 键盘 ----------
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
+#if DEBUGAFF
+            kN++;
+#endif
             // KeyPreview：文字输入框/精调面板优先处理自己的 Enter/Esc/Tab，表单不拦截
             if (tb != null || adj != null) return;
             if (e.KeyCode == Keys.Escape) { Close(); return; }
@@ -1660,7 +1856,7 @@ static class ScreenCap
                 r.X = Math.Max(vs.X, Math.Min(vs.Right - r.Width, r.X + dx));
                 r.Y = Math.Max(vs.Y, Math.Min(vs.Bottom - r.Height, r.Y + dy));
                 sel = r;
-                Invalidate();
+                MarkPaint();
             }
         }
 
@@ -1668,6 +1864,9 @@ static class ScreenCap
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+#if DEBUGAFF
+            dN++; dbgCap = GetCapture() == Handle; dbgDrag = dragMode;
+#endif
             if (e.Button == MouseButtons.Right) { Close(); return; }
             if (e.Button != MouseButtons.Left) return;
             if (tb != null) CommitText();
@@ -1678,7 +1877,7 @@ static class ScreenCap
             {
                 // 点弹层/工具栏以外区域先收起弹层
                 if ((colorOpen || widthOpen || radiusOpen || featherOpen) && !PopContains(mouse) && !ToolbarRect().Contains(mouse))
-                { ClosePops(); Invalidate(); }
+                { ClosePops(); MarkPaint(); }
                 var btn = annotate ? ToolbarHit(mouse) : null;
                 if (btn != null) { ToolbarAction(btn); return; }
                 int h = HandleHit(mouse);
@@ -1692,7 +1891,7 @@ static class ScreenCap
                     int px = Math.Max(0, Math.Min(bg.Width - 1, scr.X - vs.X));
                     int py = Math.Max(0, Math.Min(bg.Height - 1, scr.Y - vs.Y));
                     customColor = bg.GetPixel(px, py); useCustom = true;
-                    Invalidate(); return;
+                    MarkPaint(); return;
                 }
                 if (sel.HasValue && sel.Value.Contains(scr))
                 {
@@ -1706,10 +1905,20 @@ static class ScreenCap
             dragMode = 1;
             start = scr;
             if (!editing) { sel = null; }
-            Invalidate();
+            MarkPaint();
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
+        {
+#if DEBUGAFF
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try { MoveCore(e); } finally { mMs += sw.ElapsedMilliseconds; mN++; if (mN % 500 == 0) WritePerf(); }
+#else
+            MoveCore(e);
+#endif
+        }
+
+        void MoveCore(MouseEventArgs e)
         {
             base.OnMouseMove(e);
             mouse = new Point(e.X, e.Y);
@@ -1744,7 +1953,7 @@ static class ScreenCap
             {
                 UpdateCursor();
             }
-            Invalidate();
+            needPaint = true; // 节流：33ms tick 统一重绘
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -1774,7 +1983,7 @@ static class ScreenCap
             }
             dragMode = 0;
             UpdateCursor();
-            Invalidate();
+            MarkPaint();
         }
 
         protected override void OnMouseDoubleClick(MouseEventArgs e)
@@ -1903,7 +2112,7 @@ static class ScreenCap
         void Undo()
         {
             if (annos.Count > 0) annos.RemoveAt(annos.Count - 1);
-            Invalidate();
+            MarkPaint();
         }
 
         // ---------- 文字工具 ----------
@@ -1924,9 +2133,17 @@ static class ScreenCap
                 if (ev.KeyCode == Keys.Enter) { CommitText(); ev.Handled = true; }
                 else if (ev.KeyCode == Keys.Escape) { CancelText(); ev.Handled = true; }
             };
-            tb.LostFocus += (tbLostFocus = delegate { CommitText(); });
-            Controls.Add(tb);
-            tb.Focus();
+            tbLostFocus = delegate { CommitText(); };
+            // 宿主小窗（不穿透）：文字框需真实命中/焦点；Overlay 本体每帧零提交不能承载子控件重绘
+            tbHost.Rect = new Rectangle(tb.Location.X, tb.Location.Y, tb.Width, tb.PreferredHeight);
+            tb.Location = Point.Empty;
+            tbHost.Controls.Add(tb);
+            tbHost.Visible = true;
+            // 延迟激活：鼠标按下处理内同步 SetForegroundWindow 会与注入线程（阻塞在 SendMessage）跨线程死锁；
+            // BeginInvoke 让 DOWN 立即返回，真实点击 likewise 避免输入处理中的前景争用。
+            // LostFocus 待激活/焦点落定后再挂：初始焦点抖动会触发空提交把文字框立刻收掉
+            var box = tb;
+            BeginInvoke((MethodInvoker)delegate { if (tb == box) { tbHost.Activate(); box.Focus(); box.LostFocus += tbLostFocus; } });
         }
 
         void RemoveTb()
@@ -1935,8 +2152,10 @@ static class ScreenCap
             var box = tb;
             tb = null;                       // 先置空：Controls.Remove/Dispose 触发的 LostFocus 重入 CommitText 时直接返回
             box.LostFocus -= tbLostFocus;    // 摘掉处理器，杜绝重入
-            Controls.Remove(box);
+            tbHost.Controls.Remove(box);
+            tbHost.Visible = false;
             box.Dispose();
+            BeginInvoke((MethodInvoker)delegate { Activate(); });
         }
 
         void CommitText()
@@ -1948,10 +2167,10 @@ static class ScreenCap
             RemoveTb();
             if (t.Trim().Length > 0 && sel.HasValue)
                 annos.Add(new TextAnno { pos = new Point(pos.X - sel.Value.X, pos.Y - sel.Value.Y), text = t, c = c, px = px });
-            Invalidate();
+            MarkPaint();
         }
 
-        void CancelText() { RemoveTb(); Invalidate(); }
+        void CancelText() { RemoveTb(); MarkPaint(); }
 
         // ---------- 选区四则运算精调（F2） ----------
         void OpenAdjust()
@@ -2022,9 +2241,12 @@ static class ScreenCap
             hint.Size = new Size(w - pad * 2, hintH);
             hint.Location = new Point(pad, pad + boxH + R(4 * k));
             adj.Controls.Add(hint);
-            Controls.Add(adj);
-            adjX.Focus();
-            adjX.SelectAll();
+            adjHost.Rect = new Rectangle(adj.Location.X, adj.Location.Y, adj.Width, adj.Height);
+            adj.Location = Point.Empty;
+            adjHost.Controls.Add(adj);
+            adjHost.Visible = true;
+            var ax = adjX;
+            BeginInvoke((MethodInvoker)delegate { if (adjX == ax) { adjHost.Activate(); ax.Focus(); ax.SelectAll(); } });
         }
 
         void ApplyAdjust()
@@ -2047,9 +2269,11 @@ static class ScreenCap
             if (adj == null) return;
             var p = adj;
             adj = null; adjX = adjY = adjW = adjH = null;  // 先置空防重入
-            Controls.Remove(p);
+            adjHost.Controls.Remove(p);
+            adjHost.Visible = false;
             p.Dispose();
-            Invalidate();
+            BeginInvoke((MethodInvoker)delegate { Activate(); });
+            MarkPaint();
         }
 
         // 表达式求值：空=保持；首位 + - * / = 相对当前值；否则绝对赋值；支持括号/小数/一元负号
@@ -2289,7 +2513,7 @@ static class ScreenCap
             else if (b.kind == 9) { bool o = featherOpen; ClosePops(); featherOpen = !o; }
             else if (b.kind == 10) { radiusIdx = b.index; radiusOpen = false; }
             else if (b.kind == 11) { featherIdx = b.index; featherOpen = false; }
-            Invalidate();
+            MarkPaint();
         }
 
         void Confirm()
@@ -2316,56 +2540,168 @@ static class ScreenCap
             return bmp;
         }
 
-        // ---------- 渲染 ----------
+        // ---------- 渲染（拆窗架构） ----------
+        // 全屏 Overlay 只绘静态暗化底图（首帧一次）；动态元素见各 Mini 小窗（字段区注释）
         protected override void OnPaint(PaintEventArgs e)
         {
-            base.OnPaint(e);
-            var gr = e.Graphics;
-            gr.DrawImage(bg, 0, 0);
-            using (var dim = new SolidBrush(Color.FromArgb(89, 0, 0, 0)))
+            e.Graphics.DrawImageUnscaled(dimmed, 0, 0);
+        }
+
+        void MarkPaint() { fullPaint = true; needPaint = true; }
+
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+        // 小 owned 窗：OnPaint 以 -origin 平移回 Overlay 客户坐标，复用全部绘制函数；
+        // Shape 生成圆角/并集 region（SetWindowRgn 裁剪可见与命中，免不透明窗黑角/黑缝）
+        sealed class Mini : Form
+        {
+            readonly Overlay o;
+            readonly Rectangle vs;
+            public Action<Graphics> PaintFn;
+            public Func<Rectangle, Region> Shape; // 入参=窗体本地矩形
+            public bool click = true;
+            Rectangle cr;
+            public Mini(Overlay o)
             {
-                if (!sel.HasValue)
+                this.o = o;
+                vs = o.vs;
+                FormBorderStyle = FormBorderStyle.None;
+                StartPosition = FormStartPosition.Manual;
+                ShowInTaskbar = false;
+                TopMost = true;
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            }
+            protected override CreateParams CreateParams
+            {
+                get { var cp = base.CreateParams; if (click) cp.ExStyle |= 0x00000020 | 0x08000000; return cp; } // WS_EX_TRANSPARENT|WS_EX_NOACTIVATE
+            }
+            // 与 Overlay 一致：正式编译排除录制（否则十字线/放大镜烧进录屏）；探针编译可见以核对几何
+            protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); RecBar.Exclude(Handle); }
+            // 创建/显示一律不抢激活：Show() 曾把前景从 Overlay 偷走→注入/真实点击路由丢 DOWN（探针实测 dN=0）
+            protected override bool ShowWithoutActivation { get { return true; } }
+            public Rectangle Rect
+            {
+                get { return cr; }
+                set
                 {
-                    gr.FillRectangle(dim, 0, 0, Width, Height);
-                }
-                else
-                {
-                    var r = sel.Value;
-                    int rx = r.X - vs.X, ry = r.Y - vs.Y;
-                    gr.FillRectangle(dim, 0, 0, Width, ry);
-                    gr.FillRectangle(dim, 0, ry + r.Height, Width, Math.Max(0, Height - ry - r.Height));
-                    gr.FillRectangle(dim, 0, ry, rx, r.Height);
-                    gr.FillRectangle(dim, rx + r.Width, ry, Math.Max(0, Width - rx - r.Width), r.Height);
+                    cr = value;
+                    // NOZORDER：Bounds setter 会 HWND_TOP 插顶（连带 owner 压住 recbar 工具栏，探针实测）；z 序由创建时一次性排定
+                    SetWindowPos(Handle, IntPtr.Zero, vs.X + value.X, vs.Y + value.Y, value.Width, value.Height, 0x0004 | 0x0010);
+                    if (Shape != null) { var old = Region; Region = Shape(new Rectangle(0, 0, value.Width, value.Height)); if (old != null) old.Dispose(); }
                 }
             }
-            if (!editing)
+            protected override void OnPaint(PaintEventArgs e)
             {
-                using (var pen = new Pen(Color.FromArgb(160, 255, 255, 255), 1))
-                {
-                    gr.DrawLine(pen, mouse.X, 0, mouse.X, Height);
-                    gr.DrawLine(pen, 0, mouse.Y, Width, mouse.Y);
-                }
+                if (PaintFn == null) return;
+                e.Graphics.TranslateTransform(-cr.X, -cr.Y);
+#if DEBUGAFF
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                try { PaintFn(e.Graphics); } finally { o.lastPaintMs = sw.ElapsedMilliseconds; o.pMs += o.lastPaintMs; o.pN++; }
+#else
+                PaintFn(e.Graphics);
+#endif
             }
-            if (!sel.HasValue)
+        }
+
+        Mini NewMini(Action<Graphics> paint, Func<Rectangle, Region> shape, bool click = true)
+        {
+            var mf = new Mini(this);
+            mf.PaintFn = paint; mf.Shape = shape;
+            mf.click = click; // 必须在建句柄前：CreateParams 一次性定 ex 风格（宿主窗曾误带 TRANSPARENT|NOACTIVATE→真实鼠标点不中/无法持焦）
+            AddOwnedForm(mf); // owned：恒在 Overlay 之上；关闭随 Overlay
+            var h = mf.Handle; // 只建句柄不 Show：避免激活弹跳偷前景
+            mf.Visible = false;
+            return mf;
+        }
+
+        static Region RoundRegion(Rectangle r, int rad)
+        {
+            using (var p = new GraphicsPath())
             {
-                // 未选区也显示放大镜（看色/坐标，单击复制色值）
-                if (tb == null && adj == null && dragMode != 4) PaintMagnifier(gr);
-                PaintCopyFlash(gr);
-                PaintPreHint(gr);
-                return;
+                int d = rad * 2;
+                p.AddArc(r.X, r.Y, d, d, 180, 90);
+                p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+                p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+                p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+                p.CloseFigure();
+                return new Region(p);
             }
+        }
+
+        static Rectangle Off(Rectangle r, Point p) { return new Rectangle(r.X - p.X, r.Y - p.Y, r.Width, r.Height); }
+
+        // 工具栏窗 region=两圆角列+弹层并集（列间缝隙透明，露底图）
+        Region TbShape(Rectangle local)
+        {
+            var o0 = tbF.Rect.Location;
+            int colW = CELL + 2 * PAD;
+            var tr = ToolbarRect();
+            var reg = RoundRegion(Off(new Rectangle(tr.X, tr.Y, colW, 2 * PAD + 3 * CELL), o0), R(8 * k));
+            reg.Union(RoundRegion(Off(new Rectangle(tr.X + colW + COLGAP, tr.Y, colW, TBH), o0), R(8 * k)));
+            if (colorOpen) reg.Union(RoundRegion(Off(ColorPopRect(), o0), R(8 * k)));
+            if (widthOpen) reg.Union(RoundRegion(Off(WidthPopRect(), o0), R(8 * k)));
+            if (radiusOpen) reg.Union(RoundRegion(Off(RadiusPopRect(), o0), R(8 * k)));
+            if (featherOpen) reg.Union(RoundRegion(Off(FeatherPopRect(), o0), R(8 * k)));
+            return reg;
+        }
+
+        Rectangle ToolbarUnionRect()
+        {
+            var u = ToolbarRect();
+            if (colorOpen) u = Rectangle.Union(u, ColorPopRect());
+            if (widthOpen) u = Rectangle.Union(u, WidthPopRect());
+            if (radiusOpen) u = Rectangle.Union(u, RadiusPopRect());
+            if (featherOpen) u = Rectangle.Union(u, FeatherPopRect());
+            u.Inflate(2, 2);
+            return u;
+        }
+
+        string InfoText(Rectangle sr)
+        {
+            return sr.Left + ", " + sr.Top + "  " + sr.Right + ", " + sr.Bottom + "  " + sr.Width + " \\u00d7 " + sr.Height + "  F2\\u7cbe\\u8c03" + (linger && editing ? "  Enter\\u786e\\u8ba4" : "");
+        }
+
+        Rectangle InfoBoxRect(Rectangle sr)
+        {
+            using (var g = CreateGraphics())
+            {
+                var sz = g.MeasureString(InfoText(sr), infoFont);
+                int w = (int)sz.Width + R(16 * k), h = (int)sz.Height + R(8 * k);
+                var mb = Screen.FromRectangle(sr).Bounds;
+                int ix = mb.X - vs.X + (mb.Width - w) / 2;
+                int iy = mb.Y - vs.Y + R(10 * k);
+                ix = Math.Max(0, Math.Min(Width - w, ix));
+                iy = Math.Max(0, Math.Min(Height - h, iy));
+                return new Rectangle(ix, iy, w, h);
+            }
+        }
+
+        void PaintInfoBox(Graphics gr)
+        {
+            if (!sel.HasValue) return;
+            var rr = InfoBoxRect(sel.Value);
+            string info = InfoText(sel.Value);
+            var sz = gr.MeasureString(info, infoFont);
+            FillRound(gr, rr, R(6 * k), Color.FromArgb(210, 20, 24, 40));
+            gr.DrawString(info, infoFont, Brushes.White, rr.X + (rr.Width - sz.Width) / 2, rr.Y + (rr.Height - sz.Height) / 2);
+        }
+
+        // 选区小窗内容：亮底图+笔迹+边框+手柄（Overlay 客户坐标，Mini 已平移）
+        void PaintSelContent(Graphics gr)
+        {
             var sr = sel.Value;
             int sx = sr.X - vs.X, sy = sr.Y - vs.Y;
+            BlitTiles(gr, new Rectangle(sx, sy, sr.Width, sr.Height), tilesBg);
             if (editing)
             {
+                var st = gr.Save();
                 gr.SetClip(new Rectangle(sx, sy, sr.Width, sr.Height));
                 gr.TranslateTransform(sx, sy);
                 gr.SmoothingMode = SmoothingMode.AntiAlias;
                 gr.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 foreach (var a in annos) a.Draw(gr, sr.Location, bg, vs.Location);
                 if (drawing != null) drawing.Draw(gr, sr.Location, bg, vs.Location);
-                gr.ResetTransform();
-                gr.ResetClip();
+                gr.Restore(st);
             }
             using (var pen = new Pen(Color.FromArgb(255, 80, 120, 255), iconW))
                 gr.DrawRectangle(pen, sx, sy, sr.Width, sr.Height);
@@ -2378,27 +2714,64 @@ static class ScreenCap
                         gr.DrawRectangle(pen, hr);
                 }
             }
-            // eSearch 顶部信息栏：左上坐标 右下坐标 W×H（屏幕坐标，顶部居中）
-            string info = sr.Left + ", " + sr.Top + "  " + sr.Right + ", " + sr.Bottom + "  " + sr.Width + " \u00d7 " + sr.Height + "  F2\u7cbe\u8c03" + (linger && editing ? "  Enter\u786e\u8ba4" : "");
-            using (var font = new Font("Segoe UI", R(12 * k), FontStyle.Bold, GraphicsUnit.Pixel))
-            {
-                var sz = gr.MeasureString(info, font);
-                int w = (int)sz.Width + R(16 * k), h = (int)sz.Height + R(8 * k);
-                // 居中于选区所在显示器顶部（多屏时不跑到联合屏中央）
-                var mb = Screen.FromRectangle(sr).Bounds;
-                int ix = mb.X - vs.X + (mb.Width - w) / 2;
-                int iy = mb.Y - vs.Y + R(10 * k);
-                ix = Math.Max(0, Math.Min(Width - w, ix));
-                iy = Math.Max(0, Math.Min(Height - h, iy));
-                FillRound(gr, new Rectangle(ix, iy, w, h), R(6 * k), Color.FromArgb(210, 20, 24, 40));
-                gr.DrawString(info, font, Brushes.White, ix + (w - sz.Width) / 2, iy + (h - sz.Height) / 2);
-            }
-            if (editing && annotate) PaintToolbar(gr);
-            // 放大镜：非绘制拖拽/非文字输入/光标不在工具栏弹层上时显示
-            bool overUi = editing && annotate && (ToolbarRect().Contains(mouse) || PopContains(mouse));
-            if (tb == null && adj == null && dragMode != 4 && !overUi) PaintMagnifier(gr);
-            PaintCopyFlash(gr);
         }
+
+        // ---------- 动态元素几何（小窗定位与绘制共用） ----------
+        bool MagShown()
+        {
+            bool overUi = editing && annotate && (ToolbarRect().Contains(mouse) || PopContains(mouse));
+            return tb == null && adj == null && dragMode != 4 && !overUi;
+        }
+
+        Rectangle MagRectAt(Point m)
+        {
+            int n = MAGN, cz = MAGCZ;
+            int gw = n * cz;
+            int pad = R(6 * k);
+            int lh = R(16 * k);
+            int w = gw + pad * 2;
+            int h = gw + pad * 2 + lh * 2 + R(6 * k);
+            int x = m.X + R(18 * k), y = m.Y + R(18 * k);
+            if (x + w > Width) x = m.X - w - R(18 * k);
+            if (y + h > Height) y = m.Y - h - R(18 * k);
+            if (x < 0) x = 0; if (y < 0) y = 0;
+            return new Rectangle(x, y, w, h);
+        }
+
+        Rectangle FlashRectAt(Point m)
+        {
+            if (flashText == null) return Rectangle.Empty;
+            using (var g = CreateGraphics())
+            {
+                var sz = g.MeasureString(flashText, infoFont);
+                int w = (int)sz.Width + R(16 * k), h = (int)sz.Height + R(8 * k);
+                int x = m.X + R(18 * k), y = m.Y - h - R(12 * k);
+                if (x + w > Width) x = m.X - w - R(18 * k);
+                if (y < 0) y = m.Y + R(18 * k);
+                x = Math.Max(0, Math.Min(Width - w, x));
+                y = Math.Max(0, Math.Min(Height - h, y));
+                return new Rectangle(x, y, w, h);
+            }
+        }
+
+        Rectangle HintRectAt(Point m)
+        {
+            string hint = annotate
+                ? "拖拽选区 · 单击复制色值 · Esc/右键取消"
+                : "拖拽选区 · Esc/右键取消";
+            using (var g = CreateGraphics())
+            {
+                var sz = g.MeasureString(hint, hintFont);
+                int w = (int)sz.Width + R(16 * k), h = (int)sz.Height + R(8 * k);
+                var mb = Screen.FromPoint(new Point(m.X + vs.X, m.Y + vs.Y)).WorkingArea;
+                int x = mb.X - vs.X + (mb.Width - w) / 2;
+                int y = mb.Bottom - vs.Y - h - R(16 * k);
+                x = Math.Max(0, Math.Min(Width - w, x));
+                y = Math.Max(0, Math.Min(Height - h, y));
+                return new Rectangle(x, y, w, h);
+            }
+        }
+
 
         void PaintToolbar(Graphics gr)
         {
@@ -2432,44 +2805,61 @@ static class ScreenCap
         }
 
         // eSearch 式放大镜：像素格 + 实时坐标 + 取样 hex 色值
+        // 脏区矩形 ∩ 瓦片 → 小源 DrawImage（源≤256px 才便宜）
+        void BlitTiles(Graphics gr, Rectangle cr, Bitmap[] tiles)
+        {
+            int x0 = cr.X / TILE, x1 = (cr.Right - 1) / TILE, y0 = cr.Y / TILE, y1 = (cr.Bottom - 1) / TILE;
+            for (int ty = y0; ty <= y1; ty++)
+                for (int tx = x0; tx <= x1; tx++)
+                {
+                    var t = tiles[ty * tilesX + tx];
+                    var tr = new Rectangle(tx * TILE, ty * TILE, t.Width, t.Height);
+                    var ov = Rectangle.Intersect(cr, tr);
+                    if (ov.Width <= 0 || ov.Height <= 0) continue;
+                    gr.DrawImage(t, ov, new Rectangle(ov.X - tr.X, ov.Y - tr.Y, ov.Width, ov.Height), GraphicsUnit.Pixel);
+                }
+        }
+
         void PaintMagnifier(Graphics gr)
         {
             int n = MAGN, cz = MAGCZ;
             int gw = n * cz;
             int pad = R(6 * k);
             int lh = R(16 * k);
-            int w = gw + pad * 2;
-            int h = gw + pad * 2 + lh * 2 + R(6 * k);
-            int x = mouse.X + R(18 * k), y = mouse.Y + R(18 * k);
-            if (x + w > Width) x = mouse.X - w - R(18 * k);
-            if (y + h > Height) y = mouse.Y - h - R(18 * k);
-            if (x < 0) x = 0; if (y < 0) y = 0;
-            FillRound(gr, new Rectangle(x, y, w, h), R(8 * k), Color.FromArgb(235, 24, 28, 44));
+            var rr = MagRectAt(mouse);
+            int x = rr.X, y = rr.Y, w = rr.Width, h = rr.Height;
+            FillRound(gr, rr, R(8 * k), Color.FromArgb(235, 24, 28, 44));
             int sx = mouse.X - n / 2, sy = mouse.Y - n / 2;
             var src = Rectangle.Intersect(new Rectangle(sx, sy, n, n), new Rectangle(0, 0, bg.Width, bg.Height));
             if (src.Width > 0 && src.Height > 0)
             {
-                using (var sub = bg.Clone(src, bg.PixelFormat))
-                {
-                    var oldIm = gr.InterpolationMode; var oldPo = gr.PixelOffsetMode;
-                    gr.InterpolationMode = InterpolationMode.NearestNeighbor;
-                    gr.PixelOffsetMode = PixelOffsetMode.Half;
-                    gr.DrawImage(sub,
-                        new Rectangle(x + pad + (src.X - sx) * cz, y + pad + (src.Y - sy) * cz, src.Width * cz, src.Height * cz),
-                        new Rectangle(0, 0, src.Width, src.Height), GraphicsUnit.Pixel);
-                    gr.InterpolationMode = oldIm; gr.PixelOffsetMode = oldPo;
-                }
+                var oldIm = gr.InterpolationMode; var oldPo = gr.PixelOffsetMode;
+                gr.InterpolationMode = InterpolationMode.NearestNeighbor;
+                gr.PixelOffsetMode = PixelOffsetMode.Half;
+                int x0 = src.X / TILE, x1 = (src.Right - 1) / TILE, y0 = src.Y / TILE, y1 = (src.Bottom - 1) / TILE;
+                for (int ty = y0; ty <= y1; ty++)
+                    for (int tx = x0; tx <= x1; tx++)
+                    {
+                        var t = tilesBg[ty * tilesX + tx];
+                        var tr = new Rectangle(tx * TILE, ty * TILE, t.Width, t.Height);
+                        var ov = Rectangle.Intersect(src, tr);
+                        if (ov.Width <= 0 || ov.Height <= 0) continue;
+                        gr.DrawImage(t,
+                            new Rectangle(x + pad + (ov.X - sx) * cz, y + pad + (ov.Y - sy) * cz, ov.Width * cz, ov.Height * cz),
+                            new Rectangle(ov.X - tr.X, ov.Y - tr.Y, ov.Width, ov.Height), GraphicsUnit.Pixel);
+                    }
+                gr.InterpolationMode = oldIm; gr.PixelOffsetMode = oldPo;
             }
             using (var mp = new Pen(Color.White, Math.Max(1, R(1 * k))))
                 gr.DrawRectangle(mp, x + pad + (n / 2) * cz, y + pad + (n / 2) * cz, cz, cz);
-            using (var f = new Font("Segoe UI", R(11 * k), FontStyle.Regular, GraphicsUnit.Pixel))
             {
+                var f = magFont;
                 string coord = "(" + (mouse.X + vs.X) + ", " + (mouse.Y + vs.Y) + ")";
                 var cs = gr.MeasureString(coord, f);
                 gr.DrawString(coord, f, Brushes.White, x + (w - cs.Width) / 2, y + pad + gw + R(2 * k));
                 int px = Math.Max(0, Math.Min(bg.Width - 1, mouse.X));
                 int py = Math.Max(0, Math.Min(bg.Height - 1, mouse.Y));
-                Color pc = bg.GetPixel(px, py);
+                Color pc = tilesBg[(py / TILE) * tilesX + px / TILE].GetPixel(px % TILE, py % TILE); // 4K GetPixel 整幅锁，瓦片便宜
                 string hex = "#" + pc.R.ToString("X2") + pc.G.ToString("X2") + pc.B.ToString("X2");
                 int hy = y + pad + gw + lh + R(2 * k);
                 using (var hb = new SolidBrush(pc)) gr.FillRectangle(hb, x + pad, hy, gw, lh);
@@ -2485,7 +2875,7 @@ static class ScreenCap
         {
             int px = Math.Max(0, Math.Min(bg.Width - 1, client.X));
             int py = Math.Max(0, Math.Min(bg.Height - 1, client.Y));
-            Color pc = bg.GetPixel(px, py);
+            Color pc = tilesBg[(py / TILE) * tilesX + px / TILE].GetPixel(px % TILE, py % TILE);
             string hex = "#" + pc.R.ToString("X2") + pc.G.ToString("X2") + pc.B.ToString("X2");
             bool ok = false;
             for (int i = 0; i < 3 && !ok; i++)
@@ -2507,25 +2897,21 @@ static class ScreenCap
                 flashTimer.Tick += delegate
                 {
                     if (DateTime.UtcNow >= flashUntil) { flashTimer.Stop(); flashText = null; }
-                    Invalidate();
+                    needPaint = true;
                 };
             }
             flashTimer.Start();
-            Invalidate();
+            needPaint = true;
         }
 
         void PaintCopyFlash(Graphics gr)
         {
             if (flashText == null) return;
-            using (var f = new Font("Segoe UI", R(12 * k), FontStyle.Bold, GraphicsUnit.Pixel))
             {
+                var f = infoFont;
                 var sz = gr.MeasureString(flashText, f);
-                int w = (int)sz.Width + R(16 * k), h = (int)sz.Height + R(8 * k);
-                int x = mouse.X + R(18 * k), y = mouse.Y - h - R(12 * k);
-                if (x + w > Width) x = mouse.X - w - R(18 * k);
-                if (y < 0) y = mouse.Y + R(18 * k);
-                x = Math.Max(0, Math.Min(Width - w, x));
-                y = Math.Max(0, Math.Min(Height - h, y));
+                var rr = FlashRectAt(mouse);
+                int x = rr.X, y = rr.Y, w = rr.Width, h = rr.Height;
                 FillRound(gr, new Rectangle(x, y, w, h), R(6 * k), Color.FromArgb(225, 20, 24, 40));
                 gr.DrawString(flashText, f, Brushes.White, x + (w - sz.Width) / 2, y + (h - sz.Height) / 2);
             }
@@ -2537,17 +2923,13 @@ static class ScreenCap
             string hint = annotate
                 ? "\u62d6\u62fd\u9009\u533a \u00b7 \u5355\u51fb\u590d\u5236\u8272\u503c \u00b7 Esc/\u53f3\u952e\u53d6\u6d88"
                 : "\u62d6\u62fd\u9009\u533a \u00b7 Esc/\u53f3\u952e\u53d6\u6d88";
-            using (var f = new Font("Segoe UI", R(12 * k), FontStyle.Regular, GraphicsUnit.Pixel))
             {
+                var f = hintFont;
                 var sz = gr.MeasureString(hint, f);
-                int w = (int)sz.Width + R(16 * k), h = (int)sz.Height + R(8 * k);
                 // 工作区底（任务栏上方），避免被同为 topmost 的任务栏遮挡
-                var mb = Screen.FromPoint(new Point(mouse.X + vs.X, mouse.Y + vs.Y)).WorkingArea;
-                int x = mb.X - vs.X + (mb.Width - w) / 2;
-                int y = mb.Bottom - vs.Y - h - R(16 * k);
-                x = Math.Max(0, Math.Min(Width - w, x));
-                y = Math.Max(0, Math.Min(Height - h, y));
-                FillRound(gr, new Rectangle(x, y, w, h), R(6 * k), Color.FromArgb(210, 20, 24, 40));
+                var rr = HintRectAt(mouse);
+                int x = rr.X, y = rr.Y, w = rr.Width, h = rr.Height;
+                FillRound(gr, rr, R(6 * k), Color.FromArgb(210, 20, 24, 40));
                 gr.DrawString(hint, f, Brushes.White, x + (w - sz.Width) / 2, y + (h - sz.Height) / 2);
             }
         }

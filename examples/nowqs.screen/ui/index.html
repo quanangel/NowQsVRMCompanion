@@ -304,19 +304,28 @@ function renderCam() {
   const cams = (devices && devices.cameras) || []
   $('rec-camera').disabled = !!board.recording || !cams.length
 }
+let lastBoardJson = ''
+let lastTopmost = null
 async function refresh() {
   try {
-    board = JSON.parse(await invoke('screen_board'))
+    // v0.94 卡顿修复：轮询增量更新——数据不变不重建列表 DOM、置顶消息仅变化时发（原每 2s 全量 innerHTML+SetWindowPos）
+    const json = await invoke('screen_board')
+    const changed = json !== lastBoardJson
+    lastBoardJson = json
+    board = JSON.parse(json)
     if (!board.prefs) board.prefs = { panelTopmost: true, autoPin: true }
-    renderShots()
+    if (changed) {
+      renderShots()
+      renderRecs()
+      renderCam()
+      $('auto-pin').checked = board.prefs.autoPin !== false
+      const aa = board.prefs.autoAction || 'none'
+      for (const k of ['none', 'ocr', 'translate', 'copy', 'pin']) $('aa-' + k).classList.toggle('on', aa === k)
+    }
     renderRec()
-    renderRecs()
-    renderCam()
     if (route.page === 'edit') renderEditProg()
-    $('auto-pin').checked = board.prefs.autoPin !== false
-    const aa = board.prefs.autoAction || 'none'
-    for (const k of ['none', 'ocr', 'translate', 'copy', 'pin']) $('aa-' + k).classList.toggle('on', aa === k)
-    if (route.page === 'list') postPin(!!board.prefs.panelTopmost)
+    const tm = !!board.prefs.panelTopmost
+    if (route.page === 'list' && tm !== lastTopmost) { lastTopmost = tm; postPin(tm) }
     if (route.page === 'pin' && shot && !board.shots.some((s) => s.id === shot.id)) {
       post({ type: 'close' }) // 条目已在别处删除
     }
