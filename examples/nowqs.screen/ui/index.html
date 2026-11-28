@@ -66,15 +66,15 @@
   <!-- 列表面板 -->
   <section id="page-list">
     <div class="bar">
-      <button id="cap-region" class="primary" title="拖拽选区后可标注（图形/箭头/画笔/文字/马赛克），回车或双击确认">区域截屏</button>
-      <button id="cap-full">全屏截屏</button>
+      <button id="cap-region" class="primary" title="拖拽选区后标注（矩形/椭圆/箭头/画笔/文字/马赛克），回车确认、Esc 取消、Ctrl+Z 撤销">区域截屏</button>
+      <button id="cap-full" title="截取光标所在屏幕全屏">全屏截屏</button>
       <button id="ocr-region" title="拖拽选区，离线识别文字">识字</button>
       <button id="tr-region" title="拖拽选区，识别并翻译">翻译</button>
-      <button id="rec-region" title="拖拽选区录屏（需 ffmpeg；声音来源见下方偏好）">录屏</button>
-      <button id="rec-full" title="光标所在屏全屏录屏（仅画面无声）">录全屏</button>
+      <button id="rec-region" title="拖拽选区录屏（需 ffmpeg；声音来源见右侧下拉）">录屏</button>
+      <button id="rec-full" title="光标所在屏全屏录屏（声音来源见右侧下拉）">录全屏</button>
       <button id="rec-stop" class="danger" hidden title="停止录屏并保存">停止</button>
       <span id="rec-time" class="hint" hidden></span>
-      <select id="rec-source" title="录屏声音来源：系统声音=电脑播放声（静音时录到无声）；麦克风=环境声">
+      <select id="rec-source" title="录屏声音来源：系统声音=电脑播放声（系统静音时录到无声）；麦克风=环境声；无声=仅画面">
         <option value="system">系统声音</option>
         <option value="mic">麦克风</option>
         <option value="none">无声</option>
@@ -84,10 +84,10 @@
     <label class="checkline"><input type="checkbox" id="auto-pin"> 截屏后自动贴图</label>
     <div id="shot-list"></div>
     <div id="rec-section" hidden>
-      <div class="hint" style="margin-top:8px">录屏（仅画面无声）</div>
+      <div class="hint" style="margin-top:8px">录屏（声音来源见顶部下拉）</div>
       <div id="rec-list"></div>
     </div>
-    <div class="hint">区域截屏：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克，8 色 3 线宽，Ctrl+Z 撤销，方向键微调选区），回车/双击确认，Esc / 右键取消；全屏截屏：光标所在屏幕。「贴图」开浮动窗（滚轮缩放、双击适应、可调可见度）；「识字」离线 OCR，「翻译」识别后送入翻译窗口；「搜图」直传百度识图；「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟，声音来源可选系统声音/麦克风/无声</div>
+    <div class="hint">区域截屏：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克，8 色 3 线宽；Ctrl+Z 撤销、方向键微调选区、Shift+方向键 ×10），回车确认、Esc/右键取消；全屏截屏：光标所在屏幕。「贴图」浮动窗：滚轮缩放、双击 1:1/适应、滑杆调可见度；「识字」离线 OCR；「翻译」识别后送入翻译窗口；「搜图」上传百度识图（失败自动复制图片并开引擎页手动粘贴）；「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟，声音来源见顶部下拉</div>
   </section>
 
   <!-- 贴图窗口 -->
@@ -105,6 +105,7 @@
       <span class="opline"><input type="range" id="pin-op" min="20" max="100" title="可见度"></span>
     </div>
     <div id="pin-wrap"><img id="pin-img" alt="截屏"></div>
+    <div class="hint" style="margin-top:6px">滚轮缩放 · 双击 1:1/适应 · 滑杆调可见度</div>
   </section>
 
   <!-- 识字窗口 -->
@@ -151,7 +152,7 @@ post({ type: 'ready' })
 // ---------- 状态与路由 ----------
 let board = { shots: [], recordings: [], recording: null, prefs: { panelTopmost: true, autoPin: true, recSource: 'system', opacity: {}, size: {}, zoom: {} } }
 const SRC_LABEL = { system: '系统声音', mic: '麦克风', none: '无声' }
-const AUDIO_LABEL = { system: '🔊系统', mic: '🎤麦克', none: '🔇无声' }
+const AUDIO_LABEL = { system: '🔊系统', mic: '🎤麦克风', none: '🔇无声' }
 let route = { page: 'list', kind: '', id: '' }
 let booted = false
 let pinned = true // 贴图窗自身置顶（不持久化）
