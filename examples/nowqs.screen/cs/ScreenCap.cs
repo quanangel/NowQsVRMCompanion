@@ -1,6 +1,8 @@
 // nowqs.screen capture helper - compiled by plugin.js via in-box csc.exe (first use).
 // Subcommands (stdout = single-line JSON):
 //   capture region|full <outPath>   region: drag-select overlay (Esc/right-click cancels); full: cursor's screen
+//   select                          drag-select overlay, returns rect only (no capture; for recording)
+//   bounds                          cursor's screen rect (no capture; for recording)
 //   copy <imagePath>                image -> clipboard (STA, retries)
 //   copytext <textFilePath>         UTF-8 text file -> clipboard (STA, retries)
 //   saveas <imagePath>              SaveFileDialog + copy
@@ -35,6 +37,10 @@ static class ScreenCap
                 case "capture":
                     if (args.Length < 3) return Err("capture needs mode and outPath");
                     return Capture(args[1], args[2]);
+                case "select":
+                    return Select();
+                case "bounds":
+                    return Bounds();
                 case "copy":
                     if (args.Length < 2) return Err("copy needs imagePath");
                     return Copy(args[1]);
@@ -113,6 +119,44 @@ static class ScreenCap
         }
     }
 
+    static Rectangle CursorScreenRect()
+    {
+        POINT p; GetCursorPos(out p);
+        return Screen.FromPoint(new Point(p.X, p.Y)).Bounds;
+    }
+
+    static bool TrySelectRect(out Rectangle rect)
+    {
+        var vs = SystemInformation.VirtualScreen;
+        using (var ov = new Overlay(vs))
+        {
+            var sel = ov.Run();
+            if (!sel.HasValue) { rect = Rectangle.Empty; return false; }
+            rect = sel.Value;
+            return true;
+        }
+    }
+
+    static int RectJson(Rectangle r)
+    {
+        Console.WriteLine("{\"ok\":true,\"x\":" + r.X + ",\"y\":" + r.Y + ",\"w\":" + r.Width + ",\"h\":" + r.Height + "}");
+        return 0;
+    }
+
+    // Selection overlay only (recording region); Esc/right-click cancels.
+    static int Select()
+    {
+        Rectangle r;
+        if (!TrySelectRect(out r)) { Console.WriteLine("{\"cancel\":true}"); return 0; }
+        return RectJson(r);
+    }
+
+    // Cursor's screen bounds (recording full); no capture.
+    static int Bounds()
+    {
+        return RectJson(CursorScreenRect());
+    }
+
     static int Capture(string mode, string outPath)
     {
         float scale;
@@ -121,18 +165,11 @@ static class ScreenCap
         Rectangle rect;
         if (mode == "region")
         {
-            var vs = SystemInformation.VirtualScreen;
-            using (var ov = new Overlay(vs))
-            {
-                var sel = ov.Run();
-                if (!sel.HasValue) { Console.WriteLine("{\"cancel\":true}"); return 0; }
-                rect = sel.Value;
-            }
+            if (!TrySelectRect(out rect)) { Console.WriteLine("{\"cancel\":true}"); return 0; }
         }
         else
         {
-            POINT p; GetCursorPos(out p);
-            rect = Screen.FromPoint(new Point(p.X, p.Y)).Bounds;
+            rect = CursorScreenRect();
         }
 
         using (var bmp = new Bitmap(rect.Width, rect.Height))

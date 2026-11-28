@@ -68,11 +68,19 @@
       <button id="cap-full">全屏截屏</button>
       <button id="ocr-region" title="拖拽选区，离线识别文字">识字</button>
       <button id="tr-region" title="拖拽选区，识别并翻译">翻译</button>
+      <button id="rec-region" title="拖拽选区录屏（仅画面无声，需 ffmpeg）">录屏</button>
+      <button id="rec-full" title="光标所在屏全屏录屏（仅画面无声）">录全屏</button>
+      <button id="rec-stop" class="danger" hidden title="停止录屏并保存">停止</button>
+      <span id="rec-time" class="hint" hidden></span>
       <button id="open-folder" title="打开截屏文件夹">文件夹</button>
     </div>
     <label class="checkline"><input type="checkbox" id="auto-pin"> 截屏后自动贴图</label>
     <div id="shot-list"></div>
-    <div class="hint">区域截屏：拖拽选择，Esc / 右键取消；全屏截屏：光标所在屏幕。「贴图」开浮动窗（滚轮缩放、双击适应、可调可见度）；「识字」离线 OCR，「翻译」识别后送入翻译窗口</div>
+    <div id="rec-section" hidden>
+      <div class="hint" style="margin-top:8px">录屏（仅画面无声）</div>
+      <div id="rec-list"></div>
+    </div>
+    <div class="hint">区域截屏：拖拽选择，Esc / 右键取消；全屏截屏：光标所在屏幕。「贴图」开浮动窗（滚轮缩放、双击适应、可调可见度）；「识字」离线 OCR，「翻译」识别后送入翻译窗口；「搜图」直传百度识图；「录屏」需 PATH 中有 ffmpeg，单次上限 10 分钟</div>
   </section>
 
   <!-- 贴图窗口 -->
@@ -86,6 +94,7 @@
       <button id="pin-copy">复制</button>
       <button id="pin-saveas">另存</button>
       <button id="pin-ocr" title="离线识别图中文字">识字</button>
+      <button id="pin-search" title="以图搜图（百度识图）">搜图</button>
       <span class="opline"><input type="range" id="pin-op" min="20" max="100" title="可见度"></span>
     </div>
     <div id="pin-wrap"><img id="pin-img" alt="截屏"></div>
@@ -133,7 +142,7 @@ window.addEventListener('message', (e) => {
 post({ type: 'ready' })
 
 // ---------- 状态与路由 ----------
-let board = { shots: [], prefs: { panelTopmost: true, autoPin: true, opacity: {}, size: {}, zoom: {} } }
+let board = { shots: [], recordings: [], recording: null, prefs: { panelTopmost: true, autoPin: true, opacity: {}, size: {}, zoom: {} } }
 let route = { page: 'list', kind: '', id: '' }
 let booted = false
 let pinned = true // 贴图窗自身置顶（不持久化）
@@ -172,9 +181,31 @@ function renderShots() {
     `<div class="row"><span class="txt">${esc(s.id)} · ${s.w}×${s.h} · ${fmt(s.createdAt)}</span>` +
     `<button data-act="pin" data-id="${esc(s.id)}">贴图</button>` +
     `<button data-act="ocr" data-id="${esc(s.id)}">识字</button>` +
+    `<button data-act="search" data-id="${esc(s.id)}" title="以图搜图（百度识图）">搜图</button>` +
     `<button data-act="copy" data-id="${esc(s.id)}">复制</button>` +
     `<button data-act="saveas" data-id="${esc(s.id)}">另存</button>` +
     `<button data-act="del" data-id="${esc(s.id)}" class="danger">删除</button></div>`
+  ).join('')
+}
+function renderRec() {
+  const r = board.recording
+  $('rec-stop').hidden = !r
+  $('rec-time').hidden = !r
+  $('rec-region').disabled = !!r
+  $('rec-full').disabled = !!r
+  if (r) {
+    const sec = Math.max(0, Math.round((Date.now() - r.startedAt) / 1000))
+    $('rec-time').textContent = `${r.id} · ${r.w}×${r.h} · ${sec}s${r.stopping ? '（停止中）' : ''}`
+  }
+}
+function renderRecs() {
+  const list = board.recordings || []
+  $('rec-section').hidden = !list.length
+  $('rec-list').innerHTML = list.map((r) =>
+    `<div class="row"><span class="txt">${esc(r.id)} · ${r.w}×${r.h} · ${(r.durationMs / 1000).toFixed(1)}s · ${fmt(r.createdAt)}</span>` +
+    `<button data-act="play" data-id="${esc(r.id)}">播放</button>` +
+    `<button data-act="folder" data-id="${esc(r.id)}">文件夹</button>` +
+    `<button data-act="del" data-id="${esc(r.id)}" class="danger">删除</button></div>`
   ).join('')
 }
 async function refresh() {
@@ -182,6 +213,8 @@ async function refresh() {
     board = JSON.parse(await invoke('screen_board'))
     if (!board.prefs) board.prefs = { panelTopmost: true, autoPin: true }
     renderShots()
+    renderRec()
+    renderRecs()
     $('auto-pin').checked = board.prefs.autoPin !== false
     if (route.page === 'list') postPin(!!board.prefs.panelTopmost)
     if (route.page === 'pin' && shot && !board.shots.some((s) => s.id === shot.id)) {
@@ -199,6 +232,7 @@ $('shot-list').addEventListener('click', async (e) => {
   try {
     if (b.dataset.act === 'pin') { await invoke('screen_pin', { id }) }
     if (b.dataset.act === 'ocr') { await invoke('screen_ocr', { id }) }
+    if (b.dataset.act === 'search') { const t = await invoke('screen_search', { id }); post({ type: 'toast', text: t }) }
     if (b.dataset.act === 'copy') { const t = await invoke('screen_copy', { id }); post({ type: 'toast', text: t }) }
     if (b.dataset.act === 'saveas') { const t = await invoke('screen_saveas', { id }); post({ type: 'toast', text: t }) }
     if (b.dataset.act === 'del') { await invoke('screen_delete', { id }); await refresh() }
@@ -218,6 +252,25 @@ $('tr-region').addEventListener('click', async () => {
 })
 $('open-folder').addEventListener('click', async () => {
   try { await invoke('screen_folder', {}) } catch (e) { showErr(e) }
+})
+$('rec-region').addEventListener('click', async () => {
+  try { await invoke('screen_record', { mode: 'region' }) } catch (e) { showErr(e) }
+})
+$('rec-full').addEventListener('click', async () => {
+  try { const t = await invoke('screen_record', { mode: 'full' }); post({ type: 'toast', text: t }); await refresh() } catch (e) { showErr(e) }
+})
+$('rec-stop').addEventListener('click', async () => {
+  try { const t = await invoke('screen_record_stop'); post({ type: 'toast', text: t }) } catch (e) { showErr(e) }
+})
+$('rec-list').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act]')
+  if (!b) return
+  const id = b.dataset.id
+  try {
+    if (b.dataset.act === 'play') { const t = await invoke('screen_record_play', { id }); post({ type: 'toast', text: t }) }
+    if (b.dataset.act === 'folder') { await invoke('screen_folder', { id }) }
+    if (b.dataset.act === 'del') { await invoke('screen_record_delete', { id }); await refresh() }
+  } catch (err) { showErr(err) }
 })
 $('auto-pin').addEventListener('change', async () => {
   try { await invoke('screen_prefs', { autoPin: $('auto-pin').checked }) } catch (e) { showErr(e) }
@@ -296,6 +349,9 @@ $('pin-saveas').addEventListener('click', async () => {
 })
 $('pin-ocr').addEventListener('click', async () => {
   try { await invoke('screen_ocr', { id: route.id }) } catch (e) { showErr(e) }
+})
+$('pin-search').addEventListener('click', async () => {
+  try { const t = await invoke('screen_search', { id: route.id }); post({ type: 'toast', text: t }) } catch (e) { showErr(e) }
 })
 
 // ---------- 识字窗口 ----------

@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "id": "nowqs.screen",
   "name": "截屏贴图",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "apiVersion": "1",
-  "description": "区域/全屏截屏、屏幕贴图（缩放/可见度/置顶）、离线识字（OCR）、屏幕翻译、复制/另存/管理；参考 eSearch，支持命令面板 / LLM 工具 / 技能调用",
+  "description": "区域/全屏截屏、屏幕贴图（缩放/可见度/置顶）、离线识字（OCR）、屏幕翻译、录屏（ffmpeg 仅画面）、以图搜图（百度）、复制/另存/管理；参考 eSearch，支持命令面板 / LLM 工具 / 技能调用",
   "author": "NowQs",
   "entry": { "command": "node", "args": ["plugin.js"] },
   "keepAlive": true,
-  "permissions": ["notify", "translate"],
+  "permissions": ["notify", "translate", "network"],
   "contributes": {
     "commands": [
       { "name": "screen_capture", "usage": "/screen_capture {\"mode\":\"region\"}", "description": "截屏。text 传 JSON {\"mode\":\"region|full\"}：region=拖拽选区（异步，立即返回，完成后自动贴图并气泡通知，Esc 取消）；full=光标所在屏幕全屏（同步）。也可直传 region/full" },
@@ -22,6 +22,11 @@
       { "name": "screen_ocr", "usage": "/screen_ocr {\"mode\":\"region\"}", "description": "离线识字（Windows OCR，跟随系统语言包）。text 传 JSON {\"id\":\"截屏id\"} 识别已有截屏；或 {\"mode\":\"region|full\"} 先截屏再识别（region 异步，完成后开识字窗并气泡通知）。返回识别文本" },
       { "name": "screen_translate", "usage": "/screen_translate {\"mode\":\"region\"}", "description": "屏幕翻译：截屏→离线 OCR→翻译窗口（现有 LLM 翻译链）。text 传 JSON {\"text\":\"直接翻译\"} / {\"id\":\"截屏id\"} / {\"mode\":\"region|full\"}（region 异步）" },
       { "name": "screen_copytext", "usage": "/screen_copytext {\"id\":\"s1\"}", "description": "复制识别文本到剪贴板。text 传 JSON {\"id\":\"截屏id\"}（需先识字）或 {\"text\":\"要复制的文本\"}" },
+      { "name": "screen_record", "usage": "/screen_record {\"mode\":\"region\"}", "description": "录屏（ffmpeg gdigrab，仅画面无声，需 PATH 中有 ffmpeg）。text 传 JSON {\"mode\":\"region|full\"}：region=拖拽选区（异步，立即返回）；full=光标所在屏。单次上限 10 分钟，完成后气泡通知并登记列表" },
+      { "name": "screen_record_stop", "usage": "/screen_record_stop", "description": "停止进行中的录屏（优雅结束并保存 mp4）" },
+      { "name": "screen_record_play", "usage": "/screen_record_play {\"id\":\"v1\"}", "description": "用默认播放器打开录屏。text 传 JSON {\"id\":\"录屏id\"} 或直接传 id" },
+      { "name": "screen_record_delete", "usage": "/screen_record_delete {\"id\":\"v1\"}", "description": "删除录屏（含文件）。text 传 JSON {\"id\":\"录屏id\"} 或直接传 id" },
+      { "name": "screen_search", "usage": "/screen_search {\"id\":\"s1\"}", "description": "以图搜图：截屏直传百度识图并打开结果页；上传失败时兜底复制图片到剪贴板并打开引擎页。text 传 JSON {\"id\":\"截屏id\"} 或直接传 id" },
       { "name": "screen_prefs", "usage": "/screen_prefs {\"panelTopmost\":true,\"autoPin\":true,\"opacity\":{\"s1\":80},\"size\":{\"s1\":[500,700]},\"zoom\":{\"s1\":1.5}}", "description": "保存面板偏好（面板置顶、截屏后自动贴图、贴图窗可见度 20-100 / 尺寸 260-1600x260-1200 / 缩放 0.1-8，均按截屏 id 持久化），面板 UI 使用" },
       { "name": "screen_board", "usage": "/screen_board", "description": "返回截屏全量状态与面板偏好 JSON（面板 UI 使用）" }
     ],

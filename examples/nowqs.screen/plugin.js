@@ -1,9 +1,11 @@
-// nowqs.screen — 截屏 / 屏幕贴图 / 识字 / 屏幕翻译 sidecar（NDJSON RPC，apiVersion 1）
-// 数据：%APPDATA%\NowQsVRMCompanion\plugin-data\nowqs.screen\{data.json, shots\, bin\}
+// nowqs.screen — 截屏 / 屏幕贴图 / 识字 / 屏幕翻译 / 录屏 / 以图搜图 sidecar（NDJSON RPC，apiVersion 1）
+// 数据：%APPDATA%\NowQsVRMCompanion\plugin-data\nowqs.screen\{data.json, shots\, recordings\, bin\}
 // 截屏组件：cs\ScreenCap.cs 首次使用时经系统自带 csc.exe 编译为 bin\screencap.exe
 // （WinForms 选区覆盖层 + GDI+ 捕获 + Windows 离线 OCR；物理像素坐标，DPI 感知；大图自动转 JPEG）。
 // 截屏完成经宿主 open 主动贴窗口（autoPin），notify 仅气泡不进对话。
 // 识字：OCR 结果存 shot.ocr 并开识字子页；屏幕翻译：OCR 后经宿主 translate 送入现有翻译链。
+// 录屏：ffmpeg gdigrab 仅画面无声（选区/全屏），stdin 发 q 优雅停止，完成登记 recordings。
+// 以图搜图：百度 graph 直传；失败兜底复制图片到剪贴板并打开引擎页手动上传。
 const readline = require('readline')
 const fs = require('fs')
 const path = require('path')
@@ -15,6 +17,7 @@ const DATA_DIR = path.join(
   'NowQsVRMCompanion', 'plugin-data', 'nowqs.screen',
 )
 const SHOTS_DIR = path.join(DATA_DIR, 'shots')
+const REC_DIR = path.join(DATA_DIR, 'recordings')
 const BIN_DIR = path.join(DATA_DIR, 'bin')
 const EXE = path.join(BIN_DIR, 'screencap.exe')
 const CS_SRC = path.join(__dirname, 'cs', 'ScreenCap.cs')
@@ -24,12 +27,15 @@ const DATA_FILE = path.join(DATA_DIR, 'data.json')
 const CHROME_W = 48
 const CHROME_H = 132
 const MAX_SHOTS = 100
+const MAX_RECORDINGS = 20
+const MAX_REC_MS = 10 * 60 * 1000 // 单次录屏上限 10 分钟，防失控大文件
 
 let config = {}
-let state = { seq: 1, shots: [], prefs: { panelTopmost: true, autoPin: true, opacity: {}, size: {}, zoom: {} } }
+let state = { seq: 1, vseq: 1, shots: [], recordings: [], prefs: { panelTopmost: true, autoPin: true, opacity: {}, size: {}, zoom: {} } }
 let outSeq = 1
 let busy = false
 let activeChild = null
+let rec = null // 进行中的录屏 {child,id,file,w,h,mode,startedAt,timer,stopping,err}
 
 const rl = readline.createInterface({ input: process.stdin, terminal: false })
 
@@ -41,7 +47,9 @@ function load() {
     const s = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'))
     state = {
       seq: Number(s.seq) || 1,
+      vseq: Number(s.vseq) || 1,
       shots: Array.isArray(s.shots) ? s.shots : [],
+      recordings: Array.isArray(s.recordings) ? s.recordings : [],
       prefs: { panelTopmost: true, autoPin: true, opacity: {}, size: {}, zoom: {}, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
     }
   } catch { /* 首次运行 */ }
@@ -74,6 +82,8 @@ function parseArgs(text) {
 
 function findShot(id) { return state.shots.find((x) => x.id === id) }
 function shotPath(s) { return path.join(SHOTS_DIR, s.file) }
+function findRec(id) { return state.recordings.find((x) => x.id === id) }
+function recPath(r) { return path.join(REC_DIR, r.file) }
 function cleanPrefs(id) {
   if (state.prefs.opacity) delete state.prefs.opacity[id]
   if (state.prefs.size) delete state.prefs.size[id]
@@ -190,6 +200,134 @@ function openOcr(s) {
 
 function sendTranslate(text) {
   send({ id: outSeq++, method: 'translate', params: { text } })
+}
+
+function openUrl(url) {
+  const child = spawn('explorer.exe', [url], { detached: true, stdio: 'ignore', windowsHide: true })
+  child.unref()
+}
+
+// ---------- 录屏（ffmpeg gdigrab，仅画面无声） ----------
+
+function stopRec() {
+  if (!rec || rec.stopping) return
+  rec.stopping = true
+  if (rec.timer) clearTimeout(rec.timer)
+  try { rec.child.stdin.write('q\n') } catch { /* 已退出 */ }
+}
+
+function registerRec(r) {
+  state.recordings.unshift(r)
+  while (state.recordings.length > MAX_RECORDINGS) {
+    const old = state.recordings.pop()
+    try { fs.unlinkSync(recPath(old)) } catch { /* 已不存在 */ }
+  }
+  save()
+}
+
+// 启动 ffmpeg：gdigrab 物理像素选区（offset 可为负=副屏），libx264 ultrafast。
+// stdin 管道发 q 优雅停止（写完 moov）；close 时登记 recordings。
+function startRec(rect, mode) {
+  const w = Math.max(2, rect.w & ~1) // yuv420p 要求偶数宽高
+  const h = Math.max(2, rect.h & ~1)
+  const id = 'v' + state.vseq++
+  const file = id + '.mp4'
+  fs.mkdirSync(REC_DIR, { recursive: true })
+  const outPath = path.join(REC_DIR, file)
+  const args = [
+    '-hide_banner', '-loglevel', 'error',
+    '-f', 'gdigrab', '-framerate', '30',
+    '-offset_x', String(rect.x), '-offset_y', String(rect.y),
+    '-video_size', `${w}x${h}`, '-i', 'desktop',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
+    '-pix_fmt', 'yuv420p', '-movflags', '+faststart', outPath,
+  ]
+  const child = spawn('ffmpeg', args, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
+  rec = { child, id, file, w, h, mode, startedAt: now(), stopping: false, err: '' }
+  const mine = rec
+  child.stderr.on('data', (d) => { mine.err += String(d) })
+  child.on('error', (e) => {
+    if (rec !== mine) return
+    rec = null
+    log('ffmpeg 启动失败：' + e.message)
+    toast('录屏失败：未找到 ffmpeg，请安装并加入 PATH（' + e.message + '）')
+  })
+  child.on('close', () => {
+    if (rec !== mine) return
+    rec = null
+    let bytes = 0
+    try { bytes = fs.statSync(outPath).size } catch { /* 未生成 */ }
+    if (bytes > 1000) {
+      const r = { id, file, w, h, mode, createdAt: mine.startedAt, durationMs: now() - mine.startedAt, bytes }
+      registerRec(r)
+      toast(`🎬 录屏已保存 ${id}（${(r.durationMs / 1000).toFixed(1)}s，${w}×${h}）`)
+    } else {
+      try { fs.unlinkSync(outPath) } catch { /* 已不存在 */ }
+      toast('录屏失败：' + (mine.err.trim().slice(-200) || '未生成视频文件'))
+    }
+  })
+  mine.timer = setTimeout(() => {
+    log('录屏达到 10 分钟上限，自动停止')
+    stopRec()
+  }, MAX_REC_MS)
+  return id
+}
+
+// 录屏选区流程：与 captureFlow 类似但不截屏——select 只返回矩形，bounds 取光标所在屏。
+function recordFlow(mode) {
+  if (rec) throw new Error('已有录屏正在进行，请先「停止」')
+  if (busy) throw new Error('已有截屏/选区正在进行，请先完成或取消（Esc）')
+  busy = true
+  if (mode === 'full') {
+    return runExe(['bounds'], 5000).then((m) => {
+      busy = false
+      const id = startRec(m, 'full')
+      return `录屏已开始 ${id}（${m.w}×${m.h}，仅画面无声），点「停止」结束`
+    }).catch((e) => { busy = false; throw e })
+  }
+  runExe(['select'], 0).then((m) => {
+    busy = false
+    if (m.cancel) return
+    startRec(m, 'region')
+  }).catch((e) => {
+    busy = false
+    log('录屏选区失败：' + e.message)
+    toast('录屏失败：' + e.message)
+  })
+  return '选区覆盖层已启动：拖拽选择要录屏的区域，Esc 或右键取消'
+}
+
+// ---------- 以图搜图（百度 graph 直传，失败兜底复制+引擎页） ----------
+// 实测 2026-11：graph.baidu.com/upload 对非浏览器客户端一律 {"status":1,"msg":"Reject"}
+// （含完整表单字段/cookie/wise 端点/1x1 图），直传保留尝试，兜底复制+引擎页为实际主路径。
+
+async function searchShot(s) {
+  const buf = fs.readFileSync(shotPath(s))
+  const mime = s.fmt === 'jpeg' ? 'image/jpeg' : 'image/png'
+  try {
+    const fd = new FormData()
+    fd.append('image', new Blob([buf], { type: mime }), s.file)
+    const r = await fetch('https://graph.baidu.com/upload?uptime=' + now(), {
+      method: 'POST', body: fd, signal: AbortSignal.timeout(20000),
+    })
+    const j = await r.json()
+    const url = j && j.data && j.data.url
+    if (!r.ok || !url) throw new Error('百度识图返回异常（status=' + r.status + '）')
+    openUrl(url)
+    toast(`🔍 已打开百度识图结果（${s.id}）`)
+    return `已上传 ${s.id} 并打开百度识图结果页`
+  } catch (e) {
+    log('百度识图上传失败：' + e.message)
+    // 兜底：图片进剪贴板 + 打开引擎页，用户可手动粘贴/上传
+    let copied = false
+    try {
+      const m = await runExe(['copy', shotPath(s)], 10000)
+      copied = !!m.ok
+    } catch { /* 剪贴板失败仍开引擎页 */ }
+    openUrl('https://graph.baidu.com')
+    toast('识图上传失败，已打开百度识图' + (copied ? '并复制图片，可粘贴上传' : '，可手动上传图片'))
+    return `上传失败（${e.message}）；已打开百度识图引擎页` + (copied ? '，图片已复制到剪贴板，可粘贴上传' : '')
+  }
 }
 
 function registerShot(m) {
@@ -384,13 +522,56 @@ const handlers = {
   },
 
   screen_folder(a) {
-    fs.mkdirSync(SHOTS_DIR, { recursive: true })
     const id = String(a.id || a._raw || '').trim()
+    if (id.startsWith('v')) {
+      fs.mkdirSync(REC_DIR, { recursive: true })
+      const r = findRec(id)
+      if (!r) throw new Error(`录屏不存在：${id}`)
+      const child = spawn('explorer.exe', ['/select,', recPath(r)], { detached: true, stdio: 'ignore', windowsHide: true })
+      child.unref()
+      return `已在资源管理器中定位 ${r.id}`
+    }
+    fs.mkdirSync(SHOTS_DIR, { recursive: true })
     const s = id ? findShot(id) : null
     const args = s ? ['/select,', shotPath(s)] : [SHOTS_DIR]
     const child = spawn('explorer.exe', args, { detached: true, stdio: 'ignore', windowsHide: true })
     child.unref()
     return s ? `已在资源管理器中定位 ${s.id}` : '已打开截屏文件夹'
+  },
+
+  // 录屏：ffmpeg gdigrab 仅画面无声。region 选区异步立即返回；full 光标所在屏。
+  screen_record(a) {
+    return recordFlow(parseMode(a))
+  },
+
+  screen_record_stop() {
+    if (!rec) throw new Error('当前没有进行中的录屏')
+    stopRec()
+    return '正在停止录屏，完成后气泡通知并登记到列表'
+  },
+
+  screen_record_play(a) {
+    const r = findRec(String(a.id || a._raw || ''))
+    if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)
+    openUrl(recPath(r))
+    return `已用默认播放器打开 ${r.id}`
+  },
+
+  screen_record_delete(a) {
+    const id = String(a.id || a._raw || '')
+    const i = state.recordings.findIndex((x) => x.id === id)
+    if (i < 0) throw new Error(`录屏不存在：${id}`)
+    const [r] = state.recordings.splice(i, 1)
+    try { fs.unlinkSync(recPath(r)) } catch { /* 已不存在 */ }
+    save()
+    return `已删除录屏 ${r.id}`
+  },
+
+  // 以图搜图：百度 graph 直传开结果页；失败兜底复制图片+打开引擎页。
+  screen_search(a) {
+    const s = findShot(String(a.id || a._raw || ''))
+    if (!s) throw new Error(`截屏不存在：${a.id || a._raw}`)
+    return searchShot(s)
   },
 
   // 面板偏好（置顶、自动贴图、贴图窗可见度/尺寸/缩放），面板 UI 使用；随 screen_board 下发
@@ -427,7 +608,12 @@ const handlers = {
     return '已保存面板偏好'
   },
 
-  screen_board() { return JSON.stringify(state) },
+  screen_board() {
+    return JSON.stringify({
+      ...state,
+      recording: rec ? { id: rec.id, w: rec.w, h: rec.h, mode: rec.mode, startedAt: rec.startedAt, stopping: rec.stopping } : null,
+    })
+  },
 }
 
 // ---------- RPC ----------
@@ -473,6 +659,7 @@ rl.on('line', (line) => {
 })
 
 process.on('SIGTERM', () => {
+  if (rec) { try { rec.child.stdin.write('q\n') } catch { /* 已退出 */ } }
   if (activeChild) { try { activeChild.kill() } catch { /* 已退出 */ } }
   process.exit(0)
 })
