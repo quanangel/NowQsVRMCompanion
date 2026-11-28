@@ -29,6 +29,7 @@ static class ScreenCap
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X; public int Y; }
 
     [STAThread]
@@ -45,7 +46,7 @@ static class ScreenCap
             {
                 case "capture":
                     if (args.Length < 3) return Err("capture needs mode and outPath");
-                    return Capture(args[1], args[2], args.Length > 3 && args[3] == "annotate");
+                    return Capture(args[1], args[2], args.Length > 3 ? args[3] : "");
                 case "select":
                     return Select();
                 case "bounds":
@@ -465,8 +466,10 @@ static class ScreenCap
         catch (Exception e) { return Err("系统声音捕获异常：" + e.Message); }
     }
 
-    static int Capture(string mode, string outPath, bool annotate)
+    static int Capture(string mode, string outPath, string flag)
     {
+        bool annotate = flag == "annotate";
+        string dir = flag == "h" || flag == "d" ? flag : "v";
         float scale;
         using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f;
 
@@ -484,10 +487,10 @@ static class ScreenCap
             }
             if (mode == "scroll")
             {
-                // 滚动拼接：覆盖层已关闭，屏幕恢复实时；自动向下滚动目标窗口并逐帧拼接
-                int totalH;
-                final = ScrollStitch(rect, out totalH);
-                rect = new Rectangle(rect.X, rect.Y, rect.Width, totalH);
+                // 滚动拼接：覆盖层已关闭，屏幕恢复实时；自动滚动目标窗口并逐帧拼接
+                int totalW, totalH;
+                final = ScrollStitch(rect, dir, out totalW, out totalH);
+                rect = new Rectangle(rect.X, rect.Y, totalW, totalH);
             }
         }
         else
@@ -530,13 +533,19 @@ static class ScreenCap
         return 0;
     }
 
-    // ---------- 竖向滚动拼接（eSearch 清单第④批） ----------
-    // 选区松开后覆盖层关闭，向选区中心下的窗口发 WM_MOUSEWHEEL 自动下滚，
-    // 逐帧截取选区；相邻帧行匹配求重叠偏移 d，把新帧底部 d 行累积成长图。
-    // 帧相同=到底；无重叠=内容跳变/固定头，停止保留已拼部分。上限 40 帧/16000px。
-    static Bitmap ScrollStitch(Rectangle rect, out int totalH)
+    // ---------- 滚动拼接（eSearch 清单第④批：竖/横/对角） ----------
+    // 选区松开后覆盖层关闭，向选区中心下的窗口发滚轮消息自动滚动：
+    //   v=WM_MOUSEWHEEL 下滚；h=Shift+滚轮（MK_SHIFT+物理键态，横向兼容面广）；
+    //   d=蛇形路径（竖滚到底→横一步→反竖滚到顶→横一步…），保证矩形全覆盖
+    //   （同时斜滚的视场并集是斜带，左下/右上三角永远看不到）。
+    // 逐帧截取选区；相邻帧二维重叠匹配求偏移 (dx,dy)，新帧相对画布的新增区=
+    // 底条/顶条(w×|dy|)+右条(dx×(h-|dy|)) 累积。帧相同=该轴到底；无重叠=内容跳变/
+    // 固定头，停止保留已拼部分。上限 60 帧/16000px 每边。
+    static Bitmap ScrollStitch(Rectangle rect, string dir, out int totalW, out int totalH)
     {
-        totalH = rect.Height;
+        totalW = rect.Width; totalH = rect.Height;
+        int dyMode = dir == "v" ? 1 : dir == "d" ? 1 : 0; // 1 下 -1 上 0 仅横
+        bool hPhase = dir == "h";
         Thread.Sleep(200); // 等覆盖层销毁、目标窗口重绘
         var first = GrabRect(rect);
         var center = new POINT { X = rect.X + rect.Width / 2, Y = rect.Y + rect.Height / 2 };
@@ -545,28 +554,65 @@ static class ScreenCap
         int w = rect.Width, h = rect.Height;
         int stride;
         byte[] prev = PixelBytes(first, out stride);
-        var parts = new List<Bitmap>();
-        parts.Add(first);
+        var pieces = new List<Bitmap>();
+        var pos = new List<Point>();
+        pieces.Add(first); pos.Add(new Point(0, 0));
+        int curX = 0, curY = 0; // 当前帧原点（文档坐标）；蛇形回滚时画布尺寸取 max 不累加
         IntPtr lp = (IntPtr)((center.Y << 16) | (center.X & 0xFFFF));
-        for (int i = 0; i < 40 && totalH < 16000; i++)
+        for (int i = 0; i < 60 && totalW < 16000 && totalH < 16000; i++)
         {
-            SendMessage(target, 0x020A, (IntPtr)(-360 << 16), lp); // 下滚 3 格
-            Thread.Sleep(450); // 等滚动渲染（含浏览器平滑滚动）
+            if (hPhase)
+            {
+                // 横滚：不少应用（Notepad 等）读物理 Shift 键态而非 wParam 的 MK_SHIFT，
+                // 故 keybd_event 模拟按住 Shift 再发滚轮；补 WM_MOUSEHWHEEL 覆盖只认该消息的应用。
+                // 两者都认的应用步长翻倍，重叠匹配不关心步长大小。
+                keybd_event(0x10, 0, 0, UIntPtr.Zero);
+                SendMessage(target, 0x020A, (IntPtr)((-360 << 16) | 0x0004), lp);
+                keybd_event(0x10, 0, 2, UIntPtr.Zero);
+                SendMessage(target, 0x020E, (IntPtr)(360 << 16), lp);
+            }
+            else
+            {
+                SendMessage(target, 0x020A, (IntPtr)((dyMode < 0 ? 360 : -360) << 16), lp);
+            }
+            Thread.Sleep(700); // 等平滑滚动动画结束（动画期间滚轮被忽略/截到中间态）
             using (var f = GrabRect(rect))
             {
                 byte[] cur = PixelBytes(f, out stride);
-                int d = MatchShift(prev, cur, stride, w, h);
-                if (d <= 0) break; // 0=到底 -1=无重叠
-                parts.Add(f.Clone(new Rectangle(0, h - d, w, d), f.PixelFormat));
-                totalH += d;
+                int dx, dy;
+                if (!Match2D(prev, cur, stride, w, h, hPhase, hPhase ? 0 : dyMode, out dx, out dy))
+                { Console.Error.WriteLine("[scroll] step " + i + " nomatch"); break; }
+                if (dx == 0 && dy == 0)
+                {
+                    if (dir != "d" || hPhase) break; // 竖/横单轴到底；蛇形横到右缘=全覆盖完成
+                    hPhase = true;                   // 竖到端→横一步
+                    continue;
+                }
+                if (dir == "d" && hPhase) { hPhase = false; dyMode = -dyMode; } // 横一步后反向竖滚
+                int ady = Math.Abs(dy);
+                int ny = dy > 0 ? h - dy : 0;            // 新增行在帧内的起始行
+                int nh = dy == 0 ? h : ady;              // 新增行数（纯横步=整帧高）
+                int py = dy > 0 ? curY + h : curY + dy;  // 新增行的文档 y
+                if (dy != 0)
+                {
+                    pieces.Add(f.Clone(new Rectangle(0, ny, w, ady), f.PixelFormat));
+                    pos.Add(new Point(curX, py));
+                }
+                if (dx > 0)
+                {
+                    pieces.Add(f.Clone(new Rectangle(w - dx, ny, dx, nh), f.PixelFormat));
+                    pos.Add(new Point(curX + w, py));
+                }
+                curX += dx; curY += dy;
+                totalW = Math.Max(totalW, curX + w);
+                totalH = Math.Max(totalH, curY + h);
                 prev = cur;
             }
         }
-        var img = new Bitmap(w, totalH);
+        var img = new Bitmap(totalW, totalH);
         using (var g = Graphics.FromImage(img))
         {
-            int y = 0;
-            foreach (var p in parts) { g.DrawImageUnscaled(p, 0, y); y += p.Height; p.Dispose(); }
+            for (int i = 0; i < pieces.Count; i++) { g.DrawImageUnscaled(pieces[i], pos[i].X, pos[i].Y); pieces[i].Dispose(); }
         }
         return img;
     }
@@ -588,44 +634,55 @@ static class ScreenCap
         return buf;
     }
 
-    // 求 B 相对 A 的下移像素 d：A[d..h) 与 B[0..h-d) 为重叠区。
-    // 先 3 行×8 列粗筛剪枝，再隔行隔列采样均差；d=0 即两帧相同。
-    static int MatchShift(byte[] a, byte[] b, int stride, int w, int h)
+    // 求 B 相对 A 的偏移 (dx,dy)：重叠区 A[max(dy,0).., dx..] 与 B[max(-dy,0).., 0..]。
+    // 先 3×3 网格粗筛剪枝，再隔行隔列采样均差；(0,0) 即两帧相同。
+    // allowDx 约束横轴；dyMode=1 仅下移 / -1 仅上移 / 0 仅横向；重叠每边≥32px 防假匹配。
+    static bool Match2D(byte[] a, byte[] b, int stride, int w, int h, bool allowDx, int dyMode, out int dx, out int dy)
     {
-        int bestD = -1;
+        dx = 0; dy = 0;
+        int bestDx = -1, bestDy = -1;
         double bestErr = 1e9;
-        int xstep = Math.Max(1, w / 8);
-        for (int d = 0; d <= h - 32; d++)
+        int dyMax = dyMode != 0 ? h - 32 : 0;
+        int dxMax = allowDx ? w - 32 : 0;
+        for (int t = 0; t <= dyMax; t++)
         {
-            int ov = h - d;
-            bool ok = true;
-            for (int t = 0; t < 3 && ok; t++)
+            int ddy = t * dyMode;
+            int ovh = h - Math.Abs(ddy);
+            int raOff = Math.Max(ddy, 0), rbOff = Math.Max(-ddy, 0);
+            for (int ddx = 0; ddx <= dxMax; ddx++)
             {
-                int ra = (d + (ov - 1) * t / 2) * stride, rb = ((ov - 1) * t / 2) * stride;
-                for (int x = 0; x < w; x += xstep)
+                int ovw = w - ddx;
+                bool ok = true;
+                for (int q = 0; q < 3 && ok; q++)
                 {
-                    int ia = ra + x * 4, ib = rb + x * 4;
-                    if (Math.Abs(a[ia] - b[ib]) > 24 || Math.Abs(a[ia + 1] - b[ib + 1]) > 24 || Math.Abs(a[ia + 2] - b[ib + 2]) > 24)
-                    { ok = false; break; }
+                    int ra = (raOff + (ovh - 1) * q / 2) * stride, rb = (rbOff + (ovh - 1) * q / 2) * stride;
+                    for (int u = 0; u < 3; u++)
+                    {
+                        int xa = ddx + (ovw - 1) * u / 2, xb = (ovw - 1) * u / 2;
+                        int ia = ra + xa * 4, ib = rb + xb * 4;
+                        if (Math.Abs(a[ia] - b[ib]) > 24 || Math.Abs(a[ia + 1] - b[ib + 1]) > 24 || Math.Abs(a[ia + 2] - b[ib + 2]) > 24)
+                        { ok = false; break; }
+                    }
                 }
-            }
-            if (!ok) continue;
-            long sum = 0; int n = 0;
-            for (int y = 0; y < ov; y += 2)
-            {
-                int ra = (d + y) * stride, rb = y * stride;
-                for (int x = 0; x < w; x += 4)
+                if (!ok) continue;
+                long sum = 0; int n = 0;
+                for (int y = 0; y < ovh; y += 3)
                 {
-                    int ia = ra + x * 4, ib = rb + x * 4;
-                    sum += Math.Abs(a[ia] - b[ib]) + Math.Abs(a[ia + 1] - b[ib + 1]) + Math.Abs(a[ia + 2] - b[ib + 2]);
-                    n += 3;
+                    int ra = (raOff + y) * stride, rb = (rbOff + y) * stride;
+                    for (int x = 0; x < ovw; x += 6)
+                    {
+                        int ia = ra + (ddx + x) * 4, ib = rb + x * 4;
+                        sum += Math.Abs(a[ia] - b[ib]) + Math.Abs(a[ia + 1] - b[ib + 1]) + Math.Abs(a[ia + 2] - b[ib + 2]);
+                        n += 3;
+                    }
                 }
+                double err = (double)sum / n;
+                if (err < bestErr) { bestErr = err; bestDx = ddx; bestDy = ddy; if (err == 0) { dx = bestDx; dy = bestDy; return true; } }
             }
-            double err = (double)sum / n;
-            if (err < bestErr) { bestErr = err; bestD = d; if (err == 0) break; }
         }
-        if (bestD < 0 || bestErr > 6) return -1;
-        return bestD;
+        if (bestDx < 0 || bestErr > 6) return false;
+        dx = bestDx; dy = bestDy;
+        return true;
     }
 
     static int Copy(string path)

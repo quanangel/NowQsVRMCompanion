@@ -542,7 +542,7 @@ function parseMode(a) {
 
 // 捕获流程（busy 防并发）：full 同步等结果；region 覆盖层由用户操作，立即返回，
 // 完成后调 after(m)（可返回 Promise）。after 里自行决定贴图/识字/翻译。
-function captureFlow(mode, after, verb, annotate) {
+function captureFlow(mode, after, verb, annotate, dir) {
   if (busy) throw new Error('已有截屏正在进行，请先完成或取消（Esc）')
   fs.mkdirSync(SHOTS_DIR, { recursive: true })
   const outPath = path.join(SHOTS_DIR, 's' + state.seq + '.png')
@@ -554,7 +554,7 @@ function captureFlow(mode, after, verb, annotate) {
       return after(m)
     }).catch((e) => { busy = false; throw e })
   }
-  const args = mode === 'scroll' ? ['capture', 'scroll', outPath] : ['capture', 'region', outPath]
+  const args = mode === 'scroll' ? ['capture', 'scroll', outPath, dir || 'v'] : ['capture', 'region', outPath]
   if (annotate && mode !== 'scroll') args.push('annotate')
   runExe(args, 0).then((m) => {
     busy = false
@@ -565,7 +565,7 @@ function captureFlow(mode, after, verb, annotate) {
     log('选区截屏失败：' + e.message)
     toast('截屏失败：' + e.message)
   })
-  if (mode === 'scroll') return '滚动截屏已启动：拖拽选择要拼接的区域，松开后自动向下滚动并逐帧拼接（到底自动停止，上限 40 帧），Esc 或右键取消选区'
+  if (mode === 'scroll') return '滚动截屏已启动：拖拽选择要拼接的区域，松开后自动' + (dir === 'h' ? '向右' : dir === 'd' ? '蛇形（竖横交替）' : '向下') + '滚动并逐帧拼接（滚完自动停止，上限 60 帧），Esc 或右键取消选区'
   if (annotate) return '选区覆盖层已启动：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化弹层；Ctrl+Z 撤销、方向键微调选区、F2 四则运算精调 X/Y/W/H；未选区时放大镜看色/坐标、单击复制色值），回车确认（移动工具下双击亦可），Esc/右键取消'
   return `选区覆盖层已启动：拖拽选择要${verb || '截屏'}的区域，Esc 或右键取消`
 }
@@ -579,16 +579,18 @@ const handlers = {
       const s = afterCapture(m)
       if (mode === 'region' || mode === 'scroll') runAutoAction(s)
       return `已截屏 ${s.id}（${s.w}×${s.h}）`
-    }, null, true)
+    }, null, true, mode === 'scroll' ? String((a && a.dir) || 'v') : undefined)
   },
 
-  // 竖向滚动拼接（eSearch 清单第④批）：选区松开后自动下滚逐帧拼接，到底自动停
-  screen_scroll() {
+  // 滚动拼接（eSearch 清单第④批）：选区松开后自动滚动逐帧拼接，到底自动停；dir=v 竖/h 横/d 对角
+  screen_scroll(a) {
+    const dir = String((a && a.dir) || 'v').trim().toLowerCase()
+    if (dir !== 'v' && dir !== 'h' && dir !== 'd') throw new Error('dir 仅支持 v（竖向）/ h（横向）/ d（对角）')
     return captureFlow('scroll', (m) => {
       const s = afterCapture(m)
       runAutoAction(s)
       return `已滚动截屏 ${s.id}（${s.w}×${s.h}）`
-    }, '滚动拼接')
+    }, '滚动拼接', false, dir)
   },
 
   // 识字：Windows 离线 OCR。传 id 识别已有截屏；否则先截屏（默认选区）再识别。
