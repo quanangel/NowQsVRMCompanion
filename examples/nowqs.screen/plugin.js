@@ -203,7 +203,8 @@ function sendTranslate(text) {
 }
 
 function openUrl(url) {
-  const child = spawn('explorer.exe', [url], { detached: true, stdio: 'ignore', windowsHide: true })
+  // explorer 开 URL/文件夹不能带 windowsHide（CREATE_NO_WINDOW 会吞掉窗口，实测打不开）
+  const child = spawn('explorer.exe', [url], { detached: true, stdio: 'ignore' })
   child.unref()
 }
 
@@ -672,14 +673,14 @@ const handlers = {
       fs.mkdirSync(REC_DIR, { recursive: true })
       const r = findRec(id)
       if (!r) throw new Error(`录屏不存在：${id}`)
-      const child = spawn('explorer.exe', ['/select,', recPath(r)], { detached: true, stdio: 'ignore', windowsHide: true })
+      const child = spawn('explorer.exe', ['/select,', recPath(r)], { detached: true, stdio: 'ignore' })
       child.unref()
       return `已在资源管理器中定位 ${r.id}`
     }
     fs.mkdirSync(SHOTS_DIR, { recursive: true })
     const s = id ? findShot(id) : null
     const args = s ? ['/select,', shotPath(s)] : [SHOTS_DIR]
-    const child = spawn('explorer.exe', args, { detached: true, stdio: 'ignore', windowsHide: true })
+    const child = spawn('explorer.exe', args, { detached: true, stdio: 'ignore' })
     child.unref()
     return s ? `已在资源管理器中定位 ${s.id}` : '已打开截屏文件夹'
   },

@@ -193,6 +193,7 @@ function renderShots() {
     `<button data-act="search" data-id="${esc(s.id)}" title="以图搜图（百度识图）">搜图</button>` +
     `<button data-act="copy" data-id="${esc(s.id)}">复制</button>` +
     `<button data-act="saveas" data-id="${esc(s.id)}">另存</button>` +
+    `<button data-act="folder" data-id="${esc(s.id)}" title="在资源管理器中定位">文件夹</button>` +
     `<button data-act="del" data-id="${esc(s.id)}" class="danger">删除</button></div>`
   ).join('')
 }
@@ -245,6 +246,7 @@ $('shot-list').addEventListener('click', async (e) => {
     if (b.dataset.act === 'search') { const t = await invoke('screen_search', { id }); post({ type: 'toast', text: t }) }
     if (b.dataset.act === 'copy') { const t = await invoke('screen_copy', { id }); post({ type: 'toast', text: t }) }
     if (b.dataset.act === 'saveas') { const t = await invoke('screen_saveas', { id }); post({ type: 'toast', text: t }) }
+    if (b.dataset.act === 'folder') { await invoke('screen_folder', { id }) }
     if (b.dataset.act === 'del') { await invoke('screen_delete', { id }); await refresh() }
   } catch (err) { showErr(err) }
 })
