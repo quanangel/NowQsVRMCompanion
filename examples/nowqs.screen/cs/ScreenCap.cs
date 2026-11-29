@@ -700,29 +700,36 @@ static class ScreenCap
         return true;
     }
 
+    // 剪贴板可能被其它进程长时间占用：SetText/SetImage 会阻塞（不抛异常），旧重试只catch抛异常型busy→阻塞型可拖满 runExe 10s 超时报「截屏超时」。
+    // 放到 STA 后台线程并限时等待：阻塞型也能在 ~2s 内返回，3 次重试上限 6s < 10s；IsBackground 保证超时后进程仍可退出。
+    static int ClipboardSet(Action set)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            bool ok = false;
+            var done = new ManualResetEvent(false);
+            var t = new Thread(delegate() { try { set(); ok = true; } catch { } finally { done.Set(); } });
+            t.SetApartmentState(ApartmentState.STA);
+            t.IsBackground = true;
+            t.Start();
+            if (done.WaitOne(2000) && ok) { Console.WriteLine("{\"ok\":true}"); return 0; }
+        }
+        return Err("clipboard busy");
+    }
+
     static int Copy(string path)
     {
         using (var img = Image.FromFile(path))
         {
-            for (int i = 0; i < 10; i++)
-            {
-                try { Clipboard.SetImage(img); Console.WriteLine("{\"ok\":true}"); return 0; }
-                catch { Thread.Sleep(150); }
-            }
+            return ClipboardSet(delegate { Clipboard.SetImage(img); });
         }
-        return Err("clipboard busy");
     }
 
     static int CopyText(string path)
     {
         var text = File.ReadAllText(path, System.Text.Encoding.UTF8);
         if (text.Length == 0) return Err("empty text");
-        for (int i = 0; i < 10; i++)
-        {
-            try { Clipboard.SetText(text); Console.WriteLine("{\"ok\":true}"); return 0; }
-            catch { Thread.Sleep(150); }
-        }
-        return Err("clipboard busy");
+        return ClipboardSet(delegate { Clipboard.SetText(text); });
     }
 
     static int SaveAs(string path)
@@ -1750,6 +1757,7 @@ static class ScreenCap
             // 动态元素小窗（owned，恒在 Overlay 之上）；Z 序自底向上：选区<信息<工具栏<十字线<放大镜<提示<flash<宿主
             selF = NewMini(delegate(Graphics g) { if (sel.HasValue) PaintSelContent(g); }, null);
             infoF = NewMini(PaintInfoBox, delegate(Rectangle r) { return RoundRegion(r, R(6 * k)); });
+            selF.NoRedrawMove = true; infoF.NoRedrawMove = true; // 移动选框时禁旧位图滚动+同步重绘消抖动
             tbF = NewMini(PaintToolbar, TbShape);
             crossV = NewMini(delegate(Graphics g) { using (var p = new Pen(Color.FromArgb(210, 210, 210), 1)) g.DrawLine(p, mouse.X + 0.5f, 0, mouse.X + 0.5f, Height); }, null);
             crossH = NewMini(delegate(Graphics g) { using (var p = new Pen(Color.FromArgb(210, 210, 210), 1)) g.DrawLine(p, 0, mouse.Y + 0.5f, Width, mouse.Y + 0.5f); }, null);
@@ -1800,9 +1808,9 @@ static class ScreenCap
                 {
                     // sel 存屏幕坐标；Mini.Rect 收 Overlay 客户坐标（内部再加 vs）→先减 vs 免双重偏移
                     selF.Rect = Rectangle.Inflate(new Rectangle(sel.Value.X - vs.X, sel.Value.Y - vs.Y, sel.Value.Width, sel.Value.Height), iconW + HANDLE, iconW + HANDLE);
-                    if (selChanged || edChanged || dragMode == 4 || fullPaint) selF.Invalidate();
+                    if (selChanged || edChanged || dragMode == 4 || fullPaint) { selF.Invalidate(); selF.Update(); } // Update 同步重绘：与 SWP_NOREDRAW 移动原子化，免旧背景滚到新位置的抖动
                     infoF.Rect = InfoBoxRect(sel.Value);
-                    if (selChanged || edChanged || fullPaint) infoF.Invalidate();
+                    if (selChanged || edChanged || fullPaint) { infoF.Invalidate(); infoF.Update(); }
                 }
                 bool tbv = editing && annotate;
                 tbF.Visible = tbv;
@@ -2605,6 +2613,10 @@ static class ScreenCap
                 if (click && m.Msg == 0x0084) { m.Result = new IntPtr(-1); return; } // WM_NCHITTEST → HTTRANSPARENT
                 base.WndProc(ref m);
             }
+            // 内容随位置变的小窗（selF/infoF）置 true：移动时禁系统滚动旧位图（SWP_NOREDRAW），
+            // 配合 paintTick 的 Invalidate+Update 同步重绘——否则旧背景被滚到新位置再 snap 回正确内容=移动选框画面抖动。
+            // 十字线等位置无关小窗保持默认 false（靠系统滚动免重绘）。
+            public bool NoRedrawMove;
             public Rectangle Rect
             {
                 get { return cr; }
@@ -2612,7 +2624,9 @@ static class ScreenCap
                 {
                     cr = value;
                     // NOZORDER：Bounds setter 会 HWND_TOP 插顶（连带 owner 压住 recbar 工具栏，探针实测）；z 序由创建时一次性排定
-                    SetWindowPos(Handle, IntPtr.Zero, vs.X + value.X, vs.Y + value.Y, value.Width, value.Height, 0x0004 | 0x0010);
+                    uint f = 0x0004 | 0x0010; // SWP_NOZORDER|SWP_NOACTIVATE
+                    if (NoRedrawMove) f |= 0x0008; // SWP_NOREDRAW：不滚动旧内容，由调用方立即重绘
+                    SetWindowPos(Handle, IntPtr.Zero, vs.X + value.X, vs.Y + value.Y, value.Width, value.Height, f);
                     if (Shape != null) { var old = Region; Region = Shape(new Rectangle(0, 0, value.Width, value.Height)); if (old != null) old.Dispose(); }
                 }
             }
