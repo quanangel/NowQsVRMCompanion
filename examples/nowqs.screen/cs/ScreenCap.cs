@@ -1755,9 +1755,9 @@ static class ScreenCap
             WritePerf();
 #endif
             // 动态元素小窗（owned，恒在 Overlay 之上）；Z 序自底向上：选区<信息<工具栏<十字线<放大镜<提示<flash<宿主
-            selF = NewMini(delegate(Graphics g) { if (sel.HasValue) PaintSelContent(g); }, null);
+            selF = NewMini(delegate(Graphics g) { if (sel.HasValue) PaintSelContent(g); }, null, true, true);
             infoF = NewMini(PaintInfoBox, delegate(Rectangle r) { return RoundRegion(r, R(6 * k)); });
-            selF.NoRedrawMove = true; infoF.NoRedrawMove = true; // 移动选框时禁旧位图滚动+同步重绘消抖动
+            infoF.NoRedrawMove = true; // infoF 小窗同步重绘消抖动；selF 走 layered ULW 原子提交（见 Mini.Render）
             tbF = NewMini(PaintToolbar, TbShape);
             crossV = NewMini(delegate(Graphics g) { using (var p = new Pen(Color.FromArgb(210, 210, 210), 1)) g.DrawLine(p, mouse.X + 0.5f, 0, mouse.X + 0.5f, Height); }, null);
             crossH = NewMini(delegate(Graphics g) { using (var p = new Pen(Color.FromArgb(210, 210, 210), 1)) g.DrawLine(p, 0, mouse.Y + 0.5f, Width, mouse.Y + 0.5f); }, null);
@@ -1808,7 +1808,7 @@ static class ScreenCap
                 {
                     // sel 存屏幕坐标；Mini.Rect 收 Overlay 客户坐标（内部再加 vs）→先减 vs 免双重偏移
                     selF.Rect = Rectangle.Inflate(new Rectangle(sel.Value.X - vs.X, sel.Value.Y - vs.Y, sel.Value.Width, sel.Value.Height), iconW + HANDLE, iconW + HANDLE);
-                    if (selChanged || edChanged || dragMode == 4 || fullPaint) { selF.Invalidate(); selF.Update(); } // Update 同步重绘：与 SWP_NOREDRAW 移动原子化，免旧背景滚到新位置的抖动
+                    if (selChanged || edChanged || dragMode == 4 || fullPaint) { selF.Render(); } // layered ULW 原子提交位置+内容，免快速移动抖动
                     infoF.Rect = InfoBoxRect(sel.Value);
                     if (selChanged || edChanged || fullPaint) { infoF.Invalidate(); infoF.Update(); }
                 }
@@ -2584,7 +2584,7 @@ static class ScreenCap
             }
             protected override CreateParams CreateParams
             {
-                get { var cp = base.CreateParams; if (click) cp.ExStyle |= 0x00000020 | 0x08000000; return cp; } // WS_EX_TRANSPARENT|WS_EX_NOACTIVATE
+                get { var cp = base.CreateParams; if (click) cp.ExStyle |= 0x00000020 | 0x08000000; if (Layered) cp.ExStyle |= 0x00080000; return cp; } // WS_EX_TRANSPARENT|WS_EX_NOACTIVATE (+WS_EX_LAYERED)
             }
             // 与 Overlay 一致：正式编译排除录制（否则十字线/放大镜烧进录屏）；探针编译可见以核对几何
             protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); RecBar.Exclude(Handle); }
@@ -2613,16 +2613,63 @@ static class ScreenCap
                 if (click && m.Msg == 0x0084) { m.Result = new IntPtr(-1); return; } // WM_NCHITTEST → HTTRANSPARENT
                 base.WndProc(ref m);
             }
-            // 内容随位置变的小窗（selF/infoF）置 true：移动时禁系统滚动旧位图（SWP_NOREDRAW），
+            // 内容随位置变的小窗（infoF）置 true：移动时禁系统滚动旧位图（SWP_NOREDRAW），
             // 配合 paintTick 的 Invalidate+Update 同步重绘——否则旧背景被滚到新位置再 snap 回正确内容=移动选框画面抖动。
             // 十字线等位置无关小窗保持默认 false（靠系统滚动免重绘）。
             public bool NoRedrawMove;
+            // selF 用 layered+UpdateLayeredWindow：位置+内容一次调用原子提交。
+            // 非 layered 即使用 SWP_NOREDRAW+同步 Update，SetWindowPos 与 Update 完成之间仍有 ~1ms 间隙，
+            // DWM vsync 落在间隙即合成「新位置+旧表面」=快速移动选框抖动（settled 抓帧测不到）。ULW 无此间隙。
+            public bool Layered;
+            Bitmap lbuf;
+            [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+            [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+            [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+            [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+            [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+            [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+            [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pptSrc, int crKey, ref BLENDFUNCTION pblend, uint dwFlags);
+            [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx; public int cy; }
+            [StructLayout(LayoutKind.Sequential)] struct BLENDFUNCTION { public byte BlendOp; public byte BlendFlags; public byte SourceConstantAlpha; public byte AlphaFormat; }
+            // 重绘入口：layered 走 ULW 原子提交；非 layered 走 Invalidate+Update 同步重绘
+            public void Render()
+            {
+                if (!Layered) { Invalidate(); Update(); return; }
+                if (PaintFn == null || cr.Width <= 0 || cr.Height <= 0) return;
+                if (lbuf == null || lbuf.Width != cr.Width || lbuf.Height != cr.Height)
+                {
+                    if (lbuf != null) lbuf.Dispose();
+                    lbuf = new Bitmap(cr.Width, cr.Height, PixelFormat.Format32bppArgb);
+                }
+                using (var g = Graphics.FromImage(lbuf))
+                {
+                    g.Clear(Color.Transparent);
+                    g.TranslateTransform(-cr.X, -cr.Y);
+                    PaintFn(g);
+                }
+                IntPtr sdc = GetDC(IntPtr.Zero);
+                IntPtr mdc = CreateCompatibleDC(sdc);
+                IntPtr hb = lbuf.GetHbitmap(Color.FromArgb(0));
+                IntPtr old = SelectObject(mdc, hb);
+                var pos = new POINT(); pos.X = vs.X + cr.X; pos.Y = vs.Y + cr.Y;
+                var sz = new SIZE(); sz.cx = cr.Width; sz.cy = cr.Height;
+                var src = new POINT(); src.X = 0; src.Y = 0;
+                var bf = new BLENDFUNCTION(); bf.BlendOp = 0; bf.BlendFlags = 0; bf.SourceConstantAlpha = 255; bf.AlphaFormat = 1; // AC_SRC_ALPHA
+                UpdateLayeredWindow(Handle, sdc, ref pos, ref sz, mdc, ref src, 0, ref bf, 2); // ULW_ALPHA
+                SelectObject(mdc, old); DeleteObject(hb); DeleteDC(mdc); ReleaseDC(IntPtr.Zero, sdc);
+            }
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing && lbuf != null) { lbuf.Dispose(); lbuf = null; }
+                base.Dispose(disposing);
+            }
             public Rectangle Rect
             {
                 get { return cr; }
                 set
                 {
                     cr = value;
+                    if (Layered) return; // 位置由 Render() 的 ULW 原子提交，不走 SetWindowPos
                     // NOZORDER：Bounds setter 会 HWND_TOP 插顶（连带 owner 压住 recbar 工具栏，探针实测）；z 序由创建时一次性排定
                     uint f = 0x0004 | 0x0010; // SWP_NOZORDER|SWP_NOACTIVATE
                     if (NoRedrawMove) f |= 0x0008; // SWP_NOREDRAW：不滚动旧内容，由调用方立即重绘
@@ -2643,11 +2690,12 @@ static class ScreenCap
             }
         }
 
-        Mini NewMini(Action<Graphics> paint, Func<Rectangle, Region> shape, bool click = true)
+        Mini NewMini(Action<Graphics> paint, Func<Rectangle, Region> shape, bool click = true, bool layered = false)
         {
             var mf = new Mini(this);
             mf.PaintFn = paint; mf.Shape = shape;
             mf.click = click; // 必须在建句柄前：CreateParams 一次性定 ex 风格（宿主窗曾误带 TRANSPARENT|NOACTIVATE→真实鼠标点不中/无法持焦）
+            mf.Layered = layered; // 同在建句柄前：WS_EX_LAYERED 一次性定型
             AddOwnedForm(mf); // owned：恒在 Overlay 之上；关闭随 Overlay
             var h = mf.Handle; // 只建句柄不 Show：避免激活弹跳偷前景
             mf.Visible = false;
