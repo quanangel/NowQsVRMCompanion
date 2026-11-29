@@ -1762,6 +1762,7 @@ static class ScreenCap
             crossV = NewMini(delegate(Graphics g) { using (var p = new Pen(Color.FromArgb(210, 210, 210), 1)) g.DrawLine(p, mouse.X + 0.5f, 0, mouse.X + 0.5f, Height); }, null);
             crossH = NewMini(delegate(Graphics g) { using (var p = new Pen(Color.FromArgb(210, 210, 210), 1)) g.DrawLine(p, 0, mouse.Y + 0.5f, Width, mouse.Y + 0.5f); }, null);
             magF = NewMini(PaintMagnifier, delegate(Rectangle r) { return RoundRegion(r, R(8 * k)); });
+            magF.NoRedrawMove = true; // 放大镜内容=光标处背景（随位置变）→禁系统滚动+同步重绘，免移动光标时旧背景滚动抖动
             hintF = NewMini(PaintPreHint, delegate(Rectangle r) { return RoundRegion(r, R(6 * k)); });
             flashF = NewMini(PaintCopyFlash, delegate(Rectangle r) { return RoundRegion(r, R(6 * k)); });
             tbHost = NewMini(null, null, false);
@@ -1797,7 +1798,7 @@ static class ScreenCap
                     crossH.Rect = new Rectangle(0, mouse.Y, Width, 1);
                 }
                 magF.Visible = mag;
-                if (mag) { magF.Rect = mr; magF.Invalidate(); }
+                if (mag) { magF.Rect = mr; magF.Invalidate(); magF.Update(); }
                 hintF.Visible = hi;
                 if (hi) { hintF.Rect = hr; if (!lastHintVis) hintF.Invalidate(); }
                 flashF.Visible = fl;

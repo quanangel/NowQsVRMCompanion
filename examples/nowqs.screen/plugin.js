@@ -35,7 +35,7 @@ let config = {}
 let state = { seq: 1, vseq: 1, shots: [], recordings: [], prefs: { panelTopmost: true, autoPin: true, recSource: 'system', autoAction: 'none', camDevice: '', vbOn: false, vbKey: '#00FF00', vbTol: 0.3, vbBg: '#20243c', cursorHint: false, keyHint: false, opacity: {}, size: {}, zoom: {} } }
 let outSeq = 1
 let busy = false
-let activeChild = null
+const activeChildren = new Set() // 并发 runExe 子进程集合：退出只删自身，shutdown 全杀，免单槽互覆漏杀孤儿
 let rec = null // 进行中的录屏 {child,audioChild,id,file,w,h,mode,source,startedAt,timer,stopping,err,...}
 
 const rl = readline.createInterface({ input: process.stdin, terminal: false })
@@ -119,12 +119,21 @@ function ensureExe() {
     if (!fs.existsSync(unified)) throw new Error('未找到 WinMetadata（Windows OCR 组件缺失）')
     refs.push('/r:' + unified)
   }
+  const tmpExe = EXE + '.' + process.pid + '.tmp'
   const r = spawnSync(csc, [
     '/nologo', '/target:winexe', '/optimize+',
-    '/out:' + EXE, ...refs, CS_SRC,
+    '/out:' + tmpExe, ...refs, CS_SRC,
   ], { encoding: 'utf8', timeout: 60000, windowsHide: true })
-  if (r.status !== 0 || !fs.existsSync(EXE)) {
+  if (r.status !== 0 || !fs.existsSync(tmpExe)) {
+    try { fs.unlinkSync(tmpExe) } catch { /* 无 */ }
     throw new Error('编译截屏组件失败：' + String(r.stdout || '') + String(r.stderr || ''))
+  }
+  // 原子替换：编译超时被杀的半成品只落在 tmp，不污染 EXE（否则新 mtime 令损坏二进制被缓存永久复用）
+  try {
+    fs.renameSync(tmpExe, EXE)
+  } catch (e) {
+    try { fs.unlinkSync(tmpExe) } catch { /* 无 */ }
+    throw new Error('替换截屏组件失败（可能正在运行）：' + e.message)
   }
   log('screencap.exe 已编译')
   return EXE
@@ -135,7 +144,7 @@ function runExe(args, timeoutMs) {
   return new Promise((resolve, reject) => {
     const exe = ensureExe()
     const child = spawn(exe, args, { windowsHide: true })
-    activeChild = child
+    activeChildren.add(child)
     let out = ''
     let err = ''
     let killed = false
@@ -147,12 +156,12 @@ function runExe(args, timeoutMs) {
     child.stderr.on('data', (d) => { err += d })
     child.on('error', (e) => {
       if (timer) clearTimeout(timer)
-      activeChild = null
+      activeChildren.delete(child)
       reject(new Error('截屏组件启动失败：' + e.message))
     })
     child.on('close', (code) => {
       if (timer) clearTimeout(timer)
-      activeChild = null
+      activeChildren.delete(child)
       if (killed) { reject(new Error('截屏超时')); return }
       const lines = out.split(/\r?\n/).filter((l) => l.trim())
       const last = lines[lines.length - 1] || ''
@@ -341,6 +350,13 @@ function probeAudioDur(file) {
 // ---------- 编辑器媒体服务：仅 127.0.0.1 + 登记文件白名单 + Range（video _seek） ----------
 const MIME = { mp4: 'video/mp4', webm: 'video/webm', gif: 'image/gif', webp: 'image/webp', apng: 'image/apng', avif: 'image/avif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' }
 let mediaPort = 0
+// 流式发送登记文件：读流 error 必须接住（否则未捕获 error 事件崩溃整个插件）；客户端断开即销毁读流释放 fd。
+function pipeFile(file, opts, res) {
+  const src = opts ? fs.createReadStream(file, opts) : fs.createReadStream(file)
+  src.on('error', () => { try { res.destroy() } catch { /* 已断 */ } })
+  res.on('close', () => { try { src.destroy() } catch { /* 已销毁 */ } })
+  src.pipe(res)
+}
 function startMediaServer() {
   const srv = http.createServer((req, res) => {
     try {
@@ -362,10 +378,10 @@ function startMediaServer() {
         if (s0 >= st.size) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); res.end(); return }
         e0 = Math.min(e0, st.size - 1)
         res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${s0}-${e0}/${st.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': e0 - s0 + 1 })
-        fs.createReadStream(file, { start: s0, end: e0 }).pipe(res)
+        pipeFile(file, { start: s0, end: e0 }, res)
       } else {
         res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': st.size })
-        fs.createReadStream(file).pipe(res)
+        pipeFile(file, null, res)
       }
     } catch { try { res.writeHead(500); res.end() } catch { /* 已断 */ } }
   })
@@ -910,6 +926,7 @@ function recordFlow(mode) {
       if (!j || !j.ev) return
       if (j.ev === 'start') {
         busy = false
+        if (rec) { toast('上一段录屏正在收尾，请稍候再「开始」'); return } // 防 stop→start 竞态覆盖 rec（旧混流/子进程失联、旧定时误停新录屏）
         try {
           const r = startRec(mode === 'camera' ? null : { x: j.x, y: j.y, w: j.w, h: j.h }, mode, child)
           toast(`🎬 录屏已开始 ${r.id}（${mode === 'camera' ? '摄像头' : j.w + '×' + j.h}，${sourceLabel(r.source)}），工具栏「停止」结束`)
@@ -949,7 +966,7 @@ function recordFlow(mode) {
       return '录屏已开始（全屏，声音/提示/停止见录屏工具栏）'
     }).catch((e) => { busy = false; throw e })
   }
-  launch(null)
+  try { launch(null) } catch (e) { busy = false; throw e } // ensureExe 同步抛错须释放 busy，否则后续截屏/录屏全被「正在进行」误拦
   return mode === 'camera'
     ? '摄像头工具栏已启动：设备/虚拟背景/声音/提示在工具栏设置，「开始」录制、「取消」放弃'
     : '选区覆盖层已启动：拖拽选择要录屏的区域，松开后 F2 精调/自定义大小、方向键移动、手柄缩放、Enter 确认；工具栏可设声音/提示/全屏；Esc 或右键取消'
@@ -1162,13 +1179,14 @@ const handlers = {
       if (!s.ocr || !s.ocr.text) throw new Error('该截屏尚未识别文字，请先「识字」')
       text = s.ocr.text
     }
-    const tmp = path.join(DATA_DIR, 'copytext.tmp')
+    const tmp = path.join(DATA_DIR, `copytext.${process.pid}.${Date.now()}.tmp`) // 唯一名免并发互覆；失败也清理
     fs.writeFileSync(tmp, text, 'utf8')
+    const drop = () => { try { fs.unlinkSync(tmp) } catch { /* 已不存在 */ } }
     return runExe(['copytext', tmp], 10000).then((m) => {
-      try { fs.unlinkSync(tmp) } catch { /* 已不存在 */ }
+      drop()
       if (m.ok) return `已复制 ${text.length} 字到剪贴板`
       throw new Error('复制失败')
-    })
+    }, (e) => { drop(); throw e })
   },
 
   screen_list(a) {
@@ -1292,6 +1310,8 @@ const handlers = {
 
   // 当前帧存为截屏（逐帧操作：-ss 精确抽帧登记 shots）
   screen_record_frame(a) {
+    // 选区/截屏进行中（busy）抽帧会与 captureFlow 预留的 s<seq>.png 同号互覆：先完成或取消选区
+    if (busy) throw new Error('已有截屏/选区正在进行，请先完成或取消（Esc）再抽帧')
     const r = findRec(String(a.id || a._raw || ''))
     if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)
     const dur = probeDuration(recPath(r)) || r.durationMs / 1000
@@ -1319,6 +1339,7 @@ const handlers = {
     const id = String(a.id || a._raw || '')
     const i = state.recordings.findIndex((x) => x.id === id)
     if (i < 0) throw new Error(`录屏不存在：${id}`)
+    if (exportJob && exportJob.srcId === id) throw new Error('该录屏正在导出，请等待完成后再删除')
     const [r] = state.recordings.splice(i, 1)
     try { fs.unlinkSync(recPath(r)) } catch { /* 已不存在 */ }
     if (r.mouse) { try { fs.unlinkSync(path.join(REC_DIR, r.mouse)) } catch { /* 已不存在 */ } }
@@ -1447,24 +1468,23 @@ rl.on('line', (line) => {
   send({ id: msg.id, error: `未知方法：${msg.method}` })
 })
 
-process.on('SIGTERM', () => {
-  if (rec) {
-    try { rec.child.stdin.write('q\n') } catch { /* 已退出 */ }
-    if (rec.audioChild) { try { rec.audioChild.stdin.write('q\n') } catch { /* 已退出 */ } }
-    if (rec.micChild) { try { rec.micChild.stdin.write('q\n') } catch { /* 已退出 */ } }
-    stopOverlay(rec)
+// 退出统一收口：停录屏/覆盖层/轨迹/工具栏 + 杀选区覆盖层与工具栏孤儿，再限时等混流收尾（rec 置空）后退出，
+// 避免立即 exit 丢正在收尾的录屏、或漏杀 mouseChild/barChild/activeChild 留孤儿。
+let shuttingDown = false
+function shutdown() {
+  if (shuttingDown) return
+  shuttingDown = true
+  if (rec) stopRec()
+  if (barChild) { try { barChild.kill() } catch { /* 已退出 */ } }
+  for (const c of activeChildren) { try { c.kill() } catch { /* 已退出 */ } }
+  const t0 = Date.now()
+  const wait = () => {
+    if (!rec || Date.now() - t0 > 5000) { process.exit(0) }
+    setTimeout(wait, 100)
   }
-  if (activeChild) { try { activeChild.kill() } catch { /* 已退出 */ } }
-  process.exit(0)
-})
-process.on('disconnect', () => process.exit(0))
+  wait()
+}
+process.on('SIGTERM', shutdown)
+process.on('disconnect', shutdown)
 // 宿主崩溃/强杀时 stdin EOF：与 SIGTERM 同样优雅停录屏后退出，避免孤儿进程
-rl.on('close', () => {
-  if (rec) {
-    try { rec.child.stdin.write('q\n') } catch { /* 已退出 */ }
-    if (rec.audioChild) { try { rec.audioChild.stdin.write('q\n') } catch { /* 已退出 */ } }
-    if (rec.micChild) { try { rec.micChild.stdin.write('q\n') } catch { /* 已退出 */ } }
-    stopOverlay(rec)
-  }
-  process.exit(0)
-})
+rl.on('close', shutdown)

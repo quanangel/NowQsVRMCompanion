@@ -15,6 +15,7 @@ interface Session {
 }
 
 let active: Session | null = null
+let startGen = 0 // 代数：gUM await 期间的 cancel/新 start 使旧 pending start 失效，免漏停麦克风孤儿会话
 
 export function isRecording(): boolean {
   return active !== null
@@ -30,8 +31,14 @@ export interface RecordingSession {
  */
 export async function startRecording(maxMs = 60000): Promise<RecordingSession> {
   cancelRecording()
+  const gen = ++startGen
 
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+  if (gen !== startGen) {
+    // 等待麦克风期间已被取消/新一轮取代：释放刚拿到的流，避免麦克风长热
+    stream.getTracks().forEach((t) => t.stop())
+    return { done: Promise.resolve(null) }
+  }
   const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
     ? 'audio/webm;codecs=opus'
     : 'audio/webm'
@@ -105,6 +112,7 @@ export function stopRecording(): void {
 
 /** 放弃本次录音（Promise 解析为 null）。 */
 export function cancelRecording(): void {
+  startGen++ // 使 gUM 等待中的 pending start 失效
   const s = active
   if (!s) return
   s.settled = true

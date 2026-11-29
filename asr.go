@@ -56,7 +56,9 @@ type TranscribeRequest struct {
 // TranscribeCloud 把录音发送到 OpenAI 兼容 /v1/audio/transcriptions（Whisper / SenseVoice），
 // 支持粤语等方言（language=yue）。
 func (s *AsrService) TranscribeCloud(req TranscribeRequest) (string, error) {
+	settings.RLock() // SaveVoice 整体写 cfg.Voice；无锁拷贝多字符串结构会撕裂（与 Listen/Speak 一致）
 	vs := s.cfg.Voice
+	settings.RUnlock()
 	vs.Normalize()
 
 	providerID := strings.TrimSpace(req.ProviderID)
@@ -156,7 +158,7 @@ func (s *AsrService) ListRecognizers(refresh bool) ([]AsrRecognizer, error) {
 	}
 	s.mu.Unlock()
 
-	out, err := asrRecognizersCmd().Output()
+	out, err := outputWithTimeout(asrRecognizersCmd(), 15*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("枚举识别引擎失败: %w", err)
 	}

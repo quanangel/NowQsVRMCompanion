@@ -931,7 +931,7 @@ func (v *VoiceService) ListVoices(refresh bool) ([]VoiceInfo, error) {
 	}
 	v.mu.Unlock()
 
-	out, err := listVoicesCmd().Output()
+	out, err := outputWithTimeout(listVoicesCmd(), 15*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("枚举语音失败: %w", err)
 	}

@@ -74,14 +74,23 @@ func (s *PluginService) InstallZipBase64(fileName string, b64 string) (string, e
 	s.mu.Unlock()
 
 	target := filepath.Join(s.dir, m.ID)
+	// 先解压到临时目录再交换：解压失败（磁盘满/超限/IO 错误）不得毁掉已装版本、留下失效登记。
+	// 临时目录以 "." 开头，discover 跳过，免安装中途被当作同 ID 插件扫到。
+	staging := filepath.Join(s.dir, "."+m.ID+".install")
+	_ = os.RemoveAll(staging)
+	if err := os.MkdirAll(staging, 0o755); err != nil {
+		return "", err
+	}
+	if err := extractZip(zr, base, staging); err != nil {
+		_ = os.RemoveAll(staging)
+		return "", err
+	}
 	if err := os.RemoveAll(target); err != nil {
+		_ = os.RemoveAll(staging)
 		return "", err
 	}
-	if err := os.MkdirAll(target, 0o755); err != nil {
-		return "", err
-	}
-
-	if err := extractZip(zr, base, target); err != nil {
+	if err := os.Rename(staging, target); err != nil {
+		_ = os.RemoveAll(staging)
 		return "", err
 	}
 
@@ -126,7 +135,9 @@ func extractZip(zr *zip.Reader, base, target string) error {
 			}
 			name = strings.TrimPrefix(name, base+"/")
 		}
-		if name == "" || name == "." || strings.Contains(name, "..") {
+		// 仅拦截真正的 ".." 路径段（zip-slip）；"vendor..min.js" 这类合法文件名不应被误跳过。
+		// path.Clean 后内部 "/../" 已被解析，残留危险只可能是前导 "../" 或纯 ".."；下方 Rel 再兜底。
+		if name == "" || name == "." || name == ".." || strings.HasPrefix(name, "../") {
 			continue
 		}
 		dest := filepath.Join(target, filepath.FromSlash(name))

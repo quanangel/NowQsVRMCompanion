@@ -91,7 +91,8 @@ export function nextMessageId(): number {
 export function pushMessage(msg: Omit<ChatMessageView, 'id'>): ChatMessageView {
   const full: ChatMessageView = { id: nextMessageId(), ts: msg.ts ?? Date.now(), ...msg }
   store.chat.messages.push(full)
-  return full
+  // 返回数组内的响应式代理：直接改原始对象不触发依赖（流式文本/自动滚动 watch 失效）
+  return store.chat.messages[store.chat.messages.length - 1]
 }
 
 export function lastAssistant(): ChatMessageView | undefined {

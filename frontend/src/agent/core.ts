@@ -153,9 +153,11 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
   const hasAttachments = store.chat.pendingAttachments.length > 0
   if ((!text && !hasAttachments) || store.ui.busy) return
   store.chat.draft = ''
+  store.ui.busy = true // 立即上锁：/skill 加载等 await 期间双击 Enter 不得二次过闸（各早退路径负责解锁）
 
   if (text === '/skills' || text === '/skill') {
     await showSkills()
+    store.ui.busy = false
     return
   }
 
@@ -166,12 +168,14 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
     const name = rest.split(/\s+/)[0] ?? ''
     if (!name) {
       await showSkills()
+      store.ui.busy = false
       return
     }
     if (name === 'off' || name === 'clear' || name === '关闭') {
       activeSkillPrompt = ''
       activeSkillName = ''
       replyAssistant('已关闭当前技能。')
+      store.ui.busy = false
       return
     }
     const request = rest.slice(name.length).trim()
@@ -182,11 +186,13 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
       activatedSkill = name
     } catch (e) {
       replyAssistant(`技能加载失败：${e instanceof Error ? e.message : String(e)}`)
+      store.ui.busy = false
       return
     }
     flashSkill(name)
     if (!request) {
       replyAssistant(`已启用技能「${name}」。直接说出你的请求即可，发送 /skill off 可关闭。`)
+      store.ui.busy = false
       return
     }
     text = request
@@ -196,12 +202,14 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
     const query = text.slice(7).trim()
     if (!query) {
       replyAssistant('用法：/search 关键词')
+      store.ui.busy = false
       return
     }
     try {
       const results = (await WebSearchService.Search(query, 5)) ?? []
       if (results.length === 0) {
         replyAssistant('没有找到相关结果，换个关键词试试。')
+        store.ui.busy = false
         return
       }
       const lines = results.map((r, i) => `${i + 1}. [${r.title}](${r.url})\n   ${r.snippet}`)
@@ -209,14 +217,20 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
     } catch (e) {
       replyAssistant(`搜索失败：${e instanceof Error ? e.message : String(e)}`)
     }
+    store.ui.busy = false
     return
   }
 
   if (text === '/tr' || text.startsWith('/tr ')) {
     const payload = text.slice(3).trim()
     if (payload) {
-      await WindowService.RequestTranslate(payload)
+      try {
+        await WindowService.RequestTranslate(payload)
+      } catch {
+        store.hint = '翻译窗口打开失败'
+      }
     }
+    store.ui.busy = false
     return
   }
 

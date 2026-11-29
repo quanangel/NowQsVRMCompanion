@@ -332,15 +332,17 @@ function attachmentID(): string {
 
 async function addFiles(files: File[]) {
   attachError.value = ''
-  const pending = store.chat.pendingAttachments
-  const room = MAX_ATTACHMENTS - pending.length
-  if (room <= 0) {
-    attachError.value = `最多添加 ${MAX_ATTACHMENTS} 个附件`
-    return
-  }
-  let total = pending.reduce((sum, a) => sum + a.size, 0)
-  for (const file of files.slice(0, room)) {
-    if (total + file.size > MAX_TOTAL_BYTES) {
+  // 每次 await 后重读实时数组：removeAttachment/发送会整体替换数组，持旧引用会静默丢附件；
+  // 并发添加也按最新状态重算余量/总大小，免超限
+  const cur = () => store.chat.pendingAttachments
+  const totalOf = () => cur().reduce((sum, a) => sum + a.size, 0)
+  const full = () => cur().length >= MAX_ATTACHMENTS
+  for (const file of files) {
+    if (full()) {
+      attachError.value = `最多添加 ${MAX_ATTACHMENTS} 个附件`
+      break
+    }
+    if (totalOf() + file.size > MAX_TOTAL_BYTES) {
       attachError.value = '附件总大小超过 12MB'
       break
     }
@@ -356,12 +358,11 @@ async function addFiles(files: File[]) {
           attachError.value = `图片「${file.name}」压缩后仍超过 6MB`
           continue
         }
-        if (total + storedSize > MAX_TOTAL_BYTES) {
+        if (full() || totalOf() + storedSize > MAX_TOTAL_BYTES) {
           attachError.value = '附件总大小超过 16MB'
           break
         }
-        pending.push({ id: attachmentID(), name: file.name, type: file.type || 'image/*', size: storedSize, dataUrl })
-        total += storedSize
+        cur().push({ id: attachmentID(), name: file.name, type: file.type || 'image/*', size: storedSize, dataUrl })
       } catch {
         attachError.value = `读取图片失败：${file.name}`
       }
@@ -373,8 +374,12 @@ async function addFiles(files: File[]) {
         continue
       }
       try {
-        pending.push({ id: attachmentID(), name: file.name, type: file.type, size: file.size, text: await file.text() })
-        total += file.size
+        const text = await file.text()
+        if (full() || totalOf() + file.size > MAX_TOTAL_BYTES) {
+          attachError.value = '附件总大小超过 12MB'
+          break
+        }
+        cur().push({ id: attachmentID(), name: file.name, type: file.type, size: file.size, text })
       } catch {
         attachError.value = `读取文件失败：${file.name}`
       }
@@ -384,8 +389,7 @@ async function addFiles(files: File[]) {
       attachError.value = `文件「${file.name}」超过 8MB`
       continue
     }
-    pending.push({ id: attachmentID(), name: file.name, type: file.type, size: file.size })
-    total += file.size
+    cur().push({ id: attachmentID(), name: file.name, type: file.type, size: file.size })
   }
 }
 

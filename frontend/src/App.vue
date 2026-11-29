@@ -21,6 +21,7 @@ const canvasEl = ref<HTMLCanvasElement | null>(null)
 let stage: VRMStage | null = null
 let removeMouse: (() => void) | null = null
 let loadedName = ''
+let avatarSeq = 0
 const unsubs: Array<() => void> = []
 
 let downX = 0
@@ -48,9 +49,12 @@ function base64ToArrayBuffer(b64: string): ArrayBuffer {
 async function loadAvatar(name: string) {
   if (!stage || !name) return
   if (name === loadedName && stage.hasModel()) return
+  const seq = ++avatarSeq // 快速切换 A→B：旧加载后到不得覆盖/处置新模型
   try {
     const b64 = await ConfigService.ReadAvatarModel(name)
+    if (seq !== avatarSeq) return
     await stage.loadFromArrayBuffer(base64ToArrayBuffer(b64))
+    if (seq !== avatarSeq) return
     stage.setView(store.config.view)
     loadedName = name
     store.stageError = ''

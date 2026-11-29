@@ -338,6 +338,7 @@ const calcItem = computed<PaletteItem | null>(() => {
   }
 })
 
+let searchSeq = 0 // 代数：慢的旧查询后到不得覆盖新结果（快速输入+搜索延迟不均）
 watch(query, (value) => {
   window.clearTimeout(searchTimer)
   const q = value.trim()
@@ -346,11 +347,14 @@ watch(query, (value) => {
     return
   }
   searchTimer = window.setTimeout(() => {
+    const seq = ++searchSeq
     void SearchService.Search(q)
       .then((list) => {
+        if (seq !== searchSeq) return
         searchItems.value = list ?? []
       })
       .catch(() => {
+        if (seq !== searchSeq) return
         searchItems.value = []
       })
   }, 160)

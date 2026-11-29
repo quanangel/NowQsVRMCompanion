@@ -332,7 +332,7 @@ func (s *PluginService) discoverLocked() {
 
 	seenCommands := map[string]string{}
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
 		pluginDir := filepath.Join(s.dir, entry.Name())
@@ -498,6 +498,7 @@ func (s *PluginService) ListPlugins() []PluginInfo {
 		info.Enabled = !s.cfg.Plugins.IsDisabled(id) && info.Error == ""
 		info.ShowInToolbar = s.cfg.Plugins.ShowInToolbar(id)
 		info.Shortcut = s.cfg.Plugins.Shortcut(id)
+		info.ShortcutActions = append(info.ShortcutActions[:0:0], info.ShortcutActions...) // 克隆 backing 数组：Wails 在锁外 marshal，免与并发写共享数组竞态
 		for i := range info.ShortcutActions {
 			if v, ok := s.cfg.Plugins.ActionShortcut(id, info.ShortcutActions[i].ID); ok {
 				info.ShortcutActions[i].Accelerator = v
@@ -1230,6 +1231,12 @@ func (s *PluginService) StopAll() {
 
 func (s *PluginService) ensureRunning(pl *loadedPlugin) error {
 	s.mu.Lock()
+	if cur := s.plugins[pl.info.ID]; cur == nil {
+		s.mu.Unlock()
+		return fmt.Errorf("插件已卸载：%s", pl.info.ID)
+	} else if cur != pl {
+		pl = cur // Reload 已换对象：用当前登记对象，免在旧对象上启动不受 StopAll/reap 管的孤儿进程
+	}
 	if pl.rt == nil {
 		pl.rt = &pluginRuntime{dir: pl.dir, manifest: pl.manifest, svc: s}
 	}
@@ -1282,6 +1289,9 @@ func (r *pluginRuntime) ensure() error {
 	if r.alive {
 		return nil
 	}
+	// 旧进程已判死但未收尸（readLoop 只标 alive=false，不 Kill/Wait/关句柄）：先停旧收尸，
+	// 免崩溃重启循环泄漏 job/进程/管道句柄；ErrTooLong 误判时旧进程仍活，同样强杀收尸。
+	r.stopLocked()
 	r.stderr.Reset()
 	r.gen++
 	myGen := r.gen
@@ -1314,6 +1324,14 @@ func (r *pluginRuntime) ensure() error {
 		// 避免「job 非空但杀不掉进程」的孤儿进程。
 		job.close()
 		job = processJob{}
+	}
+	// 挂起创建：入 job 后恢复主线程，此后创建的子进程都在 job 内，KILL_ON_JOB_CLOSE 可一并回收。
+	if err := resumeProcess(cmd.Process); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		job.close()
+		_ = stdin.Close()
+		return fmt.Errorf("启动插件失败: %w", err)
 	}
 
 	r.cmd = cmd
@@ -1499,5 +1517,12 @@ func (r *pluginRuntime) stopLocked() {
 	}
 	r.cmd = nil
 	r.stdin = nil
+	// 先失败在途 RPC 等待者再置空：否则 callLocked 的 select 等到完整超时（30s）才返回
+	for id, ch := range r.pending {
+		select {
+		case ch <- rpcResponse{ID: id, Error: "插件进程已退出"}:
+		default:
+		}
+	}
 	r.pending = nil
 }

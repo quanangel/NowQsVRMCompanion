@@ -79,7 +79,7 @@ func (s *SkillService) discoverLocked() {
 		return
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
 		id := entry.Name()
@@ -443,18 +443,27 @@ func (s *SkillService) InstallZipBase64(fileName, b64 string) (string, error) {
 	s.mu.Lock()
 	target := filepath.Join(s.dir, id)
 	s.mu.Unlock()
-	if err := os.RemoveAll(target); err != nil {
+	// 先解压到临时目录再交换：失败不毁已装技能；"." 前缀目录 discover 跳过。
+	staging := filepath.Join(s.dir, "."+id+".install")
+	_ = os.RemoveAll(staging)
+	if err := os.MkdirAll(staging, 0o755); err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(target, 0o755); err != nil {
+	if err := extractZip(zr, base, staging); err != nil {
+		_ = os.RemoveAll(staging)
 		return "", err
 	}
-
-	if err := extractZip(zr, base, target); err != nil {
-		return "", err
-	}
-	if _, err := os.Stat(filepath.Join(target, "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(staging, "SKILL.md")); err != nil {
+		_ = os.RemoveAll(staging)
 		return "", fmt.Errorf("安装后未找到 SKILL.md")
+	}
+	if err := os.RemoveAll(target); err != nil {
+		_ = os.RemoveAll(staging)
+		return "", err
+	}
+	if err := os.Rename(staging, target); err != nil {
+		_ = os.RemoveAll(staging)
+		return "", err
 	}
 
 	s.discover()

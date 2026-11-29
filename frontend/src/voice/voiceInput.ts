@@ -5,6 +5,7 @@ import { cancelRecording, startRecording, stopRecording } from './recorder'
 import * as AsrService from '../../bindings/nowqsvrmcompanion/asrservice'
 
 let cancelled = false
+let voiceGen = 0 // 代数：新一轮 toggle 使旧在途流程（含云端识别 await 期间）失效，免旧文本与新录音并发投递
 let activeMode: 'sapi' | 'cloud' = 'sapi'
 
 function setHint(msg: string) {
@@ -25,6 +26,7 @@ async function deliverText(text: string) {
 
 async function cancelCurrent() {
   cancelled = true
+  voiceGen++
   if (activeMode === 'cloud') {
     cancelRecording()
   } else {
@@ -58,6 +60,7 @@ export async function toggleVoiceInput(): Promise<void> {
   }
 
   cancelled = false
+  const gen = ++voiceGen
   store.ui.listening = true
   try {
     let text = ''
@@ -73,7 +76,7 @@ export async function toggleVoiceInput(): Promise<void> {
       }
       setHint('录音中…说完再点「听」结束（最长 60 秒）')
       const rec = await session.done
-      if (cancelled) return
+      if (cancelled || gen !== voiceGen) return
       if (!rec) {
         setHint('未录到声音，请检查麦克风')
         return
@@ -86,13 +89,15 @@ export async function toggleVoiceInput(): Promise<void> {
         model: store.config.voice.asrModel,
         language: store.config.voice.asrLanguage,
       })
+      if (cancelled || gen !== voiceGen) return // 云端识别 await 期间取消/新一轮：不再投递旧文本
     } else {
       activeMode = 'sapi'
       setHint('正在聆听…请说话（60 秒内）')
       text = await listen(60)
-      if (cancelled) return
+      if (cancelled || gen !== voiceGen) return
     }
 
+    if (cancelled || gen !== voiceGen) return
     if (!text.trim()) {
       setHint('未识别到语音，请检查麦克风或再说一次')
       return

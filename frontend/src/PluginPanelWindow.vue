@@ -43,8 +43,10 @@ function closeSelf() {
 }
 
 // 右下拖角调整窗口大小：pointermove 实时 SetSize，pointerup 经 size-save 交插件持久化
+let gripActive = false // 防拖拽中二次 pointerdown 叠加 handler
 function onGripDown(e: PointerEvent) {
-  if (!page) return
+  if (!page || gripActive) return
+  gripActive = true
   e.preventDefault()
   // 捕获指针：拖拽经过 iframe 时 move/up 仍回到宿主
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
@@ -61,12 +63,15 @@ function onGripDown(e: PointerEvent) {
     void WindowService.SetPluginPageSize(pluginId, page, kind, itemId, cw, ch)
   }
   const up = () => {
+    gripActive = false
     window.removeEventListener('pointermove', move)
     window.removeEventListener('pointerup', up)
+    window.removeEventListener('pointercancel', up) // 触摸/笔/OS 中断也须解绑，免悬停即 resize
     post({ vrc: true, type: 'size-save', width: cw, height: ch })
   }
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', up)
+  window.addEventListener('pointercancel', up)
 }
 
 async function init() {

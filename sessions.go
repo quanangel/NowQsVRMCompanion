@@ -368,10 +368,11 @@ func (s *SessionService) ClearAll() error {
 	if err := os.Remove(s.path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	// 主文件已删：无论旧文件删除成败都须失效缓存，免下次 Save 把会话复活回磁盘
+	s.cache = nil
 	if err := os.Remove(s.legacyPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	s.cache = nil
 	return nil
 }
 
