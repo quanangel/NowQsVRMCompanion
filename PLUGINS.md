@@ -97,6 +97,7 @@ rl.on('line', (line) => {
 | `contributes.ui.toolbar` | array | 否 | 工具栏按钮 |
 | `contributes.ui.panel` | object | 否 | UI 面板 |
 | `config` | object | 否 | 配置项 schema |
+| `keepAlive` | bool | 否 | 常驻进程：空闲不被回收（见 §6），默认 `false` |
 
 ### 命令声明
 
@@ -126,7 +127,7 @@ rl.on('line', (line) => {
 ```
 
 - `entry`：相对于插件目录的 HTML 文件路径
-- 面板以**沙箱 iframe**（`sandbox="allow-scripts"`）承载，通过 `postMessage` 桥与宿主通信
+- 面板以**沙箱 iframe**（`sandbox="allow-scripts allow-forms"`）承载，通过 `postMessage` 桥与宿主通信
 - **单文件 HTML**：暂不支持相对资源引用（CSS/JS 需内联或用 data URL）
 
 ### 配置项
@@ -299,8 +300,8 @@ parent.postMessage({ vrc: true, type: 'close' }, '*')
 | command.invoke | 30s | 超时返回错误 |
 | chat.before_send | 300ms/插件 | 超时跳过该插件 |
 | 其他事件 | 2s（异步） | fire-and-forget |
-| 空闲回收 | 5 分钟 | 无调用后自动停止进程 |
-| 崩溃重启 | 指数退避 1s/5s/15s | 连续失败后禁用 |
+| 空闲回收 | 5 分钟 | 无调用后自动停止进程；manifest `keepAlive:true` 的插件不回收 |
+| 崩溃/退出后 | 按需重启 | 进程退出仅标记失活，下次命令/事件触发时立即重新拉起（**无指数退避、不自动禁用**）；禁用须手动操作或清单错误 |
 | 进程树回收 | Job Object | 宿主退出时连同子进程一起结束 |
 
 ---
@@ -346,15 +347,16 @@ parent.postMessage({ vrc: true, type: 'close' }, '*')
 
 | 权限 | 含义 | 强制性 |
 |------|------|--------|
-| `chat.append` | 可向对话写入消息 | ✅ 宿主代理，可强制 |
-| `llm` | 可调用宿主 LLM | ✅ 宿主代理，可强制 |
-| `filesystem` | 读写插件目录 | ✅ 宿主代理，可强制 |
+| `notify` | 主动气泡通知；`chat:true` 时写入对话 | ✅ 宿主校验 manifest 声明 |
+| `translate` | 把文本送入宿主翻译窗口 | ✅ 宿主校验 manifest 声明 |
+| `ui.panel` | 提供 UI 面板 / `open` 子页窗口 | ✅ 沙箱 iframe；`open` 须已声明面板 |
 | `network` | 发起网络请求 | ⚠️ 仅声明+审计（sidecar 无法硬限制） |
-| `ui.panel` | 提供 UI 面板 | ✅ 沙箱 iframe |
+
+> 插件→宿主的主动请求当前仅实现 `ping`/`notify`/`open`/`translate`（见 §5）。早期设想的 `chat.append`/`llm`/`filesystem` 宿主代理权限**尚未实现**：写入对话经 `notify(chat:true)` 或面板桥完成；插件如需 LLM/文件能力须自行在 sidecar 内实现。
 
 **安全规则**：
 - stdout **仅用于协议**；日志必须走 stderr（否则会破坏 JSON 流）
-- UI 面板在 `sandbox="allow-scripts"` 的 iframe 中运行，无 same-origin，无法访问宿主 DOM
+- UI 面板在 `sandbox="allow-scripts allow-forms"` 的 iframe 中运行，无 same-origin，无法访问宿主 DOM
 - `invoke` 桥只能调用**本插件 manifest 声明过的命令**
 - secret 配置用 DPAPI 加密，前端零接触
 
@@ -364,7 +366,7 @@ parent.postMessage({ vrc: true, type: 'close' }, '*')
 
 ### Node.js：带命令 + 工具栏 + 面板 + 配置 + 事件
 
-参见 `%APPDATA%\NowQsVRMCompanion\plugins\demo.echo\`（随应用自带），或仓库 `examples/plugin-template/`。
+参见仓库 `examples/demo.echo/`（命令 + 工具栏 + 面板 + 配置 + 事件的完整示例）与 `examples/plugin-template/`（最小模板）。示例插件**不随应用自动部署**，需手动复制到插件目录或 zip 安装后启用。
 
 核心逻辑：
 
@@ -466,4 +468,4 @@ manifest entry：`{ "command": "python", "args": ["plugin.py"] }`
 - `PLUGINS.md` — 本指南（唯一的插件开发文档）
 - `examples/plugin-template/` — 模板插件（manifest + plugin.js + UI 面板）
 - `DEVELOPMENT.md` §12 — 插件系统架构设计
-- `%APPDATA%\NowQsVRMCompanion\plugins\demo.echo\` — 内置示例插件
+- `examples/demo.echo/` — 完整示例插件（仓库示例，需手动安装，非随应用自动部署）

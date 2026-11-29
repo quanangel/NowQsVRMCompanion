@@ -47,14 +47,14 @@ wails3 generate bindings -clean=true -ts -i
 ├── sessions.json   # 多会话对话历史
 ├── models\         # .vrm 模型
 ├── plugins\        # 插件（见 PLUGINS.md）
-└── skills\         # 技能（见 SKILLS.md，内置 find-skills / image-prompt / web-search）
+└── skills\         # 技能（见 SKILLS.md，内置 find-skills / image-prompt / web-search / notes-todo）
 ```
 
-默认快捷键：`Ctrl+Shift+Space` 命令面板，`Ctrl+Alt+C` 对话，`Ctrl+Alt+H` 显示/隐藏。
+默认快捷键：`Ctrl+Shift+Space` 命令面板，`Ctrl+Alt+C` 对话，`Ctrl+Alt+H` 显示/隐藏，`Ctrl+Alt+S` 设置，`Ctrl+Alt+F` 翻译窗口，`Ctrl+Alt+X` 剪贴板翻译，`Ctrl+Alt+T` 鼠标穿透，`Ctrl+Alt+V` 语音输入。
 
 ## 文档
 
-- 主文档与实现记录：仓库根目录 `DEVELOPMENT.md`
+- 主文档与实现记录：上级工作区目录 `DEVELOPMENT.md`（位于本仓库之外，不随仓库入 git）
 - 插件开发：[PLUGINS.md](PLUGINS.md)
 - 技能格式与内置技能：[SKILLS.md](SKILLS.md)
 - 示例：`examples/plugin-template/`、`examples/skill-template/`、`examples/demo.echo/`

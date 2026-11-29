@@ -51,15 +51,16 @@ version: 1.0.0
 
 ### 内置技能
 
-应用首次启动会自动安装内置技能 **`find-skills`**（技能发现，手动）、**`image-prompt`**（图片生成提示词，自动）与 **`web-search`**（联网搜索，手动）到：
+应用首次启动会自动安装内置技能 **`find-skills`**（技能发现，手动）、**`image-prompt`**（图片生成提示词，自动）、**`web-search`**（联网搜索，手动）与 **`notes-todo`**（便签/待办/提醒，自动，经 `nowqs.notes` 插件工具）到：
 
 ```
 %APPDATA%\NowQsVRMCompanion\skills\find-skills\
 %APPDATA%\NowQsVRMCompanion\skills\image-prompt\
 %APPDATA%\NowQsVRMCompanion\skills\web-search\
+%APPDATA%\NowQsVRMCompanion\skills\notes-todo\
 ```
 
-它来自 `bytedance/deer-flow` 的 `skills/public/find-skills`，并附带了适用于 NowQsVRMCompanion 的使用说明。删除后不会自动恢复；需要时可重新安装 zip。
+其中 `find-skills` 来自 `bytedance/deer-flow` 的 `skills/public/find-skills`，并附带了适用于 NowQsVRMCompanion 的使用说明。内置技能删除后不会自动恢复；需要时可重新安装 zip。
 
 ### 方式一：zip 安装
 
