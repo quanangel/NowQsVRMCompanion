@@ -1869,6 +1869,9 @@ static class ScreenCap
 #endif
             if (e.Button == MouseButtons.Right) { Close(); return; }
             if (e.Button != MouseButtons.Left) return;
+            // HTTRANSPARENT 穿透只投递鼠标消息、不激活窗体→物理点击后前景仍停在原应用，Enter/Esc/F2 落空。
+            // 异步激活 Overlay（BeginInvoke 免与注入线程 SendMessage 互等死锁）；宿主窗激活在其后排队故仍由宿主持焦。
+            BeginInvoke((MethodInvoker)delegate { Activate(); });
             if (tb != null) CommitText();
             if (adj != null) { RemoveAdjust(); return; }  // 点面板外=收起精调（不启动选区）
             mouse = new Point(e.X, e.Y);
@@ -2579,6 +2582,29 @@ static class ScreenCap
             protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); RecBar.Exclude(Handle); }
             // 创建/显示一律不抢激活：Show() 曾把前景从 Overlay 偷走→注入/真实点击路由丢 DOWN（探针实测 dN=0）
             protected override bool ShowWithoutActivation { get { return true; } }
+            [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+            // ShowWithoutActivation 对 owned+TopMost 小窗的 Visible=true 仍会抢前景（实测编辑相工具栏 tbF 成前景→Enter 落空）。
+            // 视觉小窗(click=true)永不需持焦：显示后若前景被抢到本窗，还原给显示前的前景窗（Overlay 或持焦宿主，同 UI 线程安全）。
+            protected override void SetVisibleCore(bool value)
+            {
+                if (click && value && !Visible)
+                {
+                    IntPtr prev = GetForegroundWindow();
+                    base.SetVisibleCore(value);
+                    if (GetForegroundWindow() == Handle && prev != IntPtr.Zero && prev != Handle) SetForegroundWindow(prev);
+                    return;
+                }
+                base.SetVisibleCore(value);
+            }
+            // 物理命中穿透：WS_EX_TRANSPARENT 对非 layered 窗只影响兄弟绘制顺序、不穿透 hit-test
+            // （实测 WindowFromPoint/物理 DOWN 落在过光标的 2px 十字线窗被吞→选区画不出）。
+            // WM_NCHITTEST 回 HTTRANSPARENT 才把鼠标输入让给 z 序下方的 Overlay；宿主窗(click=false)不穿透以承载子控件。
+            protected override void WndProc(ref Message m)
+            {
+                if (click && m.Msg == 0x0084) { m.Result = new IntPtr(-1); return; } // WM_NCHITTEST → HTTRANSPARENT
+                base.WndProc(ref m);
+            }
             public Rectangle Rect
             {
                 get { return cr; }
