@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"nowqsvrmcompanion/i18n"
 	"nowqsvrmcompanion/secrets"
 	"nowqsvrmcompanion/settings"
 )
@@ -57,7 +58,7 @@ func (p *OpenAICompatProvider) ListModels(ctx context.Context) ([]ModelInfo, err
 	req.Header.Set("Authorization", "Bearer "+p.apiKey)
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("云端服务不可达: %w", err)
+		return nil, i18n.E("err.cloudUnreachable", err)
 	}
 	defer resp.Body.Close()
 	var data struct {
@@ -81,7 +82,7 @@ func (p *OpenAICompatProvider) ChatStream(ctx context.Context, req ChatRequest, 
 		m = p.model
 	}
 	if m == "" {
-		return fmt.Errorf("未配置模型，请在设置中选择")
+		return i18n.E("err.cloudNoModel")
 	}
 	payload, err := json.Marshal(map[string]any{
 		"model":    m,
@@ -101,13 +102,13 @@ func (p *OpenAICompatProvider) ChatStream(ctx context.Context, req ChatRequest, 
 	}
 	resp, err := p.client.Do(httpReq)
 	if err != nil {
-		return fmt.Errorf("云端请求失败: %w", err)
+		return i18n.E("err.cloudRequest", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		buf := new(bytes.Buffer)
 		buf.ReadFrom(resp.Body)
-		return fmt.Errorf("云端返回 %d: %s", resp.StatusCode, truncate(buf.String(), 200))
+		return i18n.E("err.cloudStatus", resp.StatusCode, truncate(buf.String(), 200))
 	}
 	reader := bufio.NewReaderSize(resp.Body, 64*1024)
 	for {
@@ -130,7 +131,7 @@ func (p *OpenAICompatProvider) ChatStream(ctx context.Context, req ChatRequest, 
 			}
 			if jsonErr := json.Unmarshal([]byte(data), &chunk); jsonErr == nil {
 				if chunk.Error != nil {
-					return fmt.Errorf("云端错误: %s", chunk.Error.Message)
+					return i18n.E("err.cloudError", chunk.Error.Message)
 				}
 				if len(chunk.Choices) > 0 && chunk.Choices[0].Delta.Content != "" {
 					onDelta(chunk.Choices[0].Delta.Content)

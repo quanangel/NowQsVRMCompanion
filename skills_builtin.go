@@ -35,7 +35,7 @@ func (s *SkillService) seedBuiltins() {
 		target := filepath.Join(s.dir, id)
 		if _, err := os.Stat(filepath.Join(target, "SKILL.md")); err != nil {
 			if err := copyEmbeddedTree("builtin-skills/"+id, target); err != nil {
-				log.Printf("[skill] 写入内置技能 %s 失败: %v", id, err)
+				log.Printf("[skill] seed builtin %s failed: %v", id, err)
 				continue
 			}
 		}

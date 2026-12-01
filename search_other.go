@@ -13,8 +13,8 @@ func knownFolders() []searchRoot {
 		return nil
 	}
 	return []searchRoot{
-		{Path: filepath.Join(home, "Desktop"), Label: "桌面"},
-		{Path: filepath.Join(home, "Documents"), Label: "文档"},
-		{Path: filepath.Join(home, "Downloads"), Label: "下载"},
+		{Path: filepath.Join(home, "Desktop"), Label: "search.desktop"},
+		{Path: filepath.Join(home, "Documents"), Label: "search.documents"},
+		{Path: filepath.Join(home, "Downloads"), Label: "search.downloads"},
 	}
 }

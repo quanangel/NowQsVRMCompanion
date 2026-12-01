@@ -96,3 +96,10 @@ export function SaveVoice(vs: settings$0.VoiceSettings): $CancellablePromise<voi
 export function SetAutostart(on: boolean): $CancellablePromise<void> {
     return $Call.ByID(284566114, on);
 }
+
+/**
+ * SetLanguageChangeHook 登记生效语言变化回调（托盘重建/窗口标题/插件广播，main 注入）。
+ */
+export function SetLanguageChangeHook(f: any): $CancellablePromise<void> {
+    return $Call.ByID(314486924, f);
+}

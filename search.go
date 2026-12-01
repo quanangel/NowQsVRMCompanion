@@ -1,12 +1,13 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+
+	"nowqsvrmcompanion/i18n"
 )
 
 // SearchItem 是命令面板的一条应用/文件结果。
@@ -16,9 +17,11 @@ type SearchItem struct {
 	Subtitle string `json:"subtitle"`
 	Path     string `json:"path"`
 	Kind     string `json:"kind"` // app | file
+	subKey   string // 副标题目录键（语言切换时重译；空=真实目录名不译）
+	subRest  string // 键译名后的后缀（如 "/子目录"）
 }
 
-// searchRoot 描述一个待索引目录。
+// searchRoot 描述一个待索引目录（Label 为副标题目录键）。
 type searchRoot struct {
 	Path  string
 	Label string
@@ -84,6 +87,17 @@ func (s *SearchService) Search(query string) []SearchItem {
 	apps := append([]SearchItem(nil), s.apps...)
 	files := append([]SearchItem(nil), s.files...)
 	s.mu.Unlock()
+	// 副标题按当前语言重译（索引可能建于另一种语言下）。
+	for i := range apps {
+		if apps[i].subKey != "" {
+			apps[i].Subtitle = i18n.T(apps[i].subKey) + apps[i].subRest
+		}
+	}
+	for i := range files {
+		if files[i].subKey != "" {
+			files[i].Subtitle = i18n.T(files[i].subKey) + files[i].subRest
+		}
+	}
 
 	type scored struct {
 		item  SearchItem
@@ -121,11 +135,11 @@ func (s *SearchService) Search(query string) []SearchItem {
 func (s *SearchService) OpenPath(path string) error {
 	p := strings.TrimSpace(path)
 	if p == "" {
-		return fmt.Errorf("路径为空")
+		return i18n.E("err.pathEmpty")
 	}
 	st, err := os.Stat(p)
 	if err != nil {
-		return fmt.Errorf("目标不存在: %w", err)
+		return i18n.E("err.targetMissing", err)
 	}
 	if st.IsDir() {
 		return openPath(p)
@@ -173,10 +187,12 @@ func (s *SearchService) indexApps() []SearchItem {
 			}
 			seen[path] = true
 			sub := ""
+			subKey := ""
 			if relErr == nil {
 				sub = filepath.Dir(rel)
 				if sub == "." {
-					sub = "开始菜单"
+					subKey = "search.startMenu"
+					sub = i18n.T(subKey)
 				}
 			}
 			out = append(out, SearchItem{
@@ -185,6 +201,7 @@ func (s *SearchService) indexApps() []SearchItem {
 				Subtitle: sub,
 				Path:     path,
 				Kind:     "app",
+				subKey:   subKey,
 			})
 			return nil
 		})
@@ -229,9 +246,11 @@ func (s *SearchService) indexFiles() []SearchItem {
 				return nil
 			}
 			seen[path] = true
-			sub := r.Label
+			sub := i18n.T(r.Label)
+			subRest := ""
 			if relErr == nil && filepath.Dir(rel) != "." {
-				sub += "/" + filepath.Dir(rel)
+				subRest = "/" + filepath.Dir(rel)
+				sub += subRest
 			}
 			out = append(out, SearchItem{
 				ID:       "file:" + path,
@@ -239,6 +258,8 @@ func (s *SearchService) indexFiles() []SearchItem {
 				Subtitle: sub,
 				Path:     path,
 				Kind:     "file",
+				subKey:   r.Label,
+				subRest:  subRest,
 			})
 			if len(out) >= 3000 {
 				return filepath.SkipAll
@@ -258,9 +279,10 @@ func (s *SearchService) indexFiles() []SearchItem {
 			out = append(out, SearchItem{
 				ID:       "file:" + filepath.Join(recent, e.Name()),
 				Title:    name,
-				Subtitle: "最近使用",
+				Subtitle: i18n.T("search.recent"),
 				Path:     filepath.Join(recent, e.Name()),
 				Kind:     "file",
+				subKey:   "search.recent",
 			})
 			if len(out) >= 3200 {
 				break

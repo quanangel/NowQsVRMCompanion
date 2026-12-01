@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"log"
 	"net/url"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"nowqsvrmcompanion/i18n"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/settings"
 )
@@ -78,7 +78,7 @@ func (s *LLMService) Chat(req llm.ChatRequest) error {
 			lastErr = err
 		}
 		if lastErr == nil {
-			lastErr = fmt.Errorf("未知工具: %s", name)
+			lastErr = i18n.E("err.unknownTool", name)
 		}
 		return "", lastErr
 	}
@@ -145,6 +145,8 @@ type WindowService struct {
 	pluginPanels   map[string]*application.WebviewWindow
 	pluginPages    map[string]*application.WebviewWindow
 	pluginSettings map[string]*application.WebviewWindow
+	pluginSettingsBase map[string]string // 插件设置窗标题基底（插件名，数据不译）
+	pluginPageDefault  map[string]bool   // 子页面窗使用宿主默认标题的键（语言切换时重写）
 	chatGeomTimer  *time.Timer
 	pendingTranslate string
 }
@@ -169,7 +171,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	case "settings":
 		target = &s.settingsWin
 		opts = application.WebviewWindowOptions{
-			Name: "settings", Title: "设置 · NowQsVRMCompanion",
+			Name: "settings", Title: i18n.T("win.settings"),
 			Width: 420, Height: 620, Frameless: true, AlwaysOnTop: true,
 			DisableResize: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
@@ -179,7 +181,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	case "plugins":
 		target = &s.pluginsWin
 		opts = application.WebviewWindowOptions{
-			Name: "plugins", Title: "插件管理 · NowQsVRMCompanion",
+			Name: "plugins", Title: i18n.T("win.plugins"),
 			Width: 460, Height: 640, MinWidth: 360, MinHeight: 400,
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
@@ -189,7 +191,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	case "skills":
 		target = &s.skillsWin
 		opts = application.WebviewWindowOptions{
-			Name: "skills", Title: "技能管理 · NowQsVRMCompanion",
+			Name: "skills", Title: i18n.T("win.skills"),
 			Width: 460, Height: 640, MinWidth: 360, MinHeight: 400,
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
@@ -208,7 +210,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		}
 		settings.RUnlock()
 		opts = application.WebviewWindowOptions{
-			Name: "chat", Title: "对话 · NowQsVRMCompanion",
+			Name: "chat", Title: i18n.T("win.chat"),
 			Width: cw, Height: ch, MinWidth: 600, MinHeight: 480,
 			Frameless: true, AlwaysOnTop: s.chatTopmost(), DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
@@ -218,7 +220,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	case "translate":
 		target = &s.translateWin
 		opts = application.WebviewWindowOptions{
-			Name: "translate", Title: "翻译 · NowQsVRMCompanion",
+			Name: "translate", Title: i18n.T("win.translate"),
 			Width: 440, Height: 480, MinWidth: 320, MinHeight: 300,
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
@@ -228,7 +230,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	case "palette":
 		target = &s.paletteWin
 		opts = application.WebviewWindowOptions{
-			Name: "palette", Title: "命令面板",
+			Name: "palette", Title: i18n.T("win.palette"),
 			Width: 520, Height: 420,
 			Frameless: true, AlwaysOnTop: true, DisableResize: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
@@ -329,6 +331,41 @@ func (s *WindowService) ApplyUI() {
 	}
 	if s.app != nil {
 		s.app.Event.Emit("ui:click-through-changed", ct)
+	}
+}
+
+// RefreshTitles 按当前语言重写已创建窗口的标题（语言切换时调用）。
+// 插件面板/子页面标题多为插件数据不重写；仅宿主默认标题的子页面与插件设置窗后缀跟随语言。
+func (s *WindowService) RefreshTitles() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.settingsWin != nil {
+		s.settingsWin.SetTitle(i18n.T("win.settings"))
+	}
+	if s.pluginsWin != nil {
+		s.pluginsWin.SetTitle(i18n.T("win.plugins"))
+	}
+	if s.skillsWin != nil {
+		s.skillsWin.SetTitle(i18n.T("win.skills"))
+	}
+	if s.chatWin != nil {
+		s.chatWin.SetTitle(i18n.T("win.chat"))
+	}
+	if s.translateWin != nil {
+		s.translateWin.SetTitle(i18n.T("win.translate"))
+	}
+	if s.paletteWin != nil {
+		s.paletteWin.SetTitle(i18n.T("win.palette"))
+	}
+	for id, w := range s.pluginSettings {
+		if w != nil {
+			w.SetTitle(i18n.T("win.pluginSettings", s.pluginSettingsBase[id]))
+		}
+	}
+	for key, w := range s.pluginPages {
+		if w != nil && s.pluginPageDefault[key] {
+			w.SetTitle(i18n.T("win.pluginPage"))
+		}
 	}
 }
 
@@ -657,8 +694,12 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 	win := s.pluginPages[key]
 	if win == nil {
 		winTitle := strings.TrimSpace(title)
+		if s.pluginPageDefault == nil {
+			s.pluginPageDefault = map[string]bool{}
+		}
+		s.pluginPageDefault[key] = winTitle == ""
 		if winTitle == "" {
-			winTitle = "插件窗口"
+			winTitle = i18n.T("win.pluginPage")
 		}
 		win = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
 			Name: "pluginpage-" + pluginID + "-" + page + "-" + kind + "-" + id, Title: winTitle,
@@ -694,6 +735,7 @@ func (s *WindowService) ClosePluginPage(pluginID, page, kind, id string) {
 	s.mu.Lock()
 	win := s.pluginPages[key]
 	delete(s.pluginPages, key)
+	delete(s.pluginPageDefault, key)
 	s.mu.Unlock()
 	if win != nil {
 		win.Close()
@@ -750,8 +792,12 @@ func (s *WindowService) ShowPluginSettings(id, title string) {
 		if winTitle == "" {
 			winTitle = id
 		}
+		if s.pluginSettingsBase == nil {
+			s.pluginSettingsBase = map[string]string{}
+		}
+		s.pluginSettingsBase[id] = winTitle
 		win = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
-			Name: "plugin-settings-" + id, Title: winTitle + " · 插件设置",
+			Name: "plugin-settings-" + id, Title: i18n.T("win.pluginSettings", winTitle),
 			Width: 420, Height: 560, MinWidth: 320, MinHeight: 360,
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
@@ -933,7 +979,7 @@ func (v *VoiceService) ListVoices(refresh bool) ([]VoiceInfo, error) {
 
 	out, err := outputWithTimeout(listVoicesCmd(), 15*time.Second)
 	if err != nil {
-		return nil, fmt.Errorf("枚举语音失败: %w", err)
+		return nil, i18n.E("err.listVoices", err)
 	}
 	var list []VoiceInfo
 	for _, line := range strings.Split(string(out), "\n") {
@@ -971,7 +1017,7 @@ func (v *VoiceService) Speak(text string) error {
 	log.Printf("[TTS] Speak provider=%s len=%d vol=%d", vs.Provider, len(text), vs.Volume)
 
 	if v.app == nil {
-		return fmt.Errorf("应用未就绪")
+		return i18n.E("err.appNotReady")
 	}
 	v.app.Event.Emit("voice:stop", struct{}{})
 
@@ -981,7 +1027,7 @@ func (v *VoiceService) Speak(text string) error {
 		return err
 	}
 	if len(data) == 0 {
-		return fmt.Errorf("TTS 返回空音频")
+		return i18n.E("err.ttsEmpty")
 	}
 	log.Printf("[TTS] synthesized %d bytes", len(data))
 	v.app.Event.Emit("voice:audio", SpeechAudioEvent{
@@ -1015,7 +1061,7 @@ func (v *VoiceService) synthSAPI(text string, vs settings.VoiceSettings) ([]byte
 
 	handle, err := startProcess(sapiSynthCmd(path, vs.SAPI.VoiceName, vs.Rate), text)
 	if err != nil {
-		return nil, fmt.Errorf("启动 SAPI 合成失败: %w", err)
+		return nil, i18n.E("err.sapiStart", err)
 	}
 	// 限时等待，避免 PowerShell/System.Speech 卡死导致 Speak 永久阻塞。
 	done := make(chan error, 1)
@@ -1023,11 +1069,11 @@ func (v *VoiceService) synthSAPI(text string, vs settings.VoiceSettings) ([]byte
 	select {
 	case err := <-done:
 		if err != nil {
-			return nil, fmt.Errorf("SAPI 合成失败: %w", err)
+			return nil, i18n.E("err.sapiSynth", err)
 		}
 	case <-time.After(60 * time.Second):
 		_ = handle.Kill()
-		return nil, fmt.Errorf("SAPI 合成超时（60s）")
+		return nil, i18n.E("err.sapiTimeout")
 	}
 	return os.ReadFile(path)
 }

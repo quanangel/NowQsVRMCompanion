@@ -19,6 +19,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"nowqsvrmcompanion/i18n"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/secrets"
 	"nowqsvrmcompanion/settings"
@@ -234,6 +235,19 @@ type loadedPlugin struct {
 	manifest *pluginManifest
 	dir      string
 	rt       *pluginRuntime
+	errKey   string // 清单错误目录键（ListPlugins 时按当前语言渲染，语言切换免重扫）
+	errArgs  []any
+}
+
+// hasError 清单是否有错（启用/工具/事件分发共用的判定）。
+func (pl *loadedPlugin) hasError() bool { return pl.errKey != "" }
+
+// errText 按当前语言渲染清单错误。
+func (pl *loadedPlugin) errText() string {
+	if pl.errKey == "" {
+		return ""
+	}
+	return i18n.T(pl.errKey, pl.errArgs...)
 }
 
 // pluginPrimaryAction 是插件在主界面/快捷键上的默认动作。
@@ -274,7 +288,7 @@ func (pl *loadedPlugin) primaryButtonLabel() string {
 	if len(runes) > 0 {
 		return string(runes[0])
 	}
-	return "插"
+	return i18n.T("plugin.fallbackLabel")
 }
 
 // PluginService 负责插件发现、按需启动、命令调用与状态持久化。
@@ -325,7 +339,7 @@ func (s *PluginService) discoverLocked() {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		if !os.IsNotExist(err) {
-			log.Printf("[plugin] 读取插件目录失败: %v", err)
+			log.Printf("[plugin] read plugins dir failed: %v", err)
 		}
 		return
 	}
@@ -342,9 +356,11 @@ func (s *PluginService) discoverLocked() {
 		}
 		var m pluginManifest
 		if err := json.Unmarshal(data, &m); err != nil {
-			log.Printf("[plugin] %s manifest 解析失败: %v", entry.Name(), err)
+			log.Printf("[plugin] %s manifest parse failed: %v", entry.Name(), err)
 			continue
 		}
+		var errKey string
+		var errArgs []any
 		info := PluginInfo{
 			ID:            m.ID,
 			Name:          m.Name,
@@ -356,14 +372,14 @@ func (s *PluginService) discoverLocked() {
 			Commands:      m.Contributes.Commands,
 		}
 		if info.ID == "" || m.Entry.Command == "" || m.APIVersion == "" || m.APIVersion != "1" {
-			info.Error = "清单缺少 id/entry.command/apiVersion，或 apiVersion 不受支持"
+			errKey = "plugin.errManifest"
 			if info.ID == "" {
 				info.ID = entry.Name()
 			}
 		}
 		for _, cmd := range info.Commands {
 			if other, ok := seenCommands[cmd.Name]; ok {
-				info.Error = fmt.Sprintf("命令 %s 与插件 %s 冲突", cmd.Name, other)
+				errKey, errArgs = "plugin.errCmdConflict", []any{cmd.Name, other}
 				break
 			}
 			seenCommands[cmd.Name] = info.ID
@@ -416,16 +432,16 @@ func (s *PluginService) discoverLocked() {
 		seenActions := map[string]bool{}
 		for _, sc := range m.Contributes.Shortcuts {
 			if strings.TrimSpace(sc.ID) == "" || strings.TrimSpace(sc.Name) == "" {
-				info.Error = "shortcuts 声明缺少 id/name"
+				errKey = "plugin.errShortcutDecl"
 				break
 			}
 			if seenActions[sc.ID] {
-				info.Error = fmt.Sprintf("快捷键动作 %s 重复声明", sc.ID)
+				errKey, errArgs = "plugin.errShortcutDup", []any{sc.ID}
 				break
 			}
 			seenActions[sc.ID] = true
 			if sc.Panel && info.Panel == nil {
-				info.Error = fmt.Sprintf("快捷键动作 %s 声明 panel 但插件无面板", sc.ID)
+				errKey, errArgs = "plugin.errShortcutNoPanel", []any{sc.ID}
 				break
 			}
 			if cmd := strings.TrimSpace(sc.Command); cmd != "" {
@@ -437,7 +453,7 @@ func (s *PluginService) discoverLocked() {
 					}
 				}
 				if !found {
-					info.Error = fmt.Sprintf("快捷键动作 %s 引用未知命令 %s", sc.ID, cmd)
+					errKey, errArgs = "plugin.errShortcutUnknownCmd", []any{sc.ID, cmd}
 					break
 				}
 			}
@@ -481,7 +497,7 @@ func (s *PluginService) discoverLocked() {
 			info.Config[k] = v
 		}
 
-		s.plugins[info.ID] = &loadedPlugin{info: info, manifest: &m, dir: pluginDir}
+		s.plugins[info.ID] = &loadedPlugin{info: info, manifest: &m, dir: pluginDir, errKey: errKey, errArgs: errArgs}
 		s.order = append(s.order, info.ID)
 	}
 	sort.Strings(s.order)
@@ -495,7 +511,8 @@ func (s *PluginService) ListPlugins() []PluginInfo {
 	for _, id := range s.order {
 		pl := s.plugins[id]
 		info := pl.info
-		info.Enabled = !s.cfg.Plugins.IsDisabled(id) && info.Error == ""
+		info.Error = pl.errText()
+		info.Enabled = !s.cfg.Plugins.IsDisabled(id) && !pl.hasError()
 		info.ShowInToolbar = s.cfg.Plugins.ShowInToolbar(id)
 		info.Shortcut = s.cfg.Plugins.Shortcut(id)
 		info.ShortcutActions = append(info.ShortcutActions[:0:0], info.ShortcutActions...) // 克隆 backing 数组：Wails 在锁外 marshal，免与并发写共享数组竞态
@@ -515,7 +532,7 @@ func (s *PluginService) SetEnabled(id string, enabled bool) error {
 	pl, ok := s.plugins[id]
 	if !ok {
 		s.mu.Unlock()
-		return fmt.Errorf("插件不存在: %s", id)
+		return i18n.E("err.pluginNotFound", id)
 	}
 	if !enabled && pl.rt != nil {
 		pl.rt.stop()
@@ -539,11 +556,11 @@ func (s *PluginService) SetPluginUI(id string, showInToolbar bool, shortcut stri
 	pl, ok := s.plugins[id]
 	if !ok {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("插件不存在: %s", id)
+		return nil, i18n.E("err.pluginNotFound", id)
 	}
 	if showInToolbar && len(pl.info.Toolbar) == 0 {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("插件 %s 未声明工具栏按钮", id)
+		return nil, i18n.E("err.pluginNoToolbar", id)
 	}
 	shortcut = strings.TrimSpace(shortcut)
 	settings.Lock()
@@ -571,7 +588,7 @@ func (s *PluginService) runShortcutAction(id, actionID string) {
 func (s *PluginService) runAction(id, actionID string, togglePanel bool) {
 	s.mu.Lock()
 	pl, ok := s.plugins[id]
-	if !ok || pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) {
+	if !ok || pl.hasError() || s.cfg.Plugins.IsDisabled(id) {
 		s.mu.Unlock()
 		return
 	}
@@ -597,7 +614,7 @@ func (s *PluginService) runAction(id, actionID string, togglePanel bool) {
 			return
 		}
 		if err := s.OpenPanel(id); err != nil && s.app != nil {
-			s.app.Event.Emit("ui:plugin-toast", map[string]any{"text": "打开插件面板失败：" + err.Error()})
+			s.app.Event.Emit("ui:plugin-toast", map[string]any{"text": i18n.T("toast.panelFailed", err.Error())})
 		}
 		return
 	}
@@ -609,7 +626,7 @@ func (s *PluginService) runAction(id, actionID string, togglePanel bool) {
 		res, err := s.InvokeCommand(action.Command, action.Args)
 		if s.app != nil {
 			if err != nil {
-				s.app.Event.Emit("ui:plugin-toast", map[string]any{"text": "插件命令失败：" + err.Error()})
+				s.app.Event.Emit("ui:plugin-toast", map[string]any{"text": i18n.T("toast.cmdFailed", err.Error())})
 				return
 			}
 			text := strings.TrimSpace(res.Text)
@@ -628,7 +645,7 @@ func (s *PluginService) shortcutTargets() []pluginShortcutTarget {
 	out := make([]pluginShortcutTarget, 0)
 	for _, id := range s.order {
 		pl := s.plugins[id]
-		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) {
+		if pl.hasError() || s.cfg.Plugins.IsDisabled(id) {
 			continue
 		}
 		accel := s.cfg.Plugins.Shortcut(id)
@@ -655,7 +672,7 @@ func (s *PluginService) SetPluginActionShortcuts(id string, values map[string]st
 	pl, ok := s.plugins[id]
 	if !ok {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("插件不存在: %s", id)
+		return nil, i18n.E("err.pluginNotFound", id)
 	}
 	decls := map[string]bool{}
 	for _, sc := range pl.manifest.Contributes.Shortcuts {
@@ -664,7 +681,7 @@ func (s *PluginService) SetPluginActionShortcuts(id string, values map[string]st
 	for k := range values {
 		if !decls[k] {
 			s.mu.Unlock()
-			return nil, fmt.Errorf("插件 %s 未声明快捷键动作: %s", id, k)
+			return nil, i18n.E("err.pluginNoAction", id, k)
 		}
 	}
 	settings.Lock()
@@ -711,7 +728,7 @@ func (s *PluginService) GetCommands() []PluginCommandEntry {
 	out := make([]PluginCommandEntry, 0)
 	for _, id := range s.order {
 		pl := s.plugins[id]
-		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) {
+		if pl.hasError() || s.cfg.Plugins.IsDisabled(id) {
 			continue
 		}
 		for _, cmd := range pl.info.Commands {
@@ -731,7 +748,7 @@ func (s *PluginService) GetCommands() []PluginCommandEntry {
 func (s *PluginService) InvokeCommand(command string, args string) (PluginResult, error) {
 	name := strings.TrimPrefix(strings.TrimSpace(command), "/")
 	if name == "" {
-		return PluginResult{}, fmt.Errorf("命令不能为空")
+		return PluginResult{}, i18n.E("err.cmdEmpty")
 	}
 
 	s.mu.Lock()
@@ -739,7 +756,7 @@ func (s *PluginService) InvokeCommand(command string, args string) (PluginResult
 	var cmdInfo PluginCommand
 	for _, id := range s.order {
 		pl := s.plugins[id]
-		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) {
+		if pl.hasError() || s.cfg.Plugins.IsDisabled(id) {
 			continue
 		}
 		for _, c := range pl.info.Commands {
@@ -756,7 +773,7 @@ func (s *PluginService) InvokeCommand(command string, args string) (PluginResult
 	s.mu.Unlock()
 
 	if target == nil {
-		return PluginResult{}, fmt.Errorf("未知命令：/%s（插件未启用或不存在）", name)
+		return PluginResult{}, i18n.E("err.unknownCmd", name)
 	}
 
 	if err := s.ensureRunning(target); err != nil {
@@ -788,7 +805,7 @@ func (s *PluginService) GetToolbarItems() []PluginToolbarItem {
 	out := make([]PluginToolbarItem, 0)
 	for _, id := range s.order {
 		pl := s.plugins[id]
-		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) || !s.cfg.Plugins.ShowInToolbar(id) {
+		if pl.hasError() || s.cfg.Plugins.IsDisabled(id) || !s.cfg.Plugins.ShowInToolbar(id) {
 			continue
 		}
 		if len(pl.info.Toolbar) == 0 {
@@ -804,7 +821,7 @@ func (s *PluginService) GetToolbarItems() []PluginToolbarItem {
 		}
 		if item.Title == "" {
 			if first.Panel && pl.info.Panel != nil {
-				item.Title = "打开 " + pl.info.Panel.Title
+				item.Title = i18n.T("toolbar.openPanel", pl.info.Panel.Title)
 			} else {
 				item.Title = pl.info.Name
 			}
@@ -820,7 +837,7 @@ func (s *PluginService) SavePluginConfig(id string, values map[string]string) er
 	pl, ok := s.plugins[id]
 	if !ok {
 		s.mu.Unlock()
-		return fmt.Errorf("插件不存在: %s", id)
+		return i18n.E("err.pluginNotFound", id)
 	}
 	old := s.cfg.Plugins.Values(id)
 	next := map[string]string{}
@@ -836,7 +853,7 @@ func (s *PluginService) SavePluginConfig(id string, values map[string]string) er
 			enc, err := secrets.Encrypt(v)
 			if err != nil {
 				s.mu.Unlock()
-				return fmt.Errorf("加密配置失败: %w", err)
+				return i18n.E("err.encryptConfig", err)
 			}
 			next[key] = enc
 			continue
@@ -923,7 +940,7 @@ func (s *PluginService) ToolBridge() ([]llm.ToolDef, llm.ToolExecutor) {
 	tools := make([]llm.ToolDef, 0)
 	for _, id := range s.order {
 		pl := s.plugins[id]
-		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) {
+		if pl.hasError() || s.cfg.Plugins.IsDisabled(id) {
 			continue
 		}
 		for _, cmd := range pl.info.Commands {
@@ -934,7 +951,7 @@ func (s *PluginService) ToolBridge() ([]llm.ToolDef, llm.ToolExecutor) {
 			tools = append(tools, llm.ToolDef{
 				Name:        cmd.Name,
 				Description: desc,
-				Parameters:  json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"命令参数或要处理的内容"}},"required":["text"]}`),
+				Parameters:  json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"text":{"type":"string","description":%q}},"required":["text"]}`, i18n.T("plugin.toolParamDesc"))),
 			})
 		}
 	}
@@ -983,7 +1000,7 @@ func (s *PluginService) handlePluginRequest(r *pluginRuntime, method string, par
 		return map[string]any{"ok": true}, nil
 	case "notify":
 		if !hasPermission(r.manifest, "notify") {
-			return nil, errors.New("权限不足：manifest.permissions 需声明 notify")
+			return nil, i18n.E("err.permNotify")
 		}
 		var p struct {
 			Text  string `json:"text"`
@@ -991,11 +1008,11 @@ func (s *PluginService) handlePluginRequest(r *pluginRuntime, method string, par
 			Chat  *bool  `json:"chat"`
 		}
 		if err := json.Unmarshal(params, &p); err != nil {
-			return nil, fmt.Errorf("notify 参数无效: %w", err)
+			return nil, i18n.E("err.notifyParams", err)
 		}
 		text := strings.TrimSpace(p.Text)
 		if text == "" {
-			return nil, errors.New("notify 缺少 text")
+			return nil, i18n.E("err.notifyNoText")
 		}
 		if s.app != nil {
 			s.app.Event.Emit("ui:plugin-toast", map[string]any{"text": text})
@@ -1007,7 +1024,7 @@ func (s *PluginService) handlePluginRequest(r *pluginRuntime, method string, par
 	case "open":
 		// 插件主动打开自己的子页面窗口（截屏完成后自动贴图等）；须声明 UI 面板。
 		if r.manifest.Contributes.UI.Panel == nil {
-			return nil, errors.New("open 需要 manifest 声明 ui.panel")
+			return nil, i18n.E("err.openNoPanel")
 		}
 		var p struct {
 			Page   string `json:"page"`
@@ -1018,37 +1035,37 @@ func (s *PluginService) handlePluginRequest(r *pluginRuntime, method string, par
 			Height int    `json:"height"`
 		}
 		if err := json.Unmarshal(params, &p); err != nil {
-			return nil, fmt.Errorf("open 参数无效: %w", err)
+			return nil, i18n.E("err.openParams", err)
 		}
 		if strings.TrimSpace(p.Page) == "" {
-			return nil, errors.New("open 缺少 page")
+			return nil, i18n.E("err.openNoPage")
 		}
 		if s.win == nil {
-			return nil, errors.New("窗口服务不可用")
+			return nil, i18n.E("err.winSvc")
 		}
 		s.win.ShowPluginPage(r.manifest.ID, p.Page, p.Kind, p.ID, p.Title, p.Width, p.Height)
 		return map[string]any{"ok": true}, nil
 	case "translate":
 		// 插件把文本送入翻译窗口（屏幕翻译：OCR 识别后经现有 LLM 翻译链）。
 		if !hasPermission(r.manifest, "translate") {
-			return nil, errors.New("权限不足：manifest.permissions 需声明 translate")
+			return nil, i18n.E("err.permTranslate")
 		}
 		var p struct {
 			Text string `json:"text"`
 		}
 		if err := json.Unmarshal(params, &p); err != nil {
-			return nil, fmt.Errorf("translate 参数无效: %w", err)
+			return nil, i18n.E("err.translateParams", err)
 		}
 		if strings.TrimSpace(p.Text) == "" {
-			return nil, errors.New("translate 缺少 text")
+			return nil, i18n.E("err.translateNoText")
 		}
 		if s.win == nil {
-			return nil, errors.New("窗口服务不可用")
+			return nil, i18n.E("err.winSvc")
 		}
 		s.win.RequestTranslate(p.Text)
 		return map[string]any{"ok": true}, nil
 	default:
-		return nil, fmt.Errorf("未知宿主方法: %s", method)
+		return nil, i18n.E("err.unknownHostMethod", method)
 	}
 }
 
@@ -1059,7 +1076,7 @@ func (s *PluginService) BeforeSend(text string) (string, error) {
 	ids := make([]string, 0)
 	for _, id := range s.order {
 		pl := s.plugins[id]
-		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) || !s.hasEvent(id, "chat.before_send") {
+		if pl.hasError() || s.cfg.Plugins.IsDisabled(id) || !s.hasEvent(id, "chat.before_send") {
 			continue
 		}
 		ids = append(ids, id)
@@ -1074,7 +1091,7 @@ func (s *PluginService) BeforeSend(text string) (string, error) {
 			continue
 		}
 		if err := s.ensureRunning(pl); err != nil {
-			log.Printf("[plugin] before_send 启动失败 %s: %v", id, err)
+			log.Printf("[plugin] before_send start failed %s: %v", id, err)
 			continue
 		}
 		raw, err := pl.rt.call("event", map[string]any{
@@ -1100,7 +1117,7 @@ func (s *PluginService) DispatchEvent(name string, payload map[string]any) {
 	targets := make([]*pluginRuntime, 0)
 	for _, id := range s.order {
 		pl := s.plugins[id]
-		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) || !s.hasEvent(id, name) {
+		if pl.hasError() || s.cfg.Plugins.IsDisabled(id) || !s.hasEvent(id, name) {
 			continue
 		}
 		if pl.rt != nil && pl.rt.isAlive() {
@@ -1116,13 +1133,35 @@ func (s *PluginService) DispatchEvent(name string, payload map[string]any) {
 	}
 }
 
+// BroadcastLanguage 向全部运行中插件广播 ui.language-changed（不受订阅限制，
+// 插件可忽略；keepAlive 插件据此实时刷新自身文案）。
+func (s *PluginService) BroadcastLanguage() {
+	lang := i18n.Lang()
+	s.mu.Lock()
+	targets := make([]*pluginRuntime, 0)
+	for _, pl := range s.plugins {
+		if pl.rt != nil && pl.rt.isAlive() {
+			targets = append(targets, pl.rt)
+		}
+	}
+	s.mu.Unlock()
+	for _, rt := range targets {
+		go func(rt *pluginRuntime) {
+			_, _ = rt.call("event", map[string]any{
+				"name":    "ui.language-changed",
+				"payload": map[string]any{"language": lang},
+			}, 2*time.Second)
+		}(rt)
+	}
+}
+
 // DispatchStartup 启动订阅了 app.startup 的插件并发送启动事件。
 func (s *PluginService) DispatchStartup() {
 	s.mu.Lock()
 	items := make([]*loadedPlugin, 0)
 	for _, id := range s.order {
 		pl := s.plugins[id]
-		if pl.info.Error != "" || s.cfg.Plugins.IsDisabled(id) || !s.hasEvent(id, "app.startup") {
+		if pl.hasError() || s.cfg.Plugins.IsDisabled(id) || !s.hasEvent(id, "app.startup") {
 			continue
 		}
 		items = append(items, pl)
@@ -1131,7 +1170,7 @@ func (s *PluginService) DispatchStartup() {
 
 	for _, pl := range items {
 		if err := s.ensureRunning(pl); err != nil {
-			log.Printf("[plugin] 启动失败 %s: %v", pl.info.ID, err)
+			log.Printf("[plugin] startup failed %s: %v", pl.info.ID, err)
 			continue
 		}
 		go func(pl *loadedPlugin) {
@@ -1150,7 +1189,7 @@ func (s *PluginService) ReadPanelHTML(id string) (string, error) {
 	var entry string
 	disabled := false
 	if ok {
-		disabled = s.cfg.Plugins.IsDisabled(id) || pl.info.Error != ""
+		disabled = s.cfg.Plugins.IsDisabled(id) || pl.hasError()
 		if pl.info.Panel != nil {
 			entry = pl.info.Panel.Entry
 		}
@@ -1162,30 +1201,30 @@ func (s *PluginService) ReadPanelHTML(id string) (string, error) {
 	s.mu.Unlock()
 
 	if !ok {
-		return "", fmt.Errorf("插件不存在: %s", id)
+		return "", i18n.E("err.pluginNotFound", id)
 	}
 	if disabled {
-		return "", fmt.Errorf("插件已禁用或有错误")
+		return "", i18n.E("plugin.errDisabledOrErr")
 	}
 	if entry == "" {
-		return "", fmt.Errorf("插件未声明 UI 面板")
+		return "", i18n.E("plugin.errNoPanel")
 	}
 
 	rel := path.Clean("/" + strings.TrimPrefix(entry, "/"))
 	rel = strings.TrimPrefix(rel, "/")
 	if rel == "" || strings.Contains(rel, "..") {
-		return "", fmt.Errorf("面板入口路径非法")
+		return "", i18n.E("plugin.errPanelPath")
 	}
 	target := filepath.Join(dir, filepath.FromSlash(rel))
 	if !strings.HasPrefix(filepath.Clean(target), filepath.Clean(dir)+string(os.PathSeparator)) {
-		return "", fmt.Errorf("面板入口路径非法")
+		return "", i18n.E("plugin.errPanelPath")
 	}
 	data, err := os.ReadFile(target)
 	if err != nil {
-		return "", fmt.Errorf("读取面板页面失败: %w", err)
+		return "", i18n.E("plugin.errPanelRead", err)
 	}
 	if len(data) > 4<<20 {
-		return "", fmt.Errorf("面板页面过大（>4MB）")
+		return "", i18n.E("plugin.errPanelTooBig")
 	}
 	return string(data), nil
 }
@@ -1198,21 +1237,21 @@ func (s *PluginService) OpenPanel(id string) error {
 	disabled := false
 	if ok {
 		panel = pl.info.Panel
-		disabled = s.cfg.Plugins.IsDisabled(id) || pl.info.Error != ""
+		disabled = s.cfg.Plugins.IsDisabled(id) || pl.hasError()
 	}
 	s.mu.Unlock()
 
 	if !ok {
-		return fmt.Errorf("插件不存在: %s", id)
+		return i18n.E("err.pluginNotFound", id)
 	}
 	if disabled {
-		return fmt.Errorf("插件已禁用或有错误")
+		return i18n.E("plugin.errDisabledOrErr")
 	}
 	if panel == nil {
-		return fmt.Errorf("插件未声明 UI 面板（manifest.contributes.ui.panel）")
+		return i18n.E("plugin.errNoPanelManifest")
 	}
 	if s.win == nil {
-		return fmt.Errorf("窗口服务不可用")
+		return i18n.E("err.winSvc")
 	}
 	s.win.ShowPluginPanel(panel)
 	return nil
@@ -1233,7 +1272,7 @@ func (s *PluginService) ensureRunning(pl *loadedPlugin) error {
 	s.mu.Lock()
 	if cur := s.plugins[pl.info.ID]; cur == nil {
 		s.mu.Unlock()
-		return fmt.Errorf("插件已卸载：%s", pl.info.ID)
+		return i18n.E("err.pluginUnloaded", pl.info.ID)
 	} else if cur != pl {
 		pl = cur // Reload 已换对象：用当前登记对象，免在旧对象上启动不受 StopAll/reap 管的孤儿进程
 	}
@@ -1315,7 +1354,7 @@ func (r *pluginRuntime) ensure() error {
 		return err
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("启动插件失败: %w", err)
+		return i18n.E("err.pluginStart", err)
 	}
 
 	job := newProcessJob()
@@ -1331,7 +1370,7 @@ func (r *pluginRuntime) ensure() error {
 		_ = cmd.Wait()
 		job.close()
 		_ = stdin.Close()
-		return fmt.Errorf("启动插件失败: %w", err)
+		return i18n.E("err.pluginStart", err)
 	}
 
 	r.cmd = cmd
@@ -1350,15 +1389,16 @@ func (r *pluginRuntime) ensure() error {
 		"permissions": r.manifest.Permissions,
 		"dir":         r.dir,
 		"config":      r.config,
+		"language":    i18n.Lang(),
 	}, 5*time.Second); err != nil {
 		r.stopLocked()
 		detail := strings.TrimSpace(r.stderr.String())
 		if runes := []rune(detail); len(runes) > 400 {
 			detail = string(runes[:400])
 		}
-		return fmt.Errorf("插件初始化失败: %w %s", err, detail)
+		return i18n.E("err.pluginInit", err, detail)
 	}
-	log.Printf("[plugin] %s 已启动", r.manifest.ID)
+	log.Printf("[plugin] %s started", r.manifest.ID)
 	return nil
 }
 
@@ -1377,7 +1417,7 @@ func (r *pluginRuntime) readLoop(stdout io.Reader, myGen uint64) {
 			if r := []rune(preview); len(r) > 120 {
 				preview = string(r[:120])
 			}
-			log.Printf("[plugin] 非协议输出被忽略: %s", preview)
+			log.Printf("[plugin] non-protocol output ignored: %s", preview)
 			continue
 		}
 		r.mu.Lock()
@@ -1418,7 +1458,7 @@ func (r *pluginRuntime) readLoop(stdout io.Reader, myGen uint64) {
 	}
 	if err := scanner.Err(); err != nil {
 		// 例如单行 >1MB 触发 bufio.ErrTooLong：记录原因，避免静默把活进程标记为退出。
-		log.Printf("[plugin] %s 输出读取错误: %v", r.manifest.ID, err)
+		log.Printf("[plugin] %s output read error: %v", r.manifest.ID, err)
 	}
 
 	r.mu.Lock()
@@ -1429,7 +1469,7 @@ func (r *pluginRuntime) readLoop(stdout io.Reader, myGen uint64) {
 	r.alive = false
 	for id, ch := range r.pending {
 		select {
-		case ch <- rpcResponse{ID: id, Error: "插件进程已退出"}:
+		case ch <- rpcResponse{ID: id, Error: i18n.T("err.pluginExited")}:
 		default:
 		}
 	}
@@ -1445,7 +1485,7 @@ func (r *pluginRuntime) call(method string, params any, timeout time.Duration) (
 
 func (r *pluginRuntime) callLocked(method string, params any, timeout time.Duration) (json.RawMessage, error) {
 	if !r.alive {
-		return nil, errors.New("插件未运行")
+		return nil, i18n.E("err.pluginNotRunning")
 	}
 	r.nextID++
 	id := r.nextID
@@ -1473,7 +1513,7 @@ func (r *pluginRuntime) callLocked(method string, params any, timeout time.Durat
 		return resp.Result, nil
 	case <-time.After(timeout):
 		delete(r.pending, id)
-		return nil, fmt.Errorf("插件响应超时（%s）", method)
+		return nil, i18n.E("err.pluginTimeout", method)
 	}
 }
 
@@ -1520,7 +1560,7 @@ func (r *pluginRuntime) stopLocked() {
 	// 先失败在途 RPC 等待者再置空：否则 callLocked 的 select 等到完整超时（30s）才返回
 	for id, ch := range r.pending {
 		select {
-		case ch <- rpcResponse{ID: id, Error: "插件进程已退出"}:
+		case ch <- rpcResponse{ID: id, Error: i18n.T("err.pluginExited")}:
 		default:
 		}
 	}

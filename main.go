@@ -10,6 +10,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"nowqsvrmcompanion/i18n"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/settings"
 )
@@ -23,18 +24,18 @@ var trayIcon []byte
 func main() {
 	cfg, err := settings.Load()
 	if err != nil {
-		log.Printf("加载配置失败，使用默认配置: %v", err)
+		log.Printf("load config failed, using defaults: %v", err)
 		cfg = settings.Default()
 	}
 	saveCfg := func() {
 		if err := settings.Save(cfg); err != nil {
-			log.Printf("保存配置失败: %v", err)
+			log.Printf("save config failed: %v", err)
 		}
 	}
 
 	modelsDir := filepath.Join(settings.ConfigDir(), "models")
 	if err := os.MkdirAll(modelsDir, 0o755); err != nil {
-		log.Printf("创建模型目录失败: %v", err)
+		log.Printf("create models dir failed: %v", err)
 	}
 
 	if cfg.Autostart {
@@ -43,11 +44,11 @@ func main() {
 
 	pluginsDir := filepath.Join(settings.ConfigDir(), "plugins")
 	if err := os.MkdirAll(pluginsDir, 0o755); err != nil {
-		log.Printf("创建插件目录失败: %v", err)
+		log.Printf("create plugins dir failed: %v", err)
 	}
 	skillsDir := filepath.Join(settings.ConfigDir(), "skills")
 	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
-		log.Printf("创建技能目录失败: %v", err)
+		log.Printf("create skills dir failed: %v", err)
 	}
 
 	var appRef *application.App
@@ -61,6 +62,7 @@ func main() {
 	winSvc := &WindowService{}
 	voiceSvc := &VoiceService{cfg: cfg}
 	cfgSvc := NewConfigService(cfg, saveCfg, modelsDir)
+	i18n.SetResolver(cfgSvc.EffectiveLanguage)
 	shortcutSvc := NewShortcutService(winSvc, cfg, saveCfg)
 	asrSvc := NewAsrService(cfg, gateway)
 	pluginSvc := NewPluginService(nil, cfg, saveCfg, pluginsDir)
@@ -75,7 +77,7 @@ func main() {
 
 	app := application.New(application.Options{
 		Name:        "NowQsVRMCompanion",
-		Description: "VRM 桌面伴侣 Agent",
+		Description: "VRM desktop companion agent",
 		Services: []application.Service{
 			application.NewService(llmSvc),
 			application.NewService(winSvc),
@@ -149,56 +151,69 @@ func main() {
 		saveCfg()
 	})
 
-	trayMenu := application.NewMenu()
-	trayMenu.Add("显示 / 隐藏").OnClick(func(ctx *application.Context) {
-		winSvc.ToggleVisible()
-	})
-	trayMenu.Add("打开对话").OnClick(func(ctx *application.Context) {
-		winSvc.ShowChat()
-	})
-	trayMenu.Add("命令面板").OnClick(func(ctx *application.Context) {
-		winSvc.ShowPalette()
-	})
-	trayMenu.Add("打开设置").OnClick(func(ctx *application.Context) {
-		winSvc.ShowSettings()
-	})
-	trayMenu.Add("插件管理").OnClick(func(ctx *application.Context) {
-		winSvc.ShowPlugins()
-	})
-	trayMenu.Add("技能管理").OnClick(func(ctx *application.Context) {
-		winSvc.ShowSkills()
-	})
-	trayMenu.AddSeparator()
-	trayMenu.Add("切换 本地/云端 通道").OnClick(func(ctx *application.Context) {
-		state := gateway.GetState()
-		target := "cloud"
-		if state.ActiveKind == "cloud" {
-			target = "local"
-		}
-		if err := gateway.SetChannel(target); err != nil {
-			log.Printf("切换通道失败: %v", err)
-		} else {
-			app.Event.Emit("ui:channel-changed", gateway.GetState())
-			app.Event.Emit("config:changed", struct{}{})
-		}
-	})
-	trayMenu.Add("开启 / 关闭 点击穿透").OnClick(func(ctx *application.Context) {
-		winSvc.SetClickThrough(!winSvc.IsClickThrough())
-	})
-	trayMenu.Add("重置位置").OnClick(func(ctx *application.Context) {
-		app.Event.Emit("ui:reset-position")
-	})
-	trayMenu.AddSeparator()
-	trayMenu.Add("退出").OnClick(func(ctx *application.Context) {
-		app.Quit()
-	})
+	// 托盘菜单按当前语言构建；语言切换时经 SetMenu 重建（Wails 支持重设）。
+	buildTrayMenu := func() *application.Menu {
+		m := application.NewMenu()
+		m.Add(i18n.T("tray.showHide")).OnClick(func(ctx *application.Context) {
+			winSvc.ToggleVisible()
+		})
+		m.Add(i18n.T("tray.openChat")).OnClick(func(ctx *application.Context) {
+			winSvc.ShowChat()
+		})
+		m.Add(i18n.T("tray.palette")).OnClick(func(ctx *application.Context) {
+			winSvc.ShowPalette()
+		})
+		m.Add(i18n.T("tray.openSettings")).OnClick(func(ctx *application.Context) {
+			winSvc.ShowSettings()
+		})
+		m.Add(i18n.T("tray.plugins")).OnClick(func(ctx *application.Context) {
+			winSvc.ShowPlugins()
+		})
+		m.Add(i18n.T("tray.skills")).OnClick(func(ctx *application.Context) {
+			winSvc.ShowSkills()
+		})
+		m.AddSeparator()
+		m.Add(i18n.T("tray.toggleChannel")).OnClick(func(ctx *application.Context) {
+			state := gateway.GetState()
+			target := "cloud"
+			if state.ActiveKind == "cloud" {
+				target = "local"
+			}
+			if err := gateway.SetChannel(target); err != nil {
+				log.Printf("switch channel failed: %v", err)
+			} else {
+				app.Event.Emit("ui:channel-changed", gateway.GetState())
+				app.Event.Emit("config:changed", struct{}{})
+			}
+		})
+		m.Add(i18n.T("tray.clickThrough")).OnClick(func(ctx *application.Context) {
+			winSvc.SetClickThrough(!winSvc.IsClickThrough())
+		})
+		m.Add(i18n.T("tray.resetPos")).OnClick(func(ctx *application.Context) {
+			app.Event.Emit("ui:reset-position")
+		})
+		m.AddSeparator()
+		m.Add(i18n.T("tray.quit")).OnClick(func(ctx *application.Context) {
+			app.Quit()
+		})
+		return m
+	}
 
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIcon)
-	tray.SetTooltip("NowQsVRMCompanion · 双击显示/隐藏")
-	tray.SetMenu(trayMenu)
+	tray.SetTooltip(i18n.T("tray.tooltip"))
+	tray.SetMenu(buildTrayMenu())
 	tray.OnDoubleClick(func() {
 		winSvc.ToggleVisible()
+	})
+
+	// 语言切换：重建托盘/窗口标题，向运行中插件广播，并通知前端刷新。
+	cfgSvc.SetLanguageChangeHook(func() {
+		tray.SetTooltip(i18n.T("tray.tooltip"))
+		tray.SetMenu(buildTrayMenu())
+		winSvc.RefreshTitles()
+		pluginSvc.BroadcastLanguage()
+		app.Event.Emit("config:changed", struct{}{})
 	})
 
 	startGazeLoop(app, win)

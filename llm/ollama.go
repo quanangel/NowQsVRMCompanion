@@ -5,13 +5,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"strings"
 	"time"
 
+	"nowqsvrmcompanion/i18n"
 	"nowqsvrmcompanion/settings"
 )
 
@@ -52,7 +52,7 @@ func (p *OllamaProvider) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	}
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("Ollama 不可达: %w", err)
+		return nil, i18n.E("err.ollamaUnreachable", err)
 	}
 	defer resp.Body.Close()
 	var data struct {
@@ -81,7 +81,7 @@ func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, model 
 			return err
 		}
 		if len(list) == 0 {
-			return fmt.Errorf("Ollama 没有可用模型，请先 ollama pull")
+			return i18n.E("err.ollamaNoModels")
 		}
 		m = list[0].ID
 	}
@@ -101,7 +101,7 @@ func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, model 
 	if resp.StatusCode != http.StatusOK {
 		buf := new(bytes.Buffer)
 		buf.ReadFrom(resp.Body)
-		return fmt.Errorf("Ollama 返回 %d: %s", resp.StatusCode, truncate(buf.String(), 200))
+		return i18n.E("err.ollamaStatus", resp.StatusCode, truncate(buf.String(), 200))
 	}
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -168,7 +168,7 @@ func (p *OllamaProvider) postChat(ctx context.Context, model string, msgs []map[
 	hreq.Header.Set("Content-Type", "application/json")
 	resp, err := p.client.Do(hreq)
 	if err != nil {
-		return nil, fmt.Errorf("Ollama 请求失败: %w", err)
+		return nil, i18n.E("err.ollamaRequest", err)
 	}
 	return resp, nil
 }
@@ -176,7 +176,7 @@ func (p *OllamaProvider) postChat(ctx context.Context, model string, msgs []map[
 // retryWithoutHistoryImages 在 500（服务端运行器崩溃，常见于视觉路径异常）时
 // 丢弃历史轮次的图片、保留当前轮图片重试一次，让纯文本对话不被旧图片拖垮。
 func (p *OllamaProvider) retryWithoutHistoryImages(ctx context.Context, req ChatRequest, model string, stream bool, tools []ToolDef) (*http.Response, error) {
-	log.Printf("[ollama] 500 且含历史图片，去除历史图片重试（当前轮图片保留）")
+	log.Printf("[ollama] 500 with history images; retrying without history images (current turn kept)")
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()

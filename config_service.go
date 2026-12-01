@@ -2,12 +2,12 @@ package main
 
 import (
 	"encoding/base64"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"nowqsvrmcompanion/i18n"
 	"nowqsvrmcompanion/secrets"
 	"nowqsvrmcompanion/settings"
 )
@@ -25,10 +25,14 @@ type AppConfigView struct {
 
 // ConfigService 向前端暴露本地配置与资源访问。
 type ConfigService struct {
-	cfg       *settings.Config
-	save      func()
-	modelsDir string
+	cfg              *settings.Config
+	save             func()
+	modelsDir        string
+	onLanguageChange func()
 }
+
+// SetLanguageChangeHook 登记生效语言变化回调（托盘重建/窗口标题/插件广播，main 注入）。
+func (s *ConfigService) SetLanguageChangeHook(f func()) { s.onLanguageChange = f }
 
 func NewConfigService(cfg *settings.Config, save func(), modelsDir string) *ConfigService {
 	return &ConfigService{cfg: cfg, save: save, modelsDir: modelsDir}
@@ -60,6 +64,11 @@ func (s *ConfigService) EffectiveLanguage() string {
 	settings.RLock()
 	lang := s.cfg.UI.Language
 	settings.RUnlock()
+	return effectiveLang(lang)
+}
+
+// effectiveLang 把 auto/非法值归一为 zh/en（auto 按系统 UI 语言解析）。
+func effectiveLang(lang string) string {
 	if lang == "zh" || lang == "en" {
 		return lang
 	}
@@ -69,9 +78,13 @@ func (s *ConfigService) EffectiveLanguage() string {
 func (s *ConfigService) SaveUI(ui settings.UISettings) {
 	ui.Normalize()
 	settings.Lock()
+	oldLang := effectiveLang(s.cfg.UI.Language)
 	s.cfg.UI = ui
 	settings.Unlock()
 	s.save()
+	if effectiveLang(ui.Language) != oldLang && s.onLanguageChange != nil {
+		s.onLanguageChange()
+	}
 }
 
 // SavePersona 保存角色人设（昵称/性格/补充设定），空值回退默认。
@@ -91,7 +104,7 @@ func (s *ConfigService) IsAutostart() bool {
 // SetAutostart 启用/禁用开机自启（HKCU Run）。
 func (s *ConfigService) SetAutostart(on bool) error {
 	if err := setAutostart(on); err != nil {
-		return fmt.Errorf("设置开机自启失败: %w", err)
+		return i18n.E("err.autostart", err)
 	}
 	settings.Lock()
 	s.cfg.Autostart = on
@@ -189,7 +202,7 @@ func (s *ConfigService) SaveVoice(vs settings.VoiceSettings) error {
 		enc, err := secrets.Encrypt(key)
 		if err != nil {
 			// 加密失败绝不能把明文 Key 落盘：直接返回错误，保留原配置。
-			return fmt.Errorf("加密 API Key 失败，未保存: %w", err)
+			return i18n.E("err.encryptKey", err)
 		}
 		vs.OpenAI.APIKey = enc
 	}
@@ -212,10 +225,10 @@ func (s *ConfigService) SaveTranslate(targetLang string, autoSpeak bool) {
 func (s *ConfigService) safeModelPath(name string) (string, error) {
 	base := filepath.Base(strings.TrimSpace(name))
 	if base == "" || base == "." || base == ".." {
-		return "", fmt.Errorf("非法模型文件名")
+		return "", i18n.E("err.badModelName")
 	}
 	if !strings.EqualFold(filepath.Ext(base), ".vrm") {
-		return "", fmt.Errorf("仅支持 .vrm 文件")
+		return "", i18n.E("err.vrmOnly")
 	}
 	return filepath.Join(s.modelsDir, base), nil
 }

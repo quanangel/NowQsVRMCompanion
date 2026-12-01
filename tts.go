@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"nowqsvrmcompanion/i18n"
 	"nowqsvrmcompanion/secrets"
 	"nowqsvrmcompanion/settings"
 )
@@ -33,7 +34,7 @@ func (v *VoiceService) ListVoicevoxStyles() ([]VoicevoxStyleInfo, error) {
 
 	data, err := httpGetBytes(base+"/speakers", 8*time.Second)
 	if err != nil {
-		return nil, fmt.Errorf("连接 VOICEVOX 失败: %w", err)
+		return nil, i18n.E("err.voicevoxConnect", err)
 	}
 	var speakers []struct {
 		Name   string `json:"name"`
@@ -43,7 +44,7 @@ func (v *VoiceService) ListVoicevoxStyles() ([]VoicevoxStyleInfo, error) {
 		} `json:"styles"`
 	}
 	if err := json.Unmarshal(data, &speakers); err != nil {
-		return nil, fmt.Errorf("解析 VOICEVOX 引擎数据失败: %w", err)
+		return nil, i18n.E("err.voicevoxParse", err)
 	}
 
 	out := make([]VoicevoxStyleInfo, 0, 32)
@@ -59,10 +60,10 @@ func (v *VoiceService) ListVoicevoxStyles() ([]VoicevoxStyleInfo, error) {
 func (v *VoiceService) synthOpenAI(text string, vs settings.VoiceSettings) ([]byte, error) {
 	key, err := secrets.Decrypt(vs.OpenAI.APIKey)
 	if err != nil {
-		return nil, fmt.Errorf("TTS 密钥解密失败: %w", err)
+		return nil, i18n.E("err.ttsKeyDecrypt", err)
 	}
 	if strings.TrimSpace(key) == "" {
-		return nil, fmt.Errorf("云端 TTS 未配置 API Key")
+		return nil, i18n.E("err.ttsNoKey")
 	}
 
 	payload, err := json.Marshal(map[string]any{
@@ -86,7 +87,7 @@ func (v *VoiceService) synthOpenAI(text string, vs settings.VoiceSettings) ([]by
 
 	data, err := doRequest(req, 90*time.Second, 64<<20)
 	if err != nil {
-		return nil, fmt.Errorf("云端 TTS 失败: %w", err)
+		return nil, i18n.E("err.ttsCloud", err)
 	}
 	return data, nil
 }
@@ -101,7 +102,7 @@ func (v *VoiceService) synthVoicevox(text string, vs settings.VoiceSettings) ([]
 	q.Set("speaker", speaker)
 	query, err := httpGetBytes(base+"/audio_query?"+q.Encode(), 30*time.Second)
 	if err != nil {
-		return nil, fmt.Errorf("VOICEVOX 音频查询失败: %w", err)
+		return nil, i18n.E("err.voicevoxQuery", err)
 	}
 	// 应用语速
 	var qj map[string]any
@@ -121,7 +122,7 @@ func (v *VoiceService) synthVoicevox(text string, vs settings.VoiceSettings) ([]
 	req.Header.Set("Content-Type", "application/json")
 	wav, err := doRequest(req, 120*time.Second, 64<<20)
 	if err != nil {
-		return nil, fmt.Errorf("VOICEVOX 合成失败: %w", err)
+		return nil, i18n.E("err.voicevoxSynth", err)
 	}
 	return wav, nil
 }

@@ -89,6 +89,14 @@ export function IsClickThrough(): $CancellablePromise<boolean> {
 }
 
 /**
+ * RefreshTitles 按当前语言重写已创建窗口的标题（语言切换时调用）。
+ * 插件面板/子页面标题多为插件数据不重写；仅宿主默认标题的子页面与插件设置窗后缀跟随语言。
+ */
+export function RefreshTitles(): $CancellablePromise<void> {
+    return $Call.ByID(3677329391);
+}
+
+/**
  * RequestTranslate 打开翻译窗口并送入文本（剪贴板翻译 / 命令面板 / 插件屏幕翻译共用）。
  * 翻译窗可能尚未完成首次加载而错过事件，故同时留存待取文本，TranslateWindow 挂载时经
  * ConsumePendingTranslate 兜底获取。

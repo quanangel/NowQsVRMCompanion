@@ -3,12 +3,13 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"nowqsvrmcompanion/i18n"
 )
 
 // processJob 用 Windows Job Object 保证插件及其子进程一并回收。
@@ -88,7 +89,7 @@ func resumeProcess(p *os.Process) error {
 		resumed = true
 	}
 	if !resumed {
-		return fmt.Errorf("无法恢复插件进程线程（pid=%d）", p.Pid)
+		return i18n.E("err.resumeThread", p.Pid)
 	}
 	return nil
 }

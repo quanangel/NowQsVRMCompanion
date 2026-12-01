@@ -2,9 +2,11 @@
 
 package secrets
 
-import "errors"
+import (
+	"nowqsvrmcompanion/i18n"
+)
 
-var ErrUnsupported = errors.New("secrets: 当前平台未实现安全存储")
+var ErrUnsupported = i18n.E("err.secretsUnsupported")
 
 func Encrypt(plain string) (string, error) { return plain, ErrUnsupported }
 

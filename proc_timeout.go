@@ -2,9 +2,10 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"os/exec"
 	"time"
+
+	"nowqsvrmcompanion/i18n"
 )
 
 // outputWithTimeout 限时取命令输出。PowerShell 的 Get-Clipboard / 语音枚举可能被
@@ -26,6 +27,6 @@ func outputWithTimeout(cmd *exec.Cmd, d time.Duration) ([]byte, error) {
 			_ = cmd.Process.Kill()
 		}
 		<-done
-		return nil, fmt.Errorf("命令超时（%v）", d)
+		return nil, i18n.E("err.cmdTimeout", d)
 	}
 }

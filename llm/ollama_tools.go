@@ -3,11 +3,12 @@ package llm
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"nowqsvrmcompanion/i18n"
 )
 
 // ChatOnce 非流式调用（支持 tools）；Ollama 的 arguments 是对象，需转成 JSON 字符串。
@@ -22,7 +23,7 @@ func (p *OllamaProvider) ChatOnce(ctx context.Context, req ChatRequest, tools []
 			return ChatResult{}, err
 		}
 		if len(list) == 0 {
-			return ChatResult{}, fmt.Errorf("Ollama 没有可用模型，请先 ollama pull")
+			return ChatResult{}, i18n.E("err.ollamaNoModels")
 		}
 		model = list[0].ID
 	}
@@ -45,7 +46,7 @@ func (p *OllamaProvider) ChatOnce(ctx context.Context, req ChatRequest, tools []
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		buf, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return ChatResult{}, fmt.Errorf("Ollama 返回 %d: %s", resp.StatusCode, truncate(string(buf), 200))
+		return ChatResult{}, i18n.E("err.ollamaStatus", resp.StatusCode, truncate(string(buf), 200))
 	}
 
 	var data struct {

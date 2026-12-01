@@ -2,12 +2,13 @@ package settings
 
 import (
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"nowqsvrmcompanion/i18n"
 )
 
 // cfgMu 是共享 Config 的全局读写锁。所有对 Config 字段的读写、以及 Save 的序列化
@@ -594,10 +595,10 @@ func Load() (*Config, error) {
 		if os.IsNotExist(err) {
 			return cfg, nil
 		}
-		return nil, fmt.Errorf("读取配置失败: %w", err)
+		return nil, i18n.E("err.configRead", err)
 	}
 	if err := json.Unmarshal(data, cfg); err != nil {
-		return nil, fmt.Errorf("解析配置失败: %w", err)
+		return nil, i18n.E("err.configParse", err)
 	}
 	cfg.Voice.Normalize()
 	cfg.View.Normalize()
@@ -618,7 +619,7 @@ func Save(cfg *Config) error {
 	}
 	dir := ConfigDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("创建配置目录失败: %w", err)
+		return i18n.E("err.configDir", err)
 	}
 	// 原子写：先写唯一临时文件再 rename，避免并发保存交错截断导致 config.json 损坏。
 	tmp, err := os.CreateTemp(dir, "config-*.tmp")

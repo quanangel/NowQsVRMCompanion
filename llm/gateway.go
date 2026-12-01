@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"nowqsvrmcompanion/i18n"
 	"nowqsvrmcompanion/secrets"
 	"nowqsvrmcompanion/settings"
 )
@@ -180,7 +181,7 @@ func (g *Gateway) ChatWithTools(req ChatRequest, tools []ToolDef, exec ToolExecu
 	res, err := tp.ChatOnce(toolCtx, req, tools)
 	cancelTool()
 	if err != nil {
-		log.Printf("[tools] 首次工具请求失败，回退普通对话: %v", err)
+		log.Printf("[tools] first tool request failed, falling back to plain chat: %v", err)
 		g.invalidateHealth(prov.ID())
 		g.emit("llm:fallback", map[string]any{"reason": err.Error()})
 		return g.Chat(req)
@@ -210,7 +211,7 @@ func (g *Gateway) ChatWithTools(req ChatRequest, tools []ToolDef, exec ToolExecu
 			out, e := exec(call.Name, json.RawMessage(call.Arguments))
 			elapsed := time.Since(started).Milliseconds()
 			if e != nil {
-				out = "执行失败：" + e.Error()
+				out = i18n.T("llm.toolExecFailed") + e.Error()
 				g.emit("llm:tool", ToolEvent{
 					ID:         toolID,
 					RequestID:  rid,
@@ -240,18 +241,18 @@ func (g *Gateway) ChatWithTools(req ChatRequest, tools []ToolDef, exec ToolExecu
 			if r := []rune(out); len(r) > 12000 {
 				out = string(r[:12000]) + "…"
 			}
-			notes = append(notes, fmt.Sprintf("工具 %s 返回：%s", call.Name, out))
+			notes = append(notes, i18n.T("llm.toolResultNote", call.Name, out))
 		}
 		msgs := append([]Message{}, req.Messages...)
 		msgs = append(msgs, Message{
 			Role:    "system",
-			Content: "以下是工具执行结果，请据此直接回答用户，不要再请求调用工具：\n" + strings.Join(notes, "\n"),
+			Content: i18n.T("llm.toolResultsPrompt") + strings.Join(notes, "\n"),
 		})
 		secondCtx, cancelSecond := context.WithTimeout(context.Background(), 90*time.Second)
 		res2, err2 := tp.ChatOnce(secondCtx, ChatRequest{Messages: msgs, Model: req.Model}, nil)
 		cancelSecond()
 		if err2 != nil {
-			log.Printf("[tools] 工具结果回填请求失败，回退普通对话: %v", err2)
+			log.Printf("[tools] tool result backfill failed, falling back to plain chat: %v", err2)
 			g.invalidateHealth(prov.ID())
 			g.emit("llm:fallback", map[string]any{"reason": err2.Error()})
 			return g.Chat(req)
@@ -291,15 +292,15 @@ func (g *Gateway) pick() (ChatProvider, error) {
 		p, ok := g.providers[id]
 		g.mu.RUnlock()
 		if !ok {
-			lastErr = fmt.Errorf("provider %s 未注册", id)
+			lastErr = i18n.E("err.providerNotRegistered", id)
 			continue
 		}
 		if g.healthy(p) {
 			return p, nil
 		}
-		lastErr = fmt.Errorf("provider %s 不可达", id)
+		lastErr = i18n.E("err.providerUnreachable", id)
 	}
-	return nil, fmt.Errorf("无可用 LLM provider: %w", lastErr)
+	return nil, i18n.E("err.noProvider", lastErr)
 }
 
 // healthy 带 TTL 缓存的 Health 探测：命中缓存时省掉一次 HTTP 往返；
@@ -353,7 +354,7 @@ func (g *Gateway) SetProvider(id string) error {
 	g.mu.Lock()
 	if _, ok := g.providers[id]; !ok {
 		g.mu.Unlock()
-		return fmt.Errorf("未知 provider: %s", id)
+		return i18n.E("err.unknownProvider", id)
 	}
 	settings.Lock()
 	g.cfg.ActiveProvider = id
@@ -375,7 +376,7 @@ func (g *Gateway) SetChannel(kind string) error {
 	}
 	g.mu.RUnlock()
 	if target == "" {
-		return fmt.Errorf("没有 kind=%s 的 provider", kind)
+		return i18n.E("err.noKindProvider", kind)
 	}
 	return g.SetProvider(target)
 }
@@ -399,7 +400,7 @@ func (g *Gateway) ListModels(providerID string) ([]ModelInfo, error) {
 	prov, ok := g.providers[providerID]
 	g.mu.RUnlock()
 	if !ok {
-		return nil, fmt.Errorf("未知 provider: %s", providerID)
+		return nil, i18n.E("err.unknownProvider", providerID)
 	}
 	return prov.ListModels(context.Background())
 }

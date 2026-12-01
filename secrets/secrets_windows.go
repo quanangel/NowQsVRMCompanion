@@ -4,10 +4,11 @@ package secrets
 
 import (
 	"encoding/base64"
-	"fmt"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"nowqsvrmcompanion/i18n"
 )
 
 // entropy 刻意保留改名前的旧值：DPAPI 附加熵一旦变化，已保存的 API Key 将无法解密。
@@ -25,7 +26,7 @@ func Encrypt(plain string) (string, error) {
 	blobEntropy := windows.DataBlob{Size: uint32(len(entropyBytes)), Data: &entropyBytes[0]}
 	var blobOut windows.DataBlob
 	if err := windows.CryptProtectData(&blobIn, nil, &blobEntropy, 0, nil, 0, &blobOut); err != nil {
-		return "", fmt.Errorf("DPAPI 加密失败: %w", err)
+		return "", i18n.E("err.dpapiEncrypt", err)
 	}
 	defer windows.LocalFree(windows.Handle(unsafe.Pointer(blobOut.Data)))
 	out := make([]byte, blobOut.Size)
@@ -40,7 +41,7 @@ func Decrypt(cipherB64 string) (string, error) {
 	}
 	data, err := base64.StdEncoding.DecodeString(cipherB64)
 	if err != nil {
-		return "", fmt.Errorf("密文 base64 解码失败: %w", err)
+		return "", i18n.E("err.dpapiDecode", err)
 	}
 	if len(data) == 0 {
 		return "", nil
@@ -50,7 +51,7 @@ func Decrypt(cipherB64 string) (string, error) {
 	blobEntropy := windows.DataBlob{Size: uint32(len(entropyBytes)), Data: &entropyBytes[0]}
 	var blobOut windows.DataBlob
 	if err := windows.CryptUnprotectData(&blobIn, nil, &blobEntropy, 0, nil, 0, &blobOut); err != nil {
-		return "", fmt.Errorf("DPAPI 解密失败: %w", err)
+		return "", i18n.E("err.dpapiDecrypt", err)
 	}
 	defer windows.LocalFree(windows.Handle(unsafe.Pointer(blobOut.Data)))
 	return string(unsafe.Slice(blobOut.Data, blobOut.Size)), nil

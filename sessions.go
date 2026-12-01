@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"nowqsvrmcompanion/i18n"
 )
 
 // SessionSummary 是会话列表中的一条摘要。
@@ -89,11 +91,11 @@ func (s *SessionService) readDiskLocked() sessionFile {
 			return f
 		}
 		// JSON 损坏：先备份原始字节，避免后续保存静默覆盖导致历史全部丢失。
-		log.Printf("[session] sessions.json 解析失败，备份后重建")
+		log.Printf("[session] sessions.json parse failed; backing up and rebuilding")
 		s.preserveBadFile(data)
 	} else if !os.IsNotExist(err) {
 		// 瞬时读取失败（占用/权限）：不可当作空文件直接覆盖，先尝试移存原文件。
-		log.Printf("[session] 读取 sessions.json 失败: %v", err)
+		log.Printf("[session] read sessions.json failed: %v", err)
 		s.preserveBadFile(nil)
 		return sessionFile{Sessions: []Session{}}
 	}
@@ -125,16 +127,16 @@ func (s *SessionService) preserveBadFile(data []byte) {
 	backup := s.path + ".corrupt"
 	if data != nil {
 		if err := os.WriteFile(backup, data, 0o600); err != nil {
-			log.Printf("[session] 备份损坏的 sessions.json 失败: %v", err)
+			log.Printf("[session] backup corrupt sessions.json failed: %v", err)
 		} else {
-			log.Printf("[session] 已备份损坏文件到 %s", backup)
+			log.Printf("[session] backed up corrupt file to %s", backup)
 		}
 		return
 	}
 	if err := os.Rename(s.path, backup); err != nil {
-		log.Printf("[session] 无法移存不可读的 sessions.json: %v", err)
+		log.Printf("[session] cannot move unreadable sessions.json: %v", err)
 	} else {
-		log.Printf("[session] 已移存不可读文件到 %s", backup)
+		log.Printf("[session] moved unreadable file to %s", backup)
 	}
 }
 
@@ -219,7 +221,7 @@ func (s *SessionService) Get(id string) (Session, error) {
 			return copySession(it), nil
 		}
 	}
-	return Session{}, fmt.Errorf("会话不存在: %s", id)
+	return Session{}, i18n.E("err.sessionNotFound", id)
 }
 
 // Create 新建空会话并设为当前会话。
@@ -229,7 +231,7 @@ func (s *SessionService) Create(title string) (Session, error) {
 	f := s.loadLocked()
 	now := time.Now().UnixMilli()
 	if strings.TrimSpace(title) == "" {
-		title = "新对话"
+		title = i18n.T("session.newTitle")
 	}
 	it := Session{
 		ID:        newSessionID(),
@@ -282,7 +284,7 @@ func (s *SessionService) Save(id string, messages []HistoryItem) (string, error)
 	it := &f.Sessions[idx]
 	it.Messages = clean
 	it.UpdatedAt = now
-	if it.Title == "" || it.Title == "新对话" {
+	if it.Title == "" || isDefaultSessionTitle(it.Title) {
 		if title := deriveSessionTitle(clean); title != "" {
 			it.Title = title
 		}
@@ -307,7 +309,7 @@ func (s *SessionService) SetCurrent(id string) error {
 		}
 	}
 	if !found {
-		return fmt.Errorf("会话不存在: %s", id)
+		return i18n.E("err.sessionNotFound", id)
 	}
 	f.Current = id
 	return s.saveLocked(f)
@@ -317,7 +319,7 @@ func (s *SessionService) SetCurrent(id string) error {
 func (s *SessionService) Rename(id, title string) error {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		return fmt.Errorf("标题不能为空")
+		return i18n.E("err.titleEmpty")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -329,7 +331,7 @@ func (s *SessionService) Rename(id, title string) error {
 			return s.saveLocked(f)
 		}
 	}
-	return fmt.Errorf("会话不存在: %s", id)
+	return i18n.E("err.sessionNotFound", id)
 }
 
 // Delete 删除会话；若删除的是当前会话，自动切到最近更新的会话。
@@ -345,7 +347,7 @@ func (s *SessionService) Delete(id string) error {
 		}
 	}
 	if idx < 0 {
-		return fmt.Errorf("会话不存在: %s", id)
+		return i18n.E("err.sessionNotFound", id)
 	}
 	f.Sessions = append(f.Sessions[:idx], f.Sessions[idx+1:]...)
 	if f.Current == id {
@@ -426,7 +428,17 @@ func deriveSessionTitle(items []HistoryItem) string {
 		}
 		return title
 	}
-	return "新对话"
+	return i18n.T("session.newTitle")
+}
+
+// isDefaultSessionTitle 判定占位标题（宿主/前端两种语言默认名），首条消息后自动命名用。
+func isDefaultSessionTitle(title string) bool {
+	switch title {
+	case i18n.Raw("zh", "session.newTitle"), i18n.Raw("en", "session.newTitle"),
+		i18n.Raw("zh", "session.newTitleAlt"), i18n.Raw("en", "session.newTitleAlt"):
+		return true
+	}
+	return false
 }
 
 func copySession(it Session) Session {

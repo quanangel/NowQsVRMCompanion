@@ -14,9 +14,9 @@ const userShellFoldersKey = `Software\Microsoft\Windows\CurrentVersion\Explorer\
 // knownFolders 通过注册表解析桌面/文档/下载（支持重定向到其他盘）。
 func knownFolders() []searchRoot {
 	values := []struct{ name, label string }{
-		{"Desktop", "桌面"},
-		{"Personal", "文档"},
-		{"{374DE290-123F-4565-9164-39C4925E467B}", "下载"},
+		{"Desktop", "search.desktop"},
+		{"Personal", "search.documents"},
+		{"{374DE290-123F-4565-9164-39C4925E467B}", "search.downloads"},
 	}
 
 	var out []searchRoot
@@ -46,8 +46,8 @@ func fallbackFolders() []searchRoot {
 		return nil
 	}
 	return []searchRoot{
-		{Path: filepath.Join(home, "Desktop"), Label: "桌面"},
-		{Path: filepath.Join(home, "Documents"), Label: "文档"},
-		{Path: filepath.Join(home, "Downloads"), Label: "下载"},
+		{Path: filepath.Join(home, "Desktop"), Label: "search.desktop"},
+		{Path: filepath.Join(home, "Documents"), Label: "search.documents"},
+		{Path: filepath.Join(home, "Downloads"), Label: "search.downloads"},
 	}
 }

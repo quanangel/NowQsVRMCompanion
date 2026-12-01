@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
 	"mime/multipart"
@@ -14,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"nowqsvrmcompanion/i18n"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/settings"
 )
@@ -67,18 +67,18 @@ func (s *AsrService) TranscribeCloud(req TranscribeRequest) (string, error) {
 	}
 	base, key, ok := s.gw.ResolveCloud(providerID)
 	if !ok {
-		return "", fmt.Errorf("云端识别不可用：Provider「%s」不是云端服务（请在 设置 → 语音输入 选择云端 Provider，或改用本地 SAPI）", providerID)
+		return "", i18n.E("err.asrNotCloud", providerID)
 	}
 	if strings.TrimSpace(key) == "" {
-		return "", fmt.Errorf("云端识别不可用：Provider「%s」未配置 API Key（设置 → 对话通道）", providerID)
+		return "", i18n.E("err.asrNoKey", providerID)
 	}
 
 	audio, err := base64.StdEncoding.DecodeString(req.AudioBase64)
 	if err != nil || len(audio) == 0 {
-		return "", fmt.Errorf("录音数据无效")
+		return "", i18n.E("err.audioInvalid")
 	}
 	if len(audio) > 32<<20 {
-		return "", fmt.Errorf("录音过大")
+		return "", i18n.E("err.audioTooBig")
 	}
 
 	model := strings.TrimSpace(req.Model)
@@ -135,13 +135,13 @@ func (s *AsrService) TranscribeCloud(req TranscribeRequest) (string, error) {
 
 	data, err := doRequest(httpReq, 90*time.Second, 8<<20)
 	if err != nil {
-		return "", fmt.Errorf("云端识别失败: %w", err)
+		return "", i18n.E("err.asrFailed", err)
 	}
 	var out struct {
 		Text string `json:"text"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return "", fmt.Errorf("解析识别结果失败: %w", err)
+		return "", i18n.E("err.asrParse", err)
 	}
 	text := strings.TrimSpace(out.Text)
 	log.Printf("[ASR] cloud model=%s lang=%s textLen=%d", model, language, len(text))
@@ -160,7 +160,7 @@ func (s *AsrService) ListRecognizers(refresh bool) ([]AsrRecognizer, error) {
 
 	out, err := outputWithTimeout(asrRecognizersCmd(), 15*time.Second)
 	if err != nil {
-		return nil, fmt.Errorf("枚举识别引擎失败: %w", err)
+		return nil, i18n.E("err.asrList", err)
 	}
 	var list []AsrRecognizer
 	for _, line := range strings.Split(string(out), "\n") {
@@ -218,7 +218,7 @@ func (s *AsrService) Listen(seconds int) (string, error) {
 	}
 	if err := cmd.Start(); err != nil {
 		s.clearListen(st)
-		return "", fmt.Errorf("启动语音识别失败: %w", err)
+		return "", i18n.E("err.asrStart", err)
 	}
 	log.Printf("[ASR] listen id=%q seconds=%d", id, seconds)
 

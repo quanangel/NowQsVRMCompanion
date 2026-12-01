@@ -178,7 +178,7 @@ func (s *ShortcutService) apply() []ShortcutStatus {
 		}
 		if len(failures) > 0 {
 			// 仅记录，前端通过返回值展示
-			log.Printf("[shortcut] 注册失败: %s", strings.Join(failures, ", "))
+			log.Printf("[shortcut] register failed: %s", strings.Join(failures, ", "))
 		}
 	}
 	s.lastStatus = out

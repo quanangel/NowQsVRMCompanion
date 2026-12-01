@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"log"
 	"os"
 	"path"
@@ -17,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"nowqsvrmcompanion/i18n"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/settings"
 )
@@ -74,7 +74,7 @@ func (s *SkillService) discoverLocked() {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		if !os.IsNotExist(err) {
-			log.Printf("[skill] 读取技能目录失败: %v", err)
+			log.Printf("[skill] read skills dir failed: %v", err)
 		}
 		return
 	}
@@ -215,7 +215,7 @@ func (s *SkillService) SetEnabled(id string, enabled bool) error {
 	_, ok := s.skills[id]
 	if !ok {
 		s.mu.Unlock()
-		return fmt.Errorf("技能不存在: %s", id)
+		return i18n.E("err.skillNotFound", id)
 	}
 	settings.Lock()
 	s.cfg.Skills.SetDisabled(id, !enabled)
@@ -253,7 +253,7 @@ func (s *SkillService) DeleteSkill(id string) error {
 	m, ok := s.skills[id]
 	if !ok {
 		s.mu.Unlock()
-		return fmt.Errorf("技能不存在: %s", id)
+		return i18n.E("err.skillNotFound", id)
 	}
 	dir := m.dir
 	s.mu.Unlock()
@@ -277,10 +277,10 @@ func (s *SkillService) GetSkillPrompt(nameOrID string) (string, error) {
 	defer s.mu.Unlock()
 	m := s.findLocked(nameOrID)
 	if m == nil {
-		return "", fmt.Errorf("未找到技能：%s", nameOrID)
+		return "", i18n.E("err.skillMissing", nameOrID)
 	}
 	if s.cfg.Skills.IsDisabled(m.id) {
-		return "", fmt.Errorf("技能已禁用：%s", m.name)
+		return "", i18n.E("err.skillDisabled", m.name)
 	}
 	return s.promptLocked(m), nil
 }
@@ -305,20 +305,18 @@ func (s *SkillService) findLocked(nameOrID string) *skillMeta {
 
 func (s *SkillService) promptLocked(m *skillMeta) string {
 	var b strings.Builder
-	b.WriteString("你正在使用技能「")
-	b.WriteString(m.name)
-	b.WriteString("」。")
+	b.WriteString(i18n.T("skill.promptHead", m.name))
 	if m.description != "" {
-		b.WriteString("\n技能说明：")
+		b.WriteString(i18n.T("skill.promptDesc"))
 		b.WriteString(m.description)
 	}
 	b.WriteString("\n\n")
 	instructions := m.instructions
 	if instructions == "" {
-		instructions = "（该技能没有提供正文说明）"
+		instructions = i18n.T("skill.promptEmpty")
 	}
 	if r := []rune(instructions); len(r) > 12000 {
-		instructions = string(r[:12000]) + "\n…（技能内容已截断）"
+		instructions = string(r[:12000]) + i18n.T("skill.promptTrunc")
 	}
 	b.WriteString(instructions)
 	return b.String()
@@ -350,7 +348,7 @@ func (s *SkillService) toolBridge() ([]llm.ToolDef, llm.ToolExecutor) {
 	}
 
 	var desc strings.Builder
-	desc.WriteString("读取并使用一个已安装技能。可用技能：")
+	desc.WriteString(i18n.T("skill.toolDesc"))
 	for _, it := range items {
 		desc.WriteString("\n- ")
 		desc.WriteString(it.id)
@@ -366,7 +364,7 @@ func (s *SkillService) toolBridge() ([]llm.ToolDef, llm.ToolExecutor) {
 		"properties": map[string]any{
 			"name": map[string]any{
 				"type":        "string",
-				"description": "技能 ID 或名称",
+				"description": i18n.T("skill.toolParamDesc"),
 			},
 		},
 		"required": []string{"name"},
@@ -374,13 +372,13 @@ func (s *SkillService) toolBridge() ([]llm.ToolDef, llm.ToolExecutor) {
 
 	exec := func(name string, args json.RawMessage) (string, error) {
 		if name != "use_skill" {
-			return "", fmt.Errorf("未知技能工具: %s", name)
+			return "", i18n.E("err.unknownSkillTool", name)
 		}
 		var bag struct {
 			Name string `json:"name"`
 		}
 		if err := json.Unmarshal(args, &bag); err != nil {
-			return "", fmt.Errorf("参数解析失败: %w", err)
+			return "", i18n.E("err.argsParse", err)
 		}
 		return s.GetSkillPrompt(bag.Name)
 	}
@@ -395,14 +393,14 @@ func (s *SkillService) toolBridge() ([]llm.ToolDef, llm.ToolExecutor) {
 func (s *SkillService) InstallZipBase64(fileName, b64 string) (string, error) {
 	raw, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil || len(raw) == 0 {
-		return "", fmt.Errorf("安装包数据无效")
+		return "", i18n.E("err.zipData")
 	}
 	if len(raw) > 32<<20 {
-		return "", fmt.Errorf("安装包过大（>32MB）")
+		return "", i18n.E("err.zipTooBig")
 	}
 	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
-		return "", fmt.Errorf("不是有效的 zip：%w", err)
+		return "", i18n.E("err.zipInvalid", err)
 	}
 
 	manifestPath := ""
@@ -417,7 +415,7 @@ func (s *SkillService) InstallZipBase64(fileName, b64 string) (string, error) {
 		}
 	}
 	if manifestPath == "" {
-		return "", fmt.Errorf("安装包缺少 SKILL.md（需在根目录或单层子目录）")
+		return "", i18n.E("err.zipNoSkill")
 	}
 	manifestData, err := readZipFile(zr, manifestPath)
 	if err != nil {
@@ -455,7 +453,7 @@ func (s *SkillService) InstallZipBase64(fileName, b64 string) (string, error) {
 	}
 	if _, err := os.Stat(filepath.Join(staging, "SKILL.md")); err != nil {
 		_ = os.RemoveAll(staging)
-		return "", fmt.Errorf("安装后未找到 SKILL.md")
+		return "", i18n.E("err.skillAfterInstall")
 	}
 	if err := os.RemoveAll(target); err != nil {
 		_ = os.RemoveAll(staging)

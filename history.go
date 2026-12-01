@@ -2,9 +2,10 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
+
+	"nowqsvrmcompanion/i18n"
 )
 
 // HistoryItem 持久化的对话条目（简化字段，不含运行时状态）。
@@ -55,11 +56,11 @@ func (h *HistoryService) Load() ([]HistoryItem, error) {
 		if os.IsNotExist(err) {
 			return []HistoryItem{}, nil
 		}
-		return nil, fmt.Errorf("读取历史失败: %w", err)
+		return nil, i18n.E("err.historyRead", err)
 	}
 	var items []HistoryItem
 	if err := json.Unmarshal(data, &items); err != nil {
-		return nil, fmt.Errorf("解析历史失败: %w", err)
+		return nil, i18n.E("err.historyParse", err)
 	}
 	return items, nil
 }

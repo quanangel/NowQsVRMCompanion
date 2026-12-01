@@ -26,6 +26,14 @@ export function BeforeSend(text: string): $CancellablePromise<string> {
 }
 
 /**
+ * BroadcastLanguage 向全部运行中插件广播 ui.language-changed（不受订阅限制，
+ * 插件可忽略；keepAlive 插件据此实时刷新自身文案）。
+ */
+export function BroadcastLanguage(): $CancellablePromise<void> {
+    return $Call.ByID(998559279);
+}
+
+/**
  * DispatchEvent 向正在运行且订阅了该事件的插件广播（异步，2s 超时）。
  */
 export function DispatchEvent(name: string, payload: { [_ in string]?: any } | null): $CancellablePromise<void> {

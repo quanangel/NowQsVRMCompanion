@@ -10,6 +10,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/windows"
+
+	"nowqsvrmcompanion/i18n"
 )
 
 const createNoWindow = 0x08000000
@@ -146,7 +148,7 @@ func shellOpen(path string) error {
 		return err
 	}
 	if err := windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL); err != nil {
-		return fmt.Errorf("打开失败: %w", err)
+		return i18n.E("err.openFailed", err)
 	}
 	return nil
 }

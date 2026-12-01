@@ -27,6 +27,8 @@ const helpOn = ref(false)
 const opacity = ref(1)
 // 主题（设置→通用）：light 白底玻璃 / dark 深色；宿主与插件 UI 同步跟随
 const theme = ref('light')
+// 生效语言（zh/en）：随 init 下发，config:changed 时经 language 消息活刷新
+const language = ref('zh')
 const unsubs: Array<() => void> = []
 async function loadTheme() {
   try {
@@ -35,6 +37,12 @@ async function loadTheme() {
     post({ vrc: true, type: 'theme', theme: theme.value })
   } catch {
     /* 保持默认浅色 */
+  }
+  try {
+    language.value = (await ConfigService.EffectiveLanguage()) === 'en' ? 'en' : 'zh'
+    post({ vrc: true, type: 'language', language: language.value })
+  } catch {
+    /* 保持默认中文 */
   }
 }
 const iframeEl = ref<HTMLIFrameElement | null>(null)
@@ -100,7 +108,7 @@ function post(msg: unknown) {
 }
 
 function onIframeLoad() {
-  post({ vrc: true, type: 'init', pluginId, page, kind, id: itemId, theme: theme.value })
+  post({ vrc: true, type: 'init', pluginId, page, kind, id: itemId, theme: theme.value, language: language.value })
 }
 
 async function onMessage(e: MessageEvent) {
@@ -110,7 +118,7 @@ async function onMessage(e: MessageEvent) {
 
   switch (d.type) {
     case 'ready':
-      post({ vrc: true, type: 'init', pluginId, page, kind, id: itemId, theme: theme.value })
+      post({ vrc: true, type: 'init', pluginId, page, kind, id: itemId, theme: theme.value, language: language.value })
       break
     case 'title':
       title.value = String(d.text ?? '') || title.value

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"nowqsvrmcompanion/i18n"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/settings"
 )
@@ -70,10 +71,10 @@ func (s *WebSearchService) SetEnabled(on bool) {
 func (s *WebSearchService) Search(query string, maxResults int) ([]WebSearchResult, error) {
 	q := strings.TrimSpace(query)
 	if q == "" {
-		return nil, fmt.Errorf("搜索关键词不能为空")
+		return nil, i18n.E("err.webQueryEmpty")
 	}
 	if !s.Enabled() {
-		return nil, fmt.Errorf("联网搜索已关闭")
+		return nil, i18n.E("err.webDisabled")
 	}
 	if maxResults <= 0 {
 		maxResults = 5
@@ -116,11 +117,11 @@ func (s *WebSearchService) doSearch(q string, maxResults int) ([]WebSearchResult
 	req.Header.Set("Accept", "application/rss+xml, application/xml, text/xml, */*")
 	resp, err := s.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("联网搜索失败: %w", err)
+		return nil, i18n.E("err.webFailed", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("搜索服务返回 %d", resp.StatusCode)
+		return nil, i18n.E("err.webStatus", resp.StatusCode)
 	}
 
 	var feed struct {
@@ -134,7 +135,7 @@ func (s *WebSearchService) doSearch(q string, maxResults int) ([]WebSearchResult
 		} `xml:"channel"`
 	}
 	if err := xml.NewDecoder(resp.Body).Decode(&feed); err != nil {
-		return nil, fmt.Errorf("解析搜索结果失败: %w", err)
+		return nil, i18n.E("err.webParse", err)
 	}
 	out := make([]WebSearchResult, 0, maxResults)
 	for _, item := range feed.Channel.Items {
@@ -154,7 +155,7 @@ func (s *WebSearchService) doSearch(q string, maxResults int) ([]WebSearchResult
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("没有找到搜索结果")
+		return nil, i18n.E("err.webNoResults")
 	}
 	return out, nil
 }
@@ -169,25 +170,25 @@ func (s *WebSearchService) toolBridge() ([]llm.ToolDef, llm.ToolExecutor) {
 		"properties": map[string]any{
 			"query": map[string]any{
 				"type":        "string",
-				"description": "搜索关键词，尽量具体",
+				"description": i18n.T("web.toolParamQuery"),
 			},
 			"max_results": map[string]any{
 				"type":        "integer",
-				"description": "返回结果数量 1-10，默认 5",
+				"description": i18n.T("web.toolParamCount"),
 			},
 		},
 		"required": []string{"query"},
 	})
 	exec := func(name string, args json.RawMessage) (string, error) {
 		if name != "web_search" {
-			return "", fmt.Errorf("未知搜索工具: %s", name)
+			return "", i18n.E("err.unknownWebTool", name)
 		}
 		var bag struct {
 			Query      string `json:"query"`
 			MaxResults int    `json:"max_results"`
 		}
 		if err := json.Unmarshal(args, &bag); err != nil {
-			return "", fmt.Errorf("参数解析失败: %w", err)
+			return "", i18n.E("err.argsParse", err)
 		}
 		results, err := s.Search(bag.Query, bag.MaxResults)
 		if err != nil {
@@ -197,7 +198,7 @@ func (s *WebSearchService) toolBridge() ([]llm.ToolDef, llm.ToolExecutor) {
 	}
 	return []llm.ToolDef{{
 		Name:        "web_search",
-		Description: "联网搜索最新信息（Bing）。用于新闻、实时数据、最新文档、事实核查等超出模型知识范围的问题。",
+		Description: i18n.T("web.toolDesc"),
 		Parameters:  json.RawMessage(params),
 	}}, exec
 }
@@ -208,7 +209,8 @@ var webSearchHints = []string{
 	"搜索", "搜一下", "搜一搜", "搜搜", "查一下", "查查", "联网", "上网",
 	"最新", "新闻", "今天", "今日", "现在", "实时", "近期", "最近",
 	"股价", "比分", "天气", "版本", "发布", "更新",
-	"search", "look up", "latest", "news", "current", "today", "weather",
+	"search", "look up", "look it up", "latest", "news", "current", "today", "weather",
+	"recent", "real-time", "stock price", "score", "release", "update", "version",
 }
 
 // needsWebSearch 只在用户明确需要实时/外部信息时才注入搜索工具，避免每次对话都走工具路径。
@@ -237,11 +239,11 @@ func cleanSearchText(s string) string {
 
 func formatWebResults(query string, results []WebSearchResult) string {
 	var b strings.Builder
-	b.WriteString("Bing 搜索结果：")
+	b.WriteString(i18n.T("web.resultsHead"))
 	b.WriteString(query)
 	b.WriteString("\n")
 	for i, r := range results {
-		b.WriteString(fmt.Sprintf("\n%d. %s\nURL: %s\n摘要: %s\n", i+1, r.Title, r.URL, r.Snippet))
+		b.WriteString(i18n.T("web.resultLine", i+1, r.Title, r.URL, r.Snippet))
 	}
 	return b.String()
 }
