@@ -5,6 +5,9 @@ import { store } from '../stores/app'
 import * as WindowService from '../../bindings/nowqsvrmcompanion/windowservice'
 import * as PluginService from '../../bindings/nowqsvrmcompanion/pluginservice'
 import type { PluginToolbarItem } from '../../bindings/nowqsvrmcompanion/models'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const pluginButtons = ref<PluginToolbarItem[]>([])
 const unsubs: Array<() => void> = []
@@ -12,22 +15,22 @@ const unsubs: Array<() => void> = []
 const items = [
   {
     key: 'chat',
-    label: '聊',
-    title: '对话窗口',
+    label: 'toolbar.chat',
+    title: 'toolbar.chatTitle',
     action: () => {
       void WindowService.ToggleChat()
     },
   },
   {
     key: 'settings',
-    label: '设',
-    title: '设置',
+    label: 'toolbar.settings',
+    title: 'toolbar.settingsTitle',
     action: () => {
       store.ui.settingsOpen = true
       void WindowService.ShowSettings()
     },
   },
-  { key: 'hide', label: '藏', title: '隐藏窗口', action: () => WindowService.Hide() },
+  { key: 'hide', label: 'toolbar.hide', title: 'toolbar.hideTitle', action: () => WindowService.Hide() },
 ]
 
 async function loadPluginButtons() {
@@ -51,7 +54,7 @@ async function runPlugin(item: PluginToolbarItem) {
       void Events.Emit('chat:append', { text, speak: !!res?.speak })
     }
   } catch (e) {
-    store.hint = `插件命令失败：${e instanceof Error ? e.message : String(e)}`
+    store.hint = t('toolbar.pluginFailed', { err: e instanceof Error ? e.message : String(e) })
     window.setTimeout(() => {
       store.hint = ''
     }, 4000)
@@ -78,10 +81,10 @@ onBeforeUnmount(() => {
         active: (item.key === 'chat' && store.ui.chatOpen)
           || (item.key === 'settings' && store.ui.settingsOpen),
       }"
-      :title="item.title"
+      :title="t(item.title)"
       @click="item.action"
     >
-      {{ item.label }}
+      {{ t(item.label) }}
     </button>
     <button
       v-for="p in pluginButtons"

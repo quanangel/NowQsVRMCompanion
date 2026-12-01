@@ -13,8 +13,11 @@ import type { PluginCommandEntry, SkillInfo, SessionSummary } from '../../bindin
 import type { ChatActivity, ChatAttachment } from '../types'
 import { speak, stopSpeaking } from '../voice/tts'
 import MarkdownText from './MarkdownText.vue'
+import { useI18n } from 'vue-i18n'
 
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
+
+const { t, locale } = useI18n()
 
 interface SlashItem {
   label: string
@@ -62,8 +65,8 @@ const sessions = computed(() => store.chat.sessions)
 const sessionId = computed(() => store.chat.sessionId)
 
 const channelLabel = computed(() => {
-  if (store.gateway.offlineOnly) return '离线'
-  return store.gateway.activeKind === 'cloud' ? '云端' : '本地'
+  if (store.gateway.offlineOnly) return t('chat.offline')
+  return store.gateway.activeKind === 'cloud' ? t('chat.cloud') : t('chat.local')
 })
 
 const activeProvider = computed(() =>
@@ -77,12 +80,12 @@ const workingSeconds = computed(() =>
   busySince.value ? Math.max(0, Math.floor((nowTick.value - busySince.value) / 1000)) : 0,
 )
 
-const suggestions = [
-  { label: '找一个技能', text: '/skill find-skills 帮我找一个可以处理 PDF 的技能' },
-  { label: '翻译一段话', text: '/tr ' },
-  { label: '写一份周报', text: '帮我写一份本周工作周报，语气简洁、分点列出' },
-  { label: '查看技能', text: '/skills' },
-]
+const suggestions = computed(() => [
+  { label: t('chat.sug.findSkill'), text: t('chat.sug.findSkillText') },
+  { label: t('chat.sug.translate'), text: '/tr ' },
+  { label: t('chat.sug.weekly'), text: t('chat.sug.weeklyText') },
+  { label: t('chat.sug.skills'), text: '/skills' },
+])
 
 const slashMode = computed<{ kind: 'command' | 'skill'; query: string } | null>(() => {
   const draft = store.chat.draft
@@ -114,10 +117,10 @@ const slashItems = computed<SlashItem[]>(() => {
   }
   const q = mode.query
   const items: SlashItem[] = [
-    { label: '/tr', description: '翻译文本', insert: '/tr ', kind: 'builtin' },
-    { label: '/search', description: '联网搜索（Bing）', insert: '/search ', kind: 'builtin' },
-    { label: '/skills', description: '查看已安装技能', insert: '/skills', kind: 'builtin' },
-    { label: '/skill', description: '使用技能（可继续选择技能）', insert: '/skill ', kind: 'builtin' },
+    { label: '/tr', description: t('chat.slash.tr'), insert: '/tr ', kind: 'builtin' },
+    { label: '/search', description: t('chat.slash.search'), insert: '/search ', kind: 'builtin' },
+    { label: '/skills', description: t('chat.slash.skills'), insert: '/skills', kind: 'builtin' },
+    { label: '/skill', description: t('chat.slash.skill'), insert: '/skill ', kind: 'builtin' },
     ...pluginCommands.value.map((c) => ({
       label: `/${c.name}`,
       description: c.description || c.usage || c.pluginName,
@@ -207,12 +210,12 @@ function refreshSlashData() {
 
 function formatTime(ts?: number): string {
   if (!ts) return ''
-  return new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  return new Date(ts).toLocaleTimeString(locale.value === 'en' ? 'en-US' : 'zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
 function providerLabel(m: { kind?: string }): string {
-  if (m.kind === 'cloud') return '云端'
-  if (m.kind === 'local') return '本地'
+  if (m.kind === 'cloud') return t('chat.cloud')
+  if (m.kind === 'local') return t('chat.local')
   return ''
 }
 
@@ -224,14 +227,14 @@ function activityIcon(kind: string): string {
 }
 
 function activityTitle(a: ChatActivity): string {
-  const prefix = a.kind === 'skill' ? '技能' : a.kind === 'plugin' ? '插件' : a.kind === 'web' ? '联网' : '工具'
+  const prefix = t(a.kind === 'skill' ? 'chat.act.skill' : a.kind === 'plugin' ? 'chat.act.plugin' : a.kind === 'web' ? 'chat.act.web' : 'chat.act.tool')
   return `${prefix} · ${a.name}`
 }
 
 function activityStatus(a: ChatActivity): string {
-  if (a.status === 'running') return '执行中'
-  if (a.status === 'error') return '失败'
-  return '完成'
+  if (a.status === 'running') return t('chat.running')
+  if (a.status === 'error') return t('chat.failed')
+  return t('chat.done')
 }
 
 function activityDuration(a: ChatActivity): string {
@@ -284,7 +287,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('图片解码失败'))
+    img.onerror = () => reject(new Error(t('chat.img.decode')))
     img.src = src
   })
 }
@@ -296,7 +299,7 @@ async function prepareImage(file: File): Promise<string> {
     const img = await loadImage(url)
     let width = img.naturalWidth || img.width
     let height = img.naturalHeight || img.height
-    if (!width || !height) throw new Error('无法读取图片尺寸')
+    if (!width || !height) throw new Error(t('chat.img.size'))
     const maxSide = 1600
     const scale = Math.min(1, maxSide / Math.max(width, height))
     width = Math.max(1, Math.round(width * scale))
@@ -306,7 +309,7 @@ async function prepareImage(file: File): Promise<string> {
     canvas.width = width
     canvas.height = height
     const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('无法创建画布')
+    if (!ctx) throw new Error(t('chat.img.canvas'))
 
     const keepPNG = file.type === 'image/png'
     if (!keepPNG) {
@@ -316,7 +319,7 @@ async function prepareImage(file: File): Promise<string> {
     ctx.drawImage(img, 0, 0, width, height)
 
     let dataUrl = canvas.toDataURL(keepPNG ? 'image/png' : 'image/jpeg', 0.88)
-    if (!dataUrl.startsWith('data:image')) throw new Error('图片编码失败')
+    if (!dataUrl.startsWith('data:image')) throw new Error(t('chat.img.encode'))
     if (dataUrl.length > MAX_IMAGE_BYTES && !keepPNG) {
       dataUrl = canvas.toDataURL('image/jpeg', 0.78)
     }
@@ -339,54 +342,54 @@ async function addFiles(files: File[]) {
   const full = () => cur().length >= MAX_ATTACHMENTS
   for (const file of files) {
     if (full()) {
-      attachError.value = `最多添加 ${MAX_ATTACHMENTS} 个附件`
+      attachError.value = t('chat.attachErr.maxCount', { n: MAX_ATTACHMENTS })
       break
     }
     if (totalOf() + file.size > MAX_TOTAL_BYTES) {
-      attachError.value = '附件总大小超过 12MB'
+      attachError.value = t('chat.attachErr.total12')
       break
     }
     if (isImageFile(file)) {
       if (file.size > MAX_IMAGE_INPUT_BYTES) {
-        attachError.value = `图片「${file.name}」超过 20MB`
+        attachError.value = t('chat.attachErr.image20', { name: file.name })
         continue
       }
       try {
         const dataUrl = await prepareImage(file)
         const storedSize = Math.ceil(dataUrl.length * 0.75)
         if (dataUrl.length > MAX_IMAGE_BYTES) {
-          attachError.value = `图片「${file.name}」压缩后仍超过 6MB`
+          attachError.value = t('chat.attachErr.image6', { name: file.name })
           continue
         }
         if (full() || totalOf() + storedSize > MAX_TOTAL_BYTES) {
-          attachError.value = '附件总大小超过 16MB'
+          attachError.value = t('chat.attachErr.total16')
           break
         }
         cur().push({ id: attachmentID(), name: file.name, type: file.type || 'image/*', size: storedSize, dataUrl })
       } catch {
-        attachError.value = `读取图片失败：${file.name}`
+        attachError.value = t('chat.attachErr.imageRead', { name: file.name })
       }
       continue
     }
     if (isTextFile(file)) {
       if (file.size > MAX_TEXT_BYTES) {
-        attachError.value = `文本文件「${file.name}」超过 1MB`
+        attachError.value = t('chat.attachErr.text1', { name: file.name })
         continue
       }
       try {
         const text = await file.text()
         if (full() || totalOf() + file.size > MAX_TOTAL_BYTES) {
-          attachError.value = '附件总大小超过 12MB'
+          attachError.value = t('chat.attachErr.total12')
           break
         }
         cur().push({ id: attachmentID(), name: file.name, type: file.type, size: file.size, text })
       } catch {
-        attachError.value = `读取文件失败：${file.name}`
+        attachError.value = t('chat.attachErr.fileRead', { name: file.name })
       }
       continue
     }
     if (file.size > MAX_OTHER_BYTES) {
-      attachError.value = `文件「${file.name}」超过 8MB`
+      attachError.value = t('chat.attachErr.other8', { name: file.name })
       continue
     }
     cur().push({ id: attachmentID(), name: file.name, type: file.type, size: file.size })
@@ -581,7 +584,7 @@ function cancelRename() {
 
 async function removeSession(s: SessionSummary) {
   if (store.ui.busy) return
-  if (!window.confirm(`删除会话「${s.title}」？此操作不可撤销。`)) return
+  if (!window.confirm(t('chat.confirmDelete', { title: s.title }))) return
   await deleteSession(s.id)
   stickToBottom.value = true
   focusInput()
@@ -592,7 +595,7 @@ function formatSessionTime(ts: number): string {
   const d = new Date(ts)
   const now = new Date()
   if (d.toDateString() === now.toDateString()) {
-    return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    return d.toLocaleTimeString(locale.value === 'en' ? 'en-US' : 'zh-CN', { hour: '2-digit', minute: '2-digit' })
   }
   return `${d.getMonth() + 1}/${d.getDate()}`
 }
@@ -654,8 +657,8 @@ onBeforeUnmount(() => {
       <div class="oc-shell">
         <aside v-show="sidebarOpen" class="oc-sidebar">
           <div class="oc-sidebar-head">
-            <span class="oc-sidebar-title">会话</span>
-            <button class="oc-icon-btn" title="新建会话" @click="startNewSession">＋</button>
+            <span class="oc-sidebar-title">{{ t('chat.sessions') }}</span>
+            <button class="oc-icon-btn" :title="t('chat.newSession')" @click="startNewSession">＋</button>
           </div>
           <div class="oc-session-list">
             <div
@@ -678,25 +681,25 @@ onBeforeUnmount(() => {
                 />
                 <template v-else>
                   <div class="oc-session-title">{{ s.title }}</div>
-                  <div class="oc-session-preview">{{ s.preview || '空对话' }}</div>
+                  <div class="oc-session-preview">{{ s.preview || t('chat.emptyPreview') }}</div>
                 </template>
               </div>
               <div class="oc-session-side">
                 <span class="oc-session-time">{{ formatSessionTime(s.updatedAt) }}</span>
                 <div v-if="editingSessionId !== s.id" class="oc-session-actions">
-                  <button class="oc-session-action" title="重命名" @click.stop="beginRename(s)">改</button>
-                  <button class="oc-session-action" title="删除" @click.stop="removeSession(s)">删</button>
+                  <button class="oc-session-action" :title="t('chat.rename')" @click.stop="beginRename(s)">{{ t('chat.renameShort') }}</button>
+                  <button class="oc-session-action" :title="t('chat.del')" @click.stop="removeSession(s)">{{ t('chat.deleteShort') }}</button>
                 </div>
               </div>
             </div>
-            <div v-if="sessions.length === 0" class="oc-session-empty">暂无会话</div>
+            <div v-if="sessions.length === 0" class="oc-session-empty">{{ t('chat.noSessions') }}</div>
           </div>
-          <div class="oc-sidebar-foot">{{ sessions.length }} 个会话</div>
+          <div class="oc-sidebar-foot">{{ t('chat.sessionCount', { n: sessions.length }, sessions.length) }}</div>
         </aside>
 
         <div class="oc-main">
           <header class="oc-header">
-            <button class="oc-icon-btn" title="收起/展开会话栏" @click="sidebarOpen = !sidebarOpen">☰</button>
+            <button class="oc-icon-btn" :title="t('chat.toggleSidebar')" @click="sidebarOpen = !sidebarOpen">☰</button>
             <div class="oc-brand">
           <span class="oc-logo">{{ personaChar }}</span>
           <div class="oc-brand-text">
@@ -709,23 +712,23 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="oc-header-actions">
-          <button class="oc-icon-btn" title="新建会话" @click="startNewSession">＋</button>
+          <button class="oc-icon-btn" :title="t('chat.newSession')" @click="startNewSession">＋</button>
           <button
             class="oc-icon-btn"
             :class="{ 'oc-pin-off': !store.config.ui.chatAlwaysOnTop }"
-            :title="store.config.ui.chatAlwaysOnTop ? '取消置顶' : '置顶窗口'"
+            :title="store.config.ui.chatAlwaysOnTop ? t('chat.unpin') : t('chat.pin')"
             @click="toggleTopmost"
           >📌</button>
-          <button class="oc-icon-btn" title="设置" @click="openSettings">⚙</button>
-          <button class="oc-icon-btn" title="关闭" @click="closePanel">×</button>
+          <button class="oc-icon-btn" :title="t('chat.settings')" @click="openSettings">⚙</button>
+          <button class="oc-icon-btn" :title="t('common.close')" @click="closePanel">×</button>
         </div>
       </header>
 
       <div ref="listEl" class="chat-list oc-list" @scroll="onScroll">
         <div v-if="messages.length === 0" class="oc-empty">
           <div class="oc-empty-avatar">{{ personaChar }}</div>
-          <h2>今天想一起做点什么？</h2>
-          <p>聊天、使用技能、找插件，或输入 / 查看命令。</p>
+          <h2>{{ t('chat.emptyTitle') }}</h2>
+          <p>{{ t('chat.emptySub') }}</p>
           <div class="oc-suggestions">
             <button v-for="s in suggestions" :key="s.label" class="oc-suggestion" @click="useSuggestion(s.text)">
               {{ s.label }}
@@ -737,8 +740,8 @@ onBeforeUnmount(() => {
           <div v-if="m.role === 'assistant'" class="oc-avatar assistant">{{ personaChar }}</div>
           <div class="oc-message">
             <div class="oc-meta">
-              <span class="oc-author">{{ m.role === 'user' ? '你' : personaName }}</span>
-              <span v-if="m.streaming" class="oc-working">思考中 · {{ workingSeconds }}s</span>
+              <span class="oc-author">{{ m.role === 'user' ? t('chat.you') : personaName }}</span>
+              <span v-if="m.streaming" class="oc-working">{{ t('chat.thinking', { s: workingSeconds }) }}</span>
               <span v-else class="oc-time">{{ formatTime(m.ts) }}</span>
               <span v-if="m.role === 'assistant' && providerLabel(m)" class="msg-badge">{{ providerLabel(m) }}</span>
             </div>
@@ -756,19 +759,19 @@ onBeforeUnmount(() => {
                 </button>
                 <div v-if="expandedActivities[a.id]" class="oc-activity-body">
                   <div v-if="a.arguments" class="oc-activity-section">
-                    <label>参数</label>
+                    <label>{{ t('chat.args') }}</label>
                     <pre>{{ prettyActivity(a.arguments) }}</pre>
                   </div>
                   <div v-if="a.result" class="oc-activity-section">
-                    <label>结果</label>
+                    <label>{{ t('chat.result') }}</label>
                     <pre>{{ a.result }}</pre>
                   </div>
                   <div v-if="a.error" class="oc-activity-section error">
-                    <label>错误</label>
+                    <label>{{ t('chat.error') }}</label>
                     <pre>{{ a.error }}</pre>
                   </div>
                   <div v-if="!a.arguments && !a.result && !a.error" class="oc-activity-section">
-                    <label>状态</label>
+                    <label>{{ t('chat.status') }}</label>
                     <pre>{{ activityStatus(a) }}</pre>
                   </div>
                 </div>
@@ -795,22 +798,22 @@ onBeforeUnmount(() => {
             <div v-if="m.error" class="msg-error">{{ m.error }}</div>
             <div v-if="m.text && !m.error" class="oc-actions">
               <button class="oc-action" @click="copyMessage(m.text, m.id)">
-                {{ copiedId === m.id ? '已复制' : '复制' }}
+                {{ copiedId === m.id ? t('chat.copied') : t('chat.copy') }}
               </button>
               <button v-if="m.role === 'assistant'" class="oc-action" @click="speakMessage(m)">
-                {{ speakingId === m.id ? '停止' : '朗读' }}
+                {{ speakingId === m.id ? t('chat.stop') : t('chat.speak') }}
               </button>
             </div>
           </div>
-          <div v-if="m.role === 'user'" class="oc-avatar user">你</div>
+          <div v-if="m.role === 'user'" class="oc-avatar user">{{ t('chat.you') }}</div>
         </div>
       </div>
 
-      <button v-if="!stickToBottom" class="oc-jump" @click="scrollToBottom('smooth')">↓ 回到底部</button>
+      <button v-if="!stickToBottom" class="oc-jump" @click="scrollToBottom('smooth')">{{ t('chat.jumpBottom') }}</button>
 
       <div class="oc-composer-wrap">
         <div v-if="slashOpen" ref="slashEl" class="oc-slash">
-          <div class="oc-slash-title">{{ slashMode?.kind === 'skill' ? '选择技能' : '命令' }}</div>
+          <div class="oc-slash-title">{{ slashMode?.kind === 'skill' ? t('chat.selectSkill') : t('chat.commands') }}</div>
           <button
             v-for="(item, idx) in slashItems"
             :key="item.label"
@@ -832,7 +835,7 @@ onBeforeUnmount(() => {
               <span class="oc-pending-name">{{ a.name }}</span>
               <span class="oc-pending-size">{{ formatSize(a.size) }}</span>
             </div>
-            <button class="oc-pending-remove" title="移除附件" @click="removeAttachment(a.id)">×</button>
+            <button class="oc-pending-remove" :title="t('chat.removeAttachment')" @click="removeAttachment(a.id)">×</button>
           </div>
           <div v-if="attachError" class="oc-attach-error">{{ attachError }}</div>
         </div>
@@ -840,21 +843,21 @@ onBeforeUnmount(() => {
         <input ref="fileInputEl" type="file" multiple style="display: none" @change="onFileChange" />
 
         <div class="oc-composer">
-          <button class="oc-icon-btn oc-attach" title="添加图片/文件（也可拖拽或粘贴）" @click="openFilePicker">附</button>
+          <button class="oc-icon-btn oc-attach" :title="t('chat.attachTitle')" @click="openFilePicker">{{ t('chat.attach') }}</button>
           <button
             class="oc-icon-btn oc-voice"
             :class="{ on: store.ui.listening }"
-            :title="store.ui.listening ? '正在聆听…点击取消' : '语音输入（最长 60 秒）'"
+            :title="store.ui.listening ? t('chat.listeningTitle') : t('chat.micTitle')"
             @click="toggleVoiceInput"
           >
-            {{ store.ui.listening ? '听' : '话' }}
+            {{ store.ui.listening ? t('chat.listening') : t('chat.mic') }}
           </button>
           <textarea
             ref="inputEl"
             v-model="store.chat.draft"
             class="oc-input"
             rows="1"
-            :placeholder="`给${personaName}发消息… 输入 / 查看命令`"
+            :placeholder="t('chat.inputPlaceholder', { name: personaName })"
             :disabled="store.ui.busy"
             @input="onInput"
             @keydown="onKeydown"
@@ -865,14 +868,14 @@ onBeforeUnmount(() => {
           <button
             class="oc-send"
             :disabled="store.ui.busy || (!store.chat.draft.trim() && pendingAttachments.length === 0)"
-            title="发送（Enter）"
+            :title="t('chat.send')"
             @click="submit"
           >
             ↑
           </button>
         </div>
         <div class="oc-hint">
-          <span>/ 命令 · Shift+Enter 换行 · 可拖拽/粘贴附件</span>
+          <span>{{ t('chat.composerHint') }}</span>
           <span>{{ store.chat.draft.length }}</span>
         </div>
       </div>

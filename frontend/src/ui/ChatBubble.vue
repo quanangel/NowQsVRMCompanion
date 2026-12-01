@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { lastAssistant, store } from '../stores/app'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const dismissed = ref(0)
 const current = computed(() => {
@@ -16,8 +19,8 @@ function dismiss() {
 }
 
 const providerLabel = computed(() => {
-  if (current.value?.kind === 'cloud') return '云端'
-  if (current.value?.provider) return '本地'
+  if (current.value?.kind === 'cloud') return t('chat.cloud')
+  if (current.value?.provider) return t('chat.local')
   return ''
 })
 </script>
@@ -29,7 +32,7 @@ const providerLabel = computed(() => {
       <span v-if="current.streaming" class="bubble-cursor">▍</span>
       <span class="bubble-text">{{ current.text }}</span>
       <span v-if="current.error" class="bubble-error">{{ current.error }}</span>
-      <button class="bubble-close" title="关闭" @click="dismiss">×</button>
+      <button class="bubble-close" :title="t('common.close')" @click="dismiss">×</button>
     </div>
   </Transition>
 </template>

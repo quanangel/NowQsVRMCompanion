@@ -1716,6 +1716,14 @@ select option {
   gap: 2px;
 }
 
+/* 翻译面板动作按钮：英文文案（Read/Copy）比单字宽，自适应宽度 */
+.tr-actions .icon-btn {
+  width: auto;
+  min-width: 24px;
+  padding: 0 5px;
+  font-size: 12px;
+}
+
 .tr-source {
   padding: 8px 10px 4px;
   color: #9aa3ba;

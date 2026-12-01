@@ -4,6 +4,9 @@ import { Events } from '@wailsio/runtime'
 import * as PluginService from '../../bindings/nowqsvrmcompanion/pluginservice'
 import * as WindowService from '../../bindings/nowqsvrmcompanion/windowservice'
 import type { PluginInfo } from '../../bindings/nowqsvrmcompanion/models'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const plugins = ref<PluginInfo[]>([])
 const pluginError = ref('')
@@ -24,7 +27,7 @@ async function loadPlugins(refresh = false) {
   try {
     plugins.value = (refresh ? await PluginService.Reload() : await PluginService.ListPlugins()) ?? []
   } catch (e) {
-    pluginError.value = `读取插件失败：${e}`
+    pluginError.value = t('plugins.readFailed', { err: e })
   }
 }
 
@@ -32,7 +35,7 @@ async function openPluginSettings(p: PluginInfo) {
   try {
     await WindowService.ShowPluginSettings(p.id, p.name)
   } catch (e) {
-    pluginError.value = `打开插件设置失败：${e}`
+    pluginError.value = t('plugins.openSettingsFailed', { err: e })
   }
 }
 
@@ -40,7 +43,7 @@ async function openPluginPanel(p: PluginInfo) {
   try {
     await PluginService.OpenPanel(p.id)
   } catch (e) {
-    pluginError.value = `打开插件面板失败：${e}`
+    pluginError.value = t('plugins.openPanelFailed', { err: e })
   }
 }
 
@@ -84,9 +87,9 @@ async function installPluginZip(e: Event) {
     }
     const id = await PluginService.InstallZipBase64(file.name, btoa(bin))
     await loadPlugins(true)
-    flash(`已安装插件：${id}`)
+    flash(t('plugins.installed', { id }))
   } catch (err) {
-    pluginError.value = `安装失败：${err}`
+    pluginError.value = t('common.installFailed', { err })
   } finally {
     busy.value = false
   }
@@ -109,26 +112,24 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="sec">
-    <h3>插件</h3>
+    <h3>{{ t('plugins.section') }}</h3>
     <div v-if="note" class="settings-note">{{ note }}</div>
     <div class="row">
       <label class="check">
         <input type="checkbox" v-model="toolsEnabled" :disabled="busy" @change="saveToolsEnabled" />
-        启用 LLM 工具调用
+        {{ t('plugins.toolsEnabled') }}
       </label>
-      <span class="hint">开启后插件命令可由模型自动调用（非流式；模型需支持 tools，90 秒无响应会自动回退普通对话）</span>
+      <span class="hint">{{ t('plugins.toolsHint') }}</span>
     </div>
     <div class="row">
-      <button class="mini-btn" :disabled="busy" @click="loadPlugins(true)">刷新</button>
-      <button class="mini-btn" :disabled="busy" @click="openPluginsDir">打开目录</button>
+      <button class="mini-btn" :disabled="busy" @click="loadPlugins(true)">{{ t('settings.refresh') }}</button>
+      <button class="mini-btn" :disabled="busy" @click="openPluginsDir">{{ t('common.openDir') }}</button>
       <label class="mini-btn" :style="{ opacity: busy ? 0.5 : 1 }">
-        安装 zip
+        {{ t('common.installZip') }}
         <input type="file" accept=".zip" style="display: none" :disabled="busy" @change="installPluginZip" />
       </label>
     </div>
-    <div v-if="plugins.length === 0" class="hint">
-      暂无插件。目录：%APPDATA%\NowQsVRMCompanion\plugins\&lt;id&gt;\manifest.json
-    </div>
+    <div v-if="plugins.length === 0" class="hint">{{ t('plugins.empty') }}</div>
     <div v-for="p in plugins" :key="p.id" class="plugin-card">
       <div class="provider-item" :class="{ on: p.enabled }">
         <label class="check">
@@ -142,16 +143,14 @@ onBeforeUnmount(() => {
           <span class="p-fb">v{{ p.version }}</span>
         </label>
         <span class="p-fb plugin-commands">{{ (p.commands ?? []).map((c) => '/' + c.name).join(' ') }}</span>
-        <button v-if="p.panel" class="mini-btn" :disabled="busy" @click="openPluginPanel(p)">面板</button>
-        <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="openPluginSettings(p)">设置</button>
+        <button v-if="p.panel" class="mini-btn" :disabled="busy" @click="openPluginPanel(p)">{{ t('plugins.panel') }}</button>
+        <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="openPluginSettings(p)">{{ t('plugins.settings') }}</button>
       </div>
     </div>
     <div v-if="pluginError" class="hint" style="color: #ffb4b4">{{ pluginError }}</div>
     <div v-for="p in plugins.filter((x) => x.error)" :key="p.id + '-err'" class="hint" style="color: #ffb4b4">
-      {{ p.name || p.id }}：{{ p.error }}
+      {{ t('common.itemError', { name: p.name || p.id, err: p.error }) }}
     </div>
-    <div class="hint">
-      插件以独立进程运行；每个插件在主界面最多显示 1 个按钮（默认隐藏），可在插件「设置」中开启并绑定快捷键；命令可在对话输入 /命令 或命令面板（Ctrl+Shift+Space）执行
-    </div>
+    <div class="hint">{{ t('plugins.footerHint') }}</div>
   </section>
 </template>

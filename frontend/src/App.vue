@@ -13,6 +13,7 @@ import { setStage } from './three/current'
 import { playWav, stopPlayback } from './voice/player'
 import Toolbar from './ui/Toolbar.vue'
 import ChatBubble from './ui/ChatBubble.vue'
+import { t } from './i18n'
 
 const WIN_W = 400
 const WIN_H = 640
@@ -110,7 +111,7 @@ async function bootstrap() {
       const statuses = (await ShortcutService.LastShortcutStatuses()) ?? []
       const failed = statuses.filter((s) => !s.ok)
       if (failed.length > 0) {
-        store.hint = `快捷键被占用：${failed.map((s) => `${s.accelerator}`).join('、')}（可在 设置 → 快捷键 修改）`
+        store.hint = t('main.shortcutOccupied', { list: failed.map((s) => s.accelerator).join(', ') })
       }
     } catch {
       /* ignore */
@@ -122,7 +123,7 @@ async function bootstrap() {
     if (store.config.modelPath) {
       await loadAvatar(store.config.modelPath)
     } else {
-      store.hint = '把 .vrm 模型放入 models 目录（设置 → 模型 → 目录），刷新后即可加载'
+      store.hint = t('main.noModel')
     }
   } catch (e) {
     store.stageError = e instanceof Error ? e.message : String(e)
@@ -223,9 +224,10 @@ onMounted(() => {
     void Events.Emit('chat:voice-input', {})
   }))
   unsubs.push(Events.On('llm:fallback', () => {
-    store.hint = '工具调用超时，已回退普通对话'
+    const msg = t('main.toolFallback')
+    store.hint = msg
     window.setTimeout(() => {
-      if (store.hint === '工具调用超时，已回退普通对话') store.hint = ''
+      if (store.hint === msg) store.hint = ''
     }, 4000)
   }))
   unsubs.push(Events.On('ui:plugin-toast', (ev) => {
@@ -241,17 +243,19 @@ onMounted(() => {
       try {
         const text = ((await ClipboardService.GetText()) ?? '').trim()
         if (!text) {
-          store.hint = '剪贴板为空'
+          const msg = t('main.clipEmpty')
+          store.hint = msg
           window.setTimeout(() => {
-            if (store.hint === '剪贴板为空') store.hint = ''
+            if (store.hint === msg) store.hint = ''
           }, 3000)
           return
         }
         await WindowService.RequestTranslate(text)
       } catch {
-        store.hint = '读取剪贴板失败'
+        const msg = t('main.clipReadFailed')
+        store.hint = msg
         window.setTimeout(() => {
-          if (store.hint === '读取剪贴板失败') store.hint = ''
+          if (store.hint === msg) store.hint = ''
         }, 3000)
       }
     })()

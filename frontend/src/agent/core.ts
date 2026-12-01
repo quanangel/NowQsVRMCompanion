@@ -13,6 +13,7 @@ import * as PluginService from '../../bindings/nowqsvrmcompanion/pluginservice'
 import * as SkillService from '../../bindings/nowqsvrmcompanion/skillservice'
 import * as WebSearchService from '../../bindings/nowqsvrmcompanion/websearchservice'
 import { saveHistory } from '../history'
+import { t } from '../i18n'
 
 const HISTORY_LIMIT = 20
 // 历史总字符预算（约 8-12k tokens），配合 Ollama num_ctx=16384 留出人设/工具/当前消息余量。
@@ -55,7 +56,7 @@ function applyToolEvent(msg: ChatMessageView, e: ToolActivityEvent) {
 }
 
 function flashSkill(name: string) {
-  const hint = `已加载技能：${name}`
+  const hint = t('agent.skillLoaded', { name })
   store.hint = hint
   window.setTimeout(() => {
     if (store.hint === hint) store.hint = ''
@@ -72,18 +73,18 @@ async function showSkills(): Promise<void> {
   try {
     const list = (await SkillService.ListSkills()) ?? []
     if (list.length === 0) {
-      replyAssistant('暂无已安装技能。请在 设置 → 技能 中安装 zip，或把含 SKILL.md 的目录放入 %APPDATA%\\NowQsVRMCompanion\\skills\\。')
+      replyAssistant(t('agent.noSkills'))
       return
     }
     const lines = list.map((s) => {
       const state = s.enabled ? '✅' : '⛔'
-      const desc = s.description ? `：${s.description}` : ''
+      const desc = s.description ? t('agent.descSep') + s.description : ''
       return `${state} /skill ${s.id} — ${s.name}${desc}`
     })
-    const current = activeSkillName ? `\n当前技能：${activeSkillName}（/skill off 关闭）` : ''
-    replyAssistant(`可用技能：\n${lines.join('\n')}${current}\n\n用法：/skill <id> [请求]；/skill off 关闭当前技能`)
+    const current = activeSkillName ? t('agent.currentSkill', { name: activeSkillName }) : ''
+    replyAssistant(t('agent.skillsList', { lines: lines.join('\n'), current }))
   } catch (e) {
-    replyAssistant(`读取技能失败：${e instanceof Error ? e.message : String(e)}`)
+    replyAssistant(t('agent.skillsReadFailed', { err: e instanceof Error ? e.message : String(e) }))
   }
 }
 
@@ -117,15 +118,15 @@ function toHistory(): Message[] {
     let content = m.text
     const attachText = (m.attachments ?? [])
       .filter((a) => a.text)
-      .map((a) => `[附件 ${a.name}]\n${a.text}`)
+      .map((a) => t('agent.attachText', { name: a.name }) + '\n' + a.text)
       .join('\n\n')
     if (attachText) content += (content ? '\n\n' : '') + attachText
     const imageNames = (m.attachments ?? []).filter((a) => a.dataUrl).map((a) => a.name)
-    if (imageNames.length) content += (content ? '\n' : '') + `[图片附件：${imageNames.join(', ')}]`
+    if (imageNames.length) content += (content ? '\n' : '') + t('agent.attachImageList', { names: imageNames.join(', ') })
     if (content.length > budget) {
       if (out.length > 0) break
       // 最新一条单独就超预算：按码点截断，避免切碎多字节字符。
-      content = Array.from(content).slice(0, budget).join('') + '…（历史内容过长，已截断）'
+      content = Array.from(content).slice(0, budget).join('') + t('agent.truncated')
     }
     budget -= content.length
     const images = imageByMessage.get(m.id)
@@ -140,9 +141,9 @@ function attachmentContext(attachments: ChatAttachment[]): string {
   const parts: string[] = []
   for (const a of attachments) {
     if (a.text) {
-      parts.push(`--- 附件：${a.name} ---\n${a.text}`)
+      parts.push(t('agent.attachFile', { name: a.name }) + '\n' + a.text)
     } else if (!a.dataUrl) {
-      parts.push(`[附件：${a.name}（${a.type || '未知类型'}，${a.size} 字节）]`)
+      parts.push(t('agent.attachBinary', { name: a.name, type: a.type || t('agent.unknownType'), size: a.size }))
     }
   }
   return parts.join('\n\n')
@@ -174,7 +175,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
     if (name === 'off' || name === 'clear' || name === '关闭') {
       activeSkillPrompt = ''
       activeSkillName = ''
-      replyAssistant('已关闭当前技能。')
+      replyAssistant(t('agent.skillOff'))
       store.ui.busy = false
       return
     }
@@ -185,13 +186,13 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
       skillPrompt = activeSkillPrompt
       activatedSkill = name
     } catch (e) {
-      replyAssistant(`技能加载失败：${e instanceof Error ? e.message : String(e)}`)
+      replyAssistant(t('agent.skillLoadFailed', { err: e instanceof Error ? e.message : String(e) }))
       store.ui.busy = false
       return
     }
     flashSkill(name)
     if (!request) {
-      replyAssistant(`已启用技能「${name}」。直接说出你的请求即可，发送 /skill off 可关闭。`)
+      replyAssistant(t('agent.skillEnabled', { name }))
       store.ui.busy = false
       return
     }
@@ -201,21 +202,21 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
   if (text === '/search' || text.startsWith('/search ')) {
     const query = text.slice(7).trim()
     if (!query) {
-      replyAssistant('用法：/search 关键词')
+      replyAssistant(t('agent.searchUsage'))
       store.ui.busy = false
       return
     }
     try {
       const results = (await WebSearchService.Search(query, 5)) ?? []
       if (results.length === 0) {
-        replyAssistant('没有找到相关结果，换个关键词试试。')
+        replyAssistant(t('agent.searchNone'))
         store.ui.busy = false
         return
       }
       const lines = results.map((r, i) => `${i + 1}. [${r.title}](${r.url})\n   ${r.snippet}`)
-      replyAssistant(`联网搜索：${query}\n\n${lines.join('\n\n')}`)
+      replyAssistant(t('agent.searchHeader', { query }) + '\n\n' + lines.join('\n\n'))
     } catch (e) {
-      replyAssistant(`搜索失败：${e instanceof Error ? e.message : String(e)}`)
+      replyAssistant(t('agent.searchFailed', { err: e instanceof Error ? e.message : String(e) }))
     }
     store.ui.busy = false
     return
@@ -227,7 +228,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
       try {
         await WindowService.RequestTranslate(payload)
       } catch {
-        store.hint = '翻译窗口打开失败'
+        store.hint = t('agent.translateOpenFailed')
       }
     }
     store.ui.busy = false
@@ -251,7 +252,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
     let ok = false
     try {
       const res = await PluginService.InvokeCommand(name, args)
-      const out = (res?.text ?? '').trim() || '（插件无输出）'
+      const out = (res?.text ?? '').trim() || t('agent.pluginNoOutput')
       msg.text = out
       activity.status = 'done'
       activity.result = out
@@ -263,7 +264,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
       ok = true
     } catch (e) {
       const failure = e instanceof Error ? e.message : String(e)
-      msg.text = `插件命令失败：${failure}`
+      msg.text = t('toolbar.pluginFailed', { err: failure })
       msg.error = failure
       activity.status = 'error'
       activity.error = failure
@@ -287,7 +288,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
       id: `skill-${Date.now()}`,
       kind: 'skill',
       name: activatedSkill,
-      result: '已加载技能说明到系统提示',
+      result: t('agent.skillActivityResult'),
       status: 'done',
       startedAt: Date.now(),
       durationMs: 0,
@@ -301,7 +302,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
   const attachContext = attachmentContext(attachments)
   if (attachContext) outgoing = outgoing ? `${outgoing}\n\n${attachContext}` : attachContext
   const images = attachments.filter((a) => a.dataUrl).map((a) => a.dataUrl as string)
-  if (!outgoing && images.length > 0) outgoing = '请直接描述附件图片的内容。'
+  if (!outgoing && images.length > 0) outgoing = t('agent.imageOnlyPrompt')
   try {
     const revised = await PluginService.BeforeSend(text)
     if (revised && revised.trim()) outgoing = revised
@@ -362,7 +363,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
     store.ui.busy = false
     msg.streaming = false
     if (!msg.text.trim()) {
-      msg.text = msg.error ? '（连接失败）' : '……'
+      msg.text = msg.error ? t('agent.connFailed') : '……'
     }
     void Events.Emit('ui:chat-reply', { text: msg.text, kind: msg.kind, provider: msg.provider })
     void saveHistory()

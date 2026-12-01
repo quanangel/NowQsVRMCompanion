@@ -7,6 +7,7 @@ import * as PluginService from '../bindings/nowqsvrmcompanion/pluginservice'
 import * as ClipboardService from '../bindings/nowqsvrmcompanion/clipboardservice'
 import * as SearchService from '../bindings/nowqsvrmcompanion/searchservice'
 import type { PluginCommandEntry, PluginInfo, SearchItem } from '../bindings/nowqsvrmcompanion/models'
+import { useI18n } from 'vue-i18n'
 
 interface PaletteItem {
   id: string
@@ -20,6 +21,8 @@ interface PaletteItem {
 
 const RECENT_KEY = 'vrc.palette.recent'
 const MAX_RESULTS = 30
+
+const { t } = useI18n()
 
 const query = ref('')
 const selected = ref(0)
@@ -71,44 +74,44 @@ function clearRecent() {
   }
 }
 
-const builtins: PaletteItem[] = [
+const builtins = computed<PaletteItem[]>(() => [
   {
     id: 'builtin.chat',
-    title: '打开对话',
-    subtitle: '聊天 / 语音输入',
-    group: '命令',
+    title: t('palette.chat'),
+    subtitle: t('palette.chatSub'),
+    group: 'command',
     keywords: ['chat', 'duihua', 'liaotian', 'dh', 'lt', '聊天'],
     run: () => WindowService.ShowChat(),
   },
   {
     id: 'builtin.translate',
-    title: '打开翻译',
-    subtitle: '翻译面板',
-    group: '命令',
+    title: t('palette.translate'),
+    subtitle: t('palette.translateSub'),
+    group: 'command',
     keywords: ['translate', 'fanyi', 'fy', '翻译'],
     run: () => WindowService.ShowTranslate(),
   },
   {
     id: 'builtin.settings',
-    title: '打开设置',
-    subtitle: '模型 / 语音 / 快捷键 / 插件',
-    group: '命令',
+    title: t('palette.settings'),
+    subtitle: t('palette.settingsSub'),
+    group: 'command',
     keywords: ['settings', 'shezhi', 'sz', '设置'],
     run: () => WindowService.ShowSettings(),
   },
   {
     id: 'builtin.toggleVisible',
-    title: '显示 / 隐藏角色',
-    subtitle: '主窗口显隐',
-    group: '命令',
+    title: t('palette.toggleVisible'),
+    subtitle: t('palette.toggleVisibleSub'),
+    group: 'command',
     keywords: ['hide', 'show', 'yincang', 'yc', '显示', '隐藏'],
     run: () => WindowService.ToggleVisible(),
   },
   {
     id: 'builtin.clickThrough',
-    title: '切换鼠标穿透',
-    subtitle: '穿透开 / 关',
-    group: '命令',
+    title: t('palette.clickThrough'),
+    subtitle: t('palette.clickThroughSub'),
+    group: 'command',
     keywords: ['clickthrough', 'chuangtou', 'ct', '穿透'],
     run: async () => {
       const on = await WindowService.IsClickThrough()
@@ -118,9 +121,9 @@ const builtins: PaletteItem[] = [
   },
   {
     id: 'builtin.nap',
-    title: '预览打盹',
-    subtitle: '演示空闲打盹 9 秒',
-    group: '角色',
+    title: t('palette.nap'),
+    subtitle: t('palette.napSub'),
+    group: 'avatar',
     keywords: ['nap', 'dadu', 'dz', '打盹'],
     run: () => {
       void Events.Emit('companion:nap-preview', {})
@@ -128,9 +131,9 @@ const builtins: PaletteItem[] = [
   },
   {
     id: 'builtin.voice',
-    title: '语音输入',
-    subtitle: '开始录音（对话窗口）',
-    group: '命令',
+    title: t('palette.voice'),
+    subtitle: t('palette.voiceSub'),
+    group: 'command',
     keywords: ['voice', 'yuyin', 'yy', '语音'],
     run: async () => {
       await WindowService.ShowChat()
@@ -139,9 +142,9 @@ const builtins: PaletteItem[] = [
   },
   {
     id: 'builtin.reloadModel',
-    title: '重新加载模型',
-    subtitle: '当前 VRM 重新载入',
-    group: '角色',
+    title: t('palette.reloadModel'),
+    subtitle: t('palette.reloadModelSub'),
+    group: 'avatar',
     keywords: ['reload', 'model', 'chongzai', 'cz', '模型'],
     run: () => {
       void Events.Emit('ui:reload-model', {})
@@ -149,9 +152,9 @@ const builtins: PaletteItem[] = [
   },
   {
     id: 'builtin.resetView',
-    title: '重置视角',
-    subtitle: '大小 100% / 水平 0° / 垂直 0°',
-    group: '角色',
+    title: t('palette.resetView'),
+    subtitle: t('palette.resetViewSub'),
+    group: 'avatar',
     keywords: ['view', 'reset', 'shijiao', 'sj', '视角'],
     run: async () => {
       await ConfigService.SaveView({ scale: 1, yaw: 0, pitch: 0 })
@@ -160,25 +163,25 @@ const builtins: PaletteItem[] = [
   },
   {
     id: 'builtin.modelsDir',
-    title: '打开模型目录',
-    subtitle: '放入 .vrm 后可刷新',
-    group: '系统',
+    title: t('palette.modelsDir'),
+    subtitle: t('palette.modelsDirSub'),
+    group: 'system',
     keywords: ['models', 'moxing', 'mx', '模型目录'],
     run: () => ConfigService.OpenModelsDir(),
   },
   {
     id: 'builtin.pluginsDir',
-    title: '打开插件目录',
-    subtitle: '插件清单与文件',
-    group: '系统',
+    title: t('palette.pluginsDir'),
+    subtitle: t('palette.pluginsDirSub'),
+    group: 'system',
     keywords: ['plugins', 'chajian', 'cj', '插件'],
     run: () => PluginService.OpenPluginsDir(),
   },
   {
     id: 'builtin.clearRecent',
-    title: '清空最近使用',
-    subtitle: '命令面板历史记录（仅本地）',
-    group: '系统',
+    title: t('palette.clearRecent'),
+    subtitle: t('palette.clearRecentSub'),
+    group: 'system',
     keywords: ['clear', 'qingkong', 'qk', '最近'],
     keepOpen: true,
     run: () => {
@@ -187,14 +190,14 @@ const builtins: PaletteItem[] = [
       selected.value = 0
     },
   },
-]
+])
 
 const pluginItems = computed<PaletteItem[]>(() =>
   pluginCommands.value.map((c) => ({
     id: `plugin:${c.pluginId}:${c.name}`,
     title: c.usage || `/${c.name}`,
     subtitle: `${c.pluginName}${c.description ? ' · ' + c.description : ''}`,
-    group: '插件',
+    group: 'plugin',
     keywords: [c.name, c.pluginName],
     run: async (args: string) => {
       const res = await PluginService.InvokeCommand(c.name, args)
@@ -207,14 +210,14 @@ const pluginItems = computed<PaletteItem[]>(() =>
   })),
 )
 
-const all = computed<PaletteItem[]>(() => [...builtins, ...clipboardItems.value, ...panelItems.value, ...pluginItems.value])
+const all = computed<PaletteItem[]>(() => [...builtins.value, ...clipboardItems.value, ...panelItems.value, ...pluginItems.value])
 
 const panelItems = computed<PaletteItem[]>(() =>
   pluginPanels.value.map((p) => ({
     id: `panel:${p.id}`,
-    title: `打开「${p.panel?.title ?? p.name}」`,
-    subtitle: `${p.name} · 插件面板`,
-    group: '插件',
+    title: t('palette.openPanel', { name: p.panel?.title ?? p.name }),
+    subtitle: t('palette.panelSub', { name: p.name }),
+    group: 'plugin',
     keywords: [p.panel?.title ?? p.name, p.name, 'panel', 'mianban', '面板'],
     run: async () => {
       await PluginService.OpenPanel(p.id)
@@ -229,9 +232,9 @@ const clipboardItems = computed<PaletteItem[]>(() => {
   return [
     {
       id: 'clip.translate',
-      title: '翻译剪贴板',
+      title: t('palette.clipTranslate'),
       subtitle: preview,
-      group: '剪贴板',
+      group: 'clipboard',
       keywords: ['clipboard', 'jianqieban', 'jqb', 'fanyi', '剪贴板'],
       run: async () => {
         await WindowService.RequestTranslate(text)
@@ -239,9 +242,9 @@ const clipboardItems = computed<PaletteItem[]>(() => {
     },
     {
       id: 'clip.toChat',
-      title: '剪贴板粘贴到对话',
+      title: t('palette.clipToChat'),
       subtitle: preview,
-      group: '剪贴板',
+      group: 'clipboard',
       keywords: ['paste', 'zhantie', 'jt', 'jianqieban', '剪贴板'],
       run: async () => {
         await WindowService.ShowChat()
@@ -324,8 +327,8 @@ const calcItem = computed<PaletteItem | null>(() => {
   return {
     id: 'calc',
     title: `= ${text}`,
-    subtitle: '计算结果（Enter 复制）',
-    group: '计算',
+    subtitle: t('palette.calcSub'),
+    group: 'calc',
     keywords: [],
     keepOpen: false,
     run: async () => {
@@ -364,8 +367,8 @@ const searchPalette = computed<PaletteItem[]>(() =>
   searchItems.value.map((it) => ({
     id: `search:${it.path}`,
     title: it.title,
-    subtitle: `${it.kind === 'app' ? '应用' : '文件'} · ${it.subtitle}`,
-    group: it.kind === 'app' ? '应用' : '文件',
+    subtitle: t('palette.searchSub', { kind: t(it.kind === 'app' ? 'palette.groups.app' : 'palette.groups.file'), path: it.subtitle }),
+    group: it.kind === 'app' ? 'app' : 'file',
     keywords: [it.subtitle],
     run: async () => {
       await SearchService.OpenPath(it.path)
@@ -433,7 +436,7 @@ function commandArgs(item: PaletteItem): string {
   const q = query.value.trim()
   const firstToken = q.split(/\s+/)[0]
   const head = firstToken.replace(/^\//, '')
-  if (item.group === '插件' && head.toLowerCase() === item.keywords[0].toLowerCase()) {
+  if (item.group === 'plugin' && head.toLowerCase() === item.keywords[0].toLowerCase()) {
     // 按原始首 token（含 "/"）长度截取，避免剥掉 "/" 后少算 1 个字符。
     return q.slice(firstToken.length).trim()
   }
@@ -523,7 +526,7 @@ onBeforeUnmount(() => {
       ref="inputEl"
       v-model="query"
       class="palette-input"
-      placeholder="搜索命令 / 输入算式…（↑↓ 选择，Enter 执行，Esc 关闭）"
+      :placeholder="t('palette.placeholder')"
       spellcheck="false"
       @keydown="onKeydown"
       @compositionstart="composing = true"
@@ -531,7 +534,7 @@ onBeforeUnmount(() => {
       @input="selected = 0"
     />
     <div class="palette-list" ref="listEl">
-      <div v-if="results.length === 0" class="palette-empty">没有匹配的命令</div>
+      <div v-if="results.length === 0" class="palette-empty">{{ t('palette.empty') }}</div>
       <button
         v-for="(item, index) in results"
         :key="item.id"
@@ -540,7 +543,7 @@ onBeforeUnmount(() => {
         @mouseenter="selected = index"
         @click="execute(item)"
       >
-        <span class="palette-group">{{ item.group }}</span>
+        <span class="palette-group">{{ t('palette.groups.' + item.group) }}</span>
         <span class="palette-text">
           <span class="palette-title">{{ item.title }}</span>
           <span class="palette-sub">{{ item.subtitle }}</span>

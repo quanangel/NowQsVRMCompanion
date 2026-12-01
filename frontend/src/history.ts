@@ -2,6 +2,7 @@ import * as SessionService from '../bindings/nowqsvrmcompanion/sessionservice'
 import { store, nextMessageId } from './stores/app'
 import type { HistoryItem, Session } from '../bindings/nowqsvrmcompanion/models'
 import type { ChatActivity } from './types'
+import { t } from './i18n'
 
 function applySession(session: Session): void {
   store.chat.sessionId = session.id
@@ -100,7 +101,7 @@ export async function refreshSessions(): Promise<void> {
   }
 }
 
-export async function newSession(title = '新对话'): Promise<void> {
+export async function newSession(title = t('history.newSession')): Promise<void> {
   try {
     const session = await SessionService.Create(title)
     store.chat.sessionId = session.id

@@ -5,6 +5,9 @@ import * as PluginService from '../bindings/nowqsvrmcompanion/pluginservice'
 import * as WindowService from '../bindings/nowqsvrmcompanion/windowservice'
 import * as ConfigService from '../bindings/nowqsvrmcompanion/configservice'
 import type { PluginInfo } from '../bindings/nowqsvrmcompanion/models'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const query = new URLSearchParams(window.location.search)
 const pluginId = query.get('plugin') ?? ''
@@ -13,7 +16,7 @@ const page = query.get('page') ?? ''
 const kind = query.get('kind') ?? ''
 const itemId = query.get('id') ?? ''
 const html = ref('')
-const title = ref(page ? '插件窗口' : '插件面板')
+const title = ref(page ? t('pp.window') : t('pp.panel'))
 // 置顶按钮渲染在标题栏关闭按钮旁；状态由插件 UI 经 pin 消息声明（面板偏好持久化在插件侧）
 const pinVisible = ref(false)
 const pinOn = ref(false)
@@ -81,14 +84,14 @@ async function init() {
   } catch {
     plugin = null
   }
-  title.value = plugin?.panel?.title || plugin?.name || '插件面板'
+  title.value = plugin?.panel?.title || plugin?.name || t('pp.panel')
   // 同步 Win32 标题：WebView2 会用 document.title（空）覆盖创建时的 Title 选项，
   // 导致任务栏/冒烟按标题找窗失败；子页面经桥 title 消息同路径。
   void Window.SetTitle(title.value)
   try {
     html.value = await PluginService.ReadPanelHTML(pluginId)
   } catch (err) {
-    html.value = `<body style="color:#ffb4b4;font-family:sans-serif;padding:16px">面板加载失败：${String(err)}</body>`
+    html.value = `<body style="color:#ffb4b4;font-family:sans-serif;padding:16px">${t('pp.loadFailed', { err: String(err) })}</body>`
   }
 }
 
@@ -156,7 +159,7 @@ async function onMessage(e: MessageEvent) {
       const args = String(d.args ?? '')
       const allowed = (plugin?.commands ?? []).some((c) => c.name === name)
       if (!allowed) {
-        post({ vrc: true, type: 'result', id: d.id, error: `未声明的命令：${name}` })
+        post({ vrc: true, type: 'result', id: d.id, error: t('pp.undeclared', { name }) })
         return
       }
       try {
@@ -207,19 +210,19 @@ onBeforeUnmount(() => {
         v-if="pinVisible"
         class="icon-btn pin-btn"
         :class="{ on: pinOn }"
-        :aria-label="pinOn ? '取消置顶' : '置顶'"
-        :title="pinOn ? '取消置顶' : '置顶'"
+        :aria-label="pinOn ? t('pp.unpin') : t('pp.pin')"
+        :title="pinOn ? t('pp.unpin') : t('pp.pin')"
         @click="post({ vrc: true, type: 'pin-toggle' })"
       ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 6 3 3v1H7v-1l3-3z" /><path d="M12 14v7" /></svg></button>
       <button
         v-if="helpVisible"
         class="icon-btn help-btn"
         :class="{ on: helpOn }"
-        :aria-label="helpOn ? '隐藏说明' : '显示说明'"
-        :title="helpOn ? '隐藏说明' : '显示说明'"
+        :aria-label="helpOn ? t('pp.hideHelp') : t('pp.showHelp')"
+        :title="helpOn ? t('pp.hideHelp') : t('pp.showHelp')"
         @click="post({ vrc: true, type: 'help-toggle' })"
       ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><path d="M9.3 9a2.8 2.8 0 0 1 5.4 1c0 1.8-2.7 2.2-2.7 3.5" /><path d="M12 17h.01" /></svg></button>
-      <button class="icon-btn" title="关闭" @click="closeSelf">×</button>
+      <button class="icon-btn" :title="t('common.close')" @click="closeSelf">×</button>
     </div>
     <iframe
       ref="iframeEl"
@@ -229,6 +232,6 @@ onBeforeUnmount(() => {
       referrerpolicy="no-referrer"
       @load="onIframeLoad"
     />
-    <div v-if="page" class="plugin-grip" title="拖拽调整大小" @pointerdown="onGripDown"></div>
+    <div v-if="page" class="plugin-grip" :title="t('pp.resize')" @pointerdown="onGripDown"></div>
   </div>
 </template>

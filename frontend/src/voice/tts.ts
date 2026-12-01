@@ -15,7 +15,7 @@ export async function speak(text: string): Promise<void> {
     try {
       await VoiceService.Speak(clean)
     } catch (err) {
-      console.warn('TTS 失败:', err)
+      console.warn('TTS failed:', err)
       throw err
     } finally {
       if (my === seq) speakingPromise = null

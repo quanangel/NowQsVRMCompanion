@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import * as WindowService from '../bindings/nowqsvrmcompanion/windowservice'
 import PluginsManager from './ui/PluginsManager.vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 async function close() {
   try {
@@ -14,9 +17,9 @@ async function close() {
 <template>
   <div class="settings-window">
     <div class="settings">
-      <div class="settings-header" title="按住标题栏可拖动窗口">
-        <span class="chat-title">插件管理</span>
-        <button class="icon-btn" title="关闭" @click="close">×</button>
+      <div class="settings-header" :title="t('settings.dragHint')">
+        <span class="chat-title">{{ t('plugins.title') }}</span>
+        <button class="icon-btn" :title="t('common.close')" @click="close">×</button>
       </div>
       <div class="settings-body">
         <PluginsManager />

@@ -4,8 +4,11 @@ import { store } from '../stores/app'
 import { translateText } from '../translate/translator'
 import { speak } from '../voice/tts'
 import * as WindowService from '../../bindings/nowqsvrmcompanion/windowservice'
+import { useI18n } from 'vue-i18n'
 
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
+
+const { t } = useI18n()
 
 async function closePanel() {
   if (props.standalone) {
@@ -62,23 +65,21 @@ async function readResult() {
       @pointerdown.stop
     >
       <div class="chat-header">
-        <span class="chat-title">翻译</span>
-        <span class="chat-status">→ {{ store.translate.target || '自动' }}</span>
+        <span class="chat-title">{{ t('translate.title') }}</span>
+        <span class="chat-status">→ {{ store.translate.target || t('translate.auto') }}</span>
         <div class="tr-actions">
-          <button class="icon-btn" title="朗读译文" @click="readResult">读</button>
-          <button class="icon-btn" title="复制译文" @click="copyResult">抄</button>
-          <button class="icon-btn" title="关闭" @click="closePanel">×</button>
+          <button class="icon-btn" :title="t('translate.readTitle')" @click="readResult">{{ t('translate.read') }}</button>
+          <button class="icon-btn" :title="t('translate.copyTitle')" @click="copyResult">{{ t('translate.copy') }}</button>
+          <button class="icon-btn" :title="t('common.close')" @click="closePanel">×</button>
         </div>
       </div>
 
       <div class="chat-list translate-list">
-        <div v-if="!store.translate.source" class="chat-empty">
-          输入要翻译的文本，Enter 开始翻译
-        </div>
+        <div v-if="!store.translate.source" class="chat-empty">{{ t('translate.empty') }}</div>
         <template v-else>
           <div class="tr-source">{{ store.translate.source }}</div>
           <div class="tr-result" :class="{ empty: !store.translate.result }">
-            {{ store.translate.result || (store.translate.streaming ? '翻译中…' : '暂无译文') }}
+            {{ store.translate.result || (store.translate.streaming ? t('translate.translating') : t('translate.noResult')) }}
             <span v-if="store.translate.streaming" class="bubble-cursor">▍</span>
           </div>
           <div v-if="store.translate.error" class="tr-error">{{ store.translate.error }}</div>
@@ -91,7 +92,7 @@ async function readResult() {
           v-model="store.translate.draft"
           class="chat-input"
           rows="1"
-          placeholder="输入文本，Enter 翻译（Shift+Enter 换行）"
+          :placeholder="t('translate.placeholder')"
           :disabled="store.translate.streaming"
           @keydown="onKeydown"
         />
@@ -100,7 +101,7 @@ async function readResult() {
           :disabled="store.translate.streaming || !store.translate.draft.trim()"
           @click="submit"
         >
-          翻译
+          {{ t('translate.submit') }}
         </button>
       </div>
     </div>

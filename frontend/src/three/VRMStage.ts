@@ -6,6 +6,7 @@ import { ExpressionCtrl } from './ExpressionCtrl'
 import { IdleDriver } from './IdleDriver'
 import { MotionPlayer } from './MotionPlayer'
 import { LipSync } from './LipSync'
+import { t } from '../i18n'
 
 const TARGET_FPS = 30
 
@@ -70,7 +71,7 @@ export class VRMStage {
     })
     const vrm = gltf.userData.vrm as VRM | undefined
     if (!vrm) {
-      throw new Error('不是有效的 VRM 模型')
+      throw new Error(t('main.invalidVrm'))
     }
 
     VRMUtils.removeUnnecessaryVertices(gltf.scene)

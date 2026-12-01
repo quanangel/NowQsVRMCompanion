@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 // 带全量候选菜单的文本输入：datalist 会按输入框已有内容过滤候选
 // （预填当前值时下拉只剩匹配项），故用自定义菜单展示全部选项，同时保留自由文本。
@@ -12,8 +13,10 @@ withDefaults(
     loading?: boolean
     emptyText?: string
   }>(),
-  { disabled: false, placeholder: '', loading: false, emptyText: '暂无候选' },
+  { disabled: false, placeholder: '', loading: false, emptyText: '' },
 )
+
+const { t } = useI18n()
 
 const emit = defineEmits<{
   (e: 'update:modelValue', v: string): void
@@ -63,12 +66,12 @@ function onInput(e: Event) {
     <button
       class="mini-btn picker-toggle"
       :disabled="disabled"
-      :title="loading ? '正在加载候选列表…' : '展开候选列表'"
+      :title="loading ? t('suggest.loadingTitle') : t('suggest.expandTitle')"
       @click="toggle"
     >▾</button>
     <div v-if="open" class="model-menu">
-      <div v-if="loading" class="model-menu-empty">加载中…</div>
-      <div v-else-if="options.length === 0" class="model-menu-empty">{{ emptyText }}</div>
+      <div v-if="loading" class="model-menu-empty">{{ t('suggest.loading') }}</div>
+      <div v-else-if="options.length === 0" class="model-menu-empty">{{ emptyText || t('suggest.empty') }}</div>
       <button
         v-for="o in options"
         :key="o"

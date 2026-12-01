@@ -25,7 +25,7 @@ const ASR_MODELS = ['whisper-1', 'FunAudioLLM/SenseVoiceSmall', 'gpt-4o-mini-tra
 
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 
 const busy = ref(false)
 const note = ref('')
@@ -41,11 +41,11 @@ const apiKeyInput = ref('')
 // 分类页签：每页只展示本类节，避免十几节排成一条长滚动列
 const tab = ref<'llm' | 'voice' | 'avatar' | 'persona' | 'general'>('llm')
 const tabs = [
-  { id: 'llm', label: '模型' },
-  { id: 'voice', label: '语音' },
-  { id: 'avatar', label: '形象' },
-  { id: 'persona', label: '人设' },
-  { id: 'general', label: '通用' },
+  { id: 'llm', label: 'settings.tabs.llm' },
+  { id: 'voice', label: 'settings.tabs.voice' },
+  { id: 'avatar', label: 'settings.tabs.avatar' },
+  { id: 'persona', label: 'settings.tabs.persona' },
+  { id: 'general', label: 'settings.tabs.general' },
 ] as const
 const bodyEl = ref<HTMLElement | null>(null)
 watch(tab, () => {
@@ -137,12 +137,12 @@ async function testAsr() {
   try {
     if (store.config.voice.asrProvider === 'openai') {
       const session = await startRecording(10000)
-      flash('录音中…（5 秒）')
+      flash(t('settings.flash.recording'))
       await new Promise((r) => window.setTimeout(r, 5000))
       stopRecording()
       const rec = await session.done
       if (!rec) {
-        flash('未录到声音')
+        flash(t('settings.flash.noAudio'))
         return
       }
       const text = await AsrService.TranscribeCloud({
@@ -152,13 +152,13 @@ async function testAsr() {
         model: store.config.voice.asrModel,
         language: store.config.voice.asrLanguage,
       })
-      flash(text.trim() ? `识别：${text}` : '未识别到语音')
+      flash(text.trim() ? t('settings.flash.recognized', { text }) : t('settings.flash.noSpeech'))
       return
     }
     const text = await AsrService.Listen(8)
-    flash(text.trim() ? `识别：${text}` : '未识别到语音')
+    flash(text.trim() ? t('settings.flash.recognized', { text }) : t('settings.flash.noSpeech'))
   } catch (e) {
-    flash(`识别失败：${e}`)
+    flash(t('settings.flash.asrFailed', { err: e }))
   } finally {
     busy.value = false
   }
@@ -175,10 +175,10 @@ function voicevoxLabel(s: VoicevoxStyleInfo): string {
 async function saveWebSearchEnabled() {
   try {
     await WebSearchService.SetEnabled(webSearchEnabled.value)
-    flash(webSearchEnabled.value ? '已开启联网搜索' : '已关闭联网搜索')
+    flash(webSearchEnabled.value ? t('settings.flash.webSearchOn') : t('settings.flash.webSearchOff'))
   } catch (e) {
     webSearchEnabled.value = !webSearchEnabled.value
-    flash(`保存联网搜索设置失败：${e}`)
+    flash(t('settings.flash.webSearchSaveFailed', { err: e }))
   }
 }
 
@@ -194,17 +194,17 @@ function openSkillsManager() {
 async function saveAutostart() {
   try {
     await ConfigService.SetAutostart(autostart.value)
-    flash(autostart.value ? '已开启开机自启' : '已关闭开机自启')
+    flash(autostart.value ? t('settings.flash.autostartOn') : t('settings.flash.autostartOff'))
   } catch (e) {
     autostart.value = !autostart.value
-    flash(`设置失败：${e}`)
+    flash(t('settings.flash.setFailed', { err: e }))
   }
 }
 
 async function wipeHistory() {
   await clearHistory()
   void Events.Emit('chat:history-cleared', {})
-  flash('对话历史已清空')
+  flash(t('settings.flash.historyCleared'))
 }
 
 const providers = computed(() => store.gateway.providers ?? [])
@@ -257,7 +257,7 @@ async function refreshGateway() {
     store.gateway = await LLMService.GetState()
     loadProvider(store.gateway.activeProvider)
   } catch (e) {
-    flash(`读取模型状态失败：${e}`)
+    flash(t('settings.flash.gatewayReadFailed', { err: e }))
   }
 }
 
@@ -267,7 +267,7 @@ async function refreshConfig() {
     store.avatars = (await ConfigService.ListAvatarModels()) ?? []
     store.hasAvatar = store.avatars.length > 0
   } catch (e) {
-    flash(`读取配置失败：${e}`)
+    flash(t('settings.flash.configReadFailed', { err: e }))
   }
 }
 
@@ -284,9 +284,9 @@ async function savePersona() {
     await ConfigService.SavePersona({ ...personaDraft })
     store.config = await ConfigService.GetView()
     notifyChanged()
-    flash('人设已保存，下一条消息生效')
+    flash(t('settings.flash.personaSaved'))
   } catch (e) {
-    flash(`保存人设失败：${e}`)
+    flash(t('settings.flash.personaSaveFailed', { err: e }))
   } finally {
     busy.value = false
   }
@@ -305,9 +305,9 @@ async function pickAvatar(name: string) {
     await ConfigService.SaveSelectedModel(name)
     await refreshConfig()
     notifyChanged()
-    flash(`已切换：${name}`)
+    flash(t('settings.flash.switched', { name }))
   } catch (e) {
-    flash(`切换失败：${e}`)
+    flash(t('settings.flash.switchFailed', { err: e }))
   } finally {
     busy.value = false
   }
@@ -320,7 +320,7 @@ async function setChannel(kind: string) {
     await refreshGateway()
     notifyChanged()
   } catch (e) {
-    flash(`切换通道失败：${e}`)
+    flash(t('settings.flash.channelFailed', { err: e }))
   } finally {
     busy.value = false
   }
@@ -334,7 +334,7 @@ async function selectProvider(id: string) {
     await refreshGateway()
     notifyChanged()
   } catch (e) {
-    flash(`切换服务商失败：${e}`)
+    flash(t('settings.flash.providerFailed', { err: e }))
   } finally {
     busy.value = false
   }
@@ -348,7 +348,7 @@ async function toggleOffline(e: Event) {
     await refreshGateway()
     notifyChanged()
   } catch (e) {
-    flash(`设置仅本地失败：${e}`)
+    flash(t('settings.flash.offlineFailed', { err: e }))
   } finally {
     busy.value = false
   }
@@ -369,9 +369,9 @@ async function saveProvider() {
     editing.apiKey = ''
     await refreshGateway()
     notifyChanged()
-    flash('已保存')
+    flash(t('settings.flash.saved'))
   } catch (e) {
-    flash(`保存失败：${e}`)
+    flash(t('settings.flash.saveFailed', { err: e }))
   } finally {
     busy.value = false
   }
@@ -385,9 +385,9 @@ async function loadModelList(quiet = false) {
     const list = await LLMService.ListModels(id)
     if (editing.id !== id) return // 已切换提供商，丢弃过期结果
     modelSuggestions.value = (list ?? []).map((m) => m.id)
-    if (!quiet) flash(list?.length ? `找到 ${list.length} 个模型` : '未找到模型（服务未运行？）')
+    if (!quiet) flash(list?.length ? t('settings.flash.modelsFound', { n: list.length }, list.length) : t('settings.modelsEmpty'))
   } catch (e) {
-    if (!quiet) flash(`列出模型失败：${e}`)
+    if (!quiet) flash(t('settings.flash.listModelsFailed', { err: e }))
   } finally {
     modelLoading.value = false
     if (!quiet) busy.value = false
@@ -412,7 +412,7 @@ async function saveVoice(): Promise<boolean> {
     notifyChanged()
     return true
   } catch (e) {
-    flash(`保存语音设置失败：${e instanceof Error ? e.message : e}`)
+    flash(t('settings.flash.voiceSaveFailed', { err: e instanceof Error ? e.message : e }))
     return false
   }
 }
@@ -421,10 +421,10 @@ async function testVoice() {
   if (!(await saveVoice())) return
   busy.value = true
   try {
-    await speak(`你好，我是${personaDraft.name.trim() || DEFAULT_PERSONA.name}。`)
-    flash('已发送播放（由主窗口播放；无声请检查系统音量）')
+    await speak(t('settings.testGreeting', { name: personaDraft.name.trim() || DEFAULT_PERSONA.name }))
+    flash(t('settings.flash.ttsSent'))
   } catch (e) {
-    flash(`TTS 播放失败：${e}`)
+    flash(t('settings.flash.ttsFailed', { err: e }))
   } finally {
     busy.value = false
   }
@@ -435,7 +435,7 @@ async function saveTranslate() {
     await ConfigService.SaveTranslate(store.config.translate.targetLang, store.config.translate.autoSpeak)
     notifyChanged()
   } catch (e) {
-    flash(`保存翻译设置失败：${e}`)
+    flash(t('settings.flash.translateSaveFailed', { err: e }))
   }
 }
 
@@ -453,7 +453,7 @@ async function saveView() {
     store.config.view = view.view
     notifyChanged()
   } catch (e) {
-    flash(`保存显示设置失败：${e}`)
+    flash(t('settings.flash.viewSaveFailed', { err: e }))
   }
 }
 
@@ -469,7 +469,7 @@ async function saveIdle() {
     store.config.idle = view.idle
     notifyChanged()
   } catch (e) {
-    flash(`保存待机设置失败：${e}`)
+    flash(t('settings.flash.idleSaveFailed', { err: e }))
   }
 }
 
@@ -481,7 +481,7 @@ async function saveUI() {
     await WindowService.ApplyUI()
     notifyChanged()
   } catch (e) {
-    flash(`保存界面设置失败：${e}`)
+    flash(t('settings.flash.uiSaveFailed', { err: e }))
   }
 }
 
@@ -489,24 +489,18 @@ function previewNap() {
   void Events.Emit('companion:nap-preview', {})
 }
 
-const shortcutLabels: Record<string, string> = {
-  toggleVisible: '显示/隐藏',
-  openChat: '打开对话',
-  openTranslate: '打开翻译',
-  openSettings: '打开设置',
-  toggleClickThrough: '点击穿透',
-  voiceInput: '语音输入',
-  palette: '命令面板',
-  translateClipboard: '翻译剪贴板',
+function shortcutLabel(action: string): string {
+  const key = `settings.scLabels.${action}`
+  return te(key) ? t(key) : action
 }
 
 function reportShortcutStatuses(statuses: Awaited<ReturnType<typeof ShortcutService.SaveShortcuts>>) {
   const list = statuses ?? []
   const failed = list.filter((s) => !s.ok)
   if (failed.length > 0) {
-    flash(`部分失败：${failed.map((s) => `${shortcutLabels[s.action] ?? s.action}（${s.error}）`).join('；')}`)
+    flash(t('settings.flash.shortcutPartial', { list: failed.map((s) => t('settings.shortcutItem', { label: shortcutLabel(s.action), err: s.error })).join(t('settings.listSep')) }))
   } else {
-    flash(list.length > 0 ? `已应用 ${list.length} 个快捷键` : '快捷键已停用')
+    flash(list.length > 0 ? t('settings.flash.shortcutsApplied', { n: list.length }, list.length) : t('settings.flash.shortcutsDisabled'))
   }
 }
 
@@ -519,7 +513,7 @@ async function saveShortcuts() {
     store.config.shortcuts = view.shortcuts
     reportShortcutStatuses(statuses)
   } catch (e) {
-    flash(`保存失败：${e}`)
+    flash(t('settings.flash.saveFailed', { err: e }))
   } finally {
     busy.value = false
   }
@@ -533,7 +527,7 @@ async function resetShortcuts() {
     store.config.shortcuts = view.shortcuts
     reportShortcutStatuses(statuses)
   } catch (e) {
-    flash(`重置失败：${e}`)
+    flash(t('settings.flash.resetFailed', { err: e }))
   } finally {
     busy.value = false
   }
@@ -542,9 +536,9 @@ async function resetShortcuts() {
 async function pickAvatarFile() {
   try {
     await ConfigService.OpenModelsDir()
-    flash('把 .vrm 文件放入目录后，点击刷新列表')
+    flash(t('settings.flash.putVrm'))
   } catch (e) {
-    flash(`打开目录失败：${e}`)
+    flash(t('settings.flash.openDirFailed', { err: e }))
   }
 }
 </script>
@@ -552,19 +546,19 @@ async function pickAvatarFile() {
 <template>
   <Transition name="panel">
     <div v-if="props.standalone || store.ui.settingsOpen" class="settings" @pointerdown.stop>
-      <div class="settings-header" title="按住标题栏可拖动窗口">
-        <span class="chat-title">设置</span>
+      <div class="settings-header" :title="t('settings.dragHint')">
+        <span class="chat-title">{{ t('settings.title') }}</span>
         <span v-if="note" class="settings-note">{{ note }}</span>
-        <button class="icon-btn" title="关闭" @click="closePanel">×</button>
+        <button class="icon-btn" :title="t('settings.close')" @click="closePanel">×</button>
       </div>
 
       <div class="settings-tabs">
-        <button v-for="t in tabs" :key="t.id" :class="{ on: tab === t.id }" @click="tab = t.id">{{ t.label }}</button>
+        <button v-for="tb in tabs" :key="tb.id" :class="{ on: tab === tb.id }" @click="tab = tb.id">{{ t(tb.label) }}</button>
       </div>
 
       <div ref="bodyEl" class="settings-body">
         <section v-show="tab === 'avatar'" class="sec">
-          <h3>形象模型</h3>
+          <h3>{{ t('settings.avatarModel') }}</h3>
           <div class="row">
             <select
               class="grow"
@@ -572,21 +566,21 @@ async function pickAvatarFile() {
               :disabled="busy"
               @change="pickAvatar(($event.target as HTMLSelectElement).value)"
             >
-              <option value="" disabled>选择模型…</option>
+              <option value="" disabled>{{ t('settings.selectModel') }}</option>
               <option v-for="name in store.avatars" :key="name" :value="name">{{ name }}</option>
             </select>
-            <button class="mini-btn" @click="refreshConfig">刷新</button>
-            <button class="mini-btn" @click="pickAvatarFile">目录</button>
+            <button class="mini-btn" @click="refreshConfig">{{ t('settings.refresh') }}</button>
+            <button class="mini-btn" @click="pickAvatarFile">{{ t('settings.openDir') }}</button>
           </div>
           <div v-if="!store.avatars.length" class="hint">
-            models 目录暂无 .vrm 文件，点击「目录」放入模型后刷新
+            {{ t('settings.noModels') }}
           </div>
         </section>
 
         <section v-show="tab === 'persona'" class="sec">
-          <h3>人设</h3>
+          <h3>{{ t('settings.persona') }}</h3>
           <div class="field">
-            <label>昵称</label>
+            <label>{{ t('settings.nickname') }}</label>
             <input
               type="text"
               maxlength="20"
@@ -596,7 +590,7 @@ async function pickAvatarFile() {
             />
           </div>
           <div class="field-col">
-            <label>性格与说话风格</label>
+            <label>{{ t('settings.personality') }}</label>
             <textarea
               rows="3"
               maxlength="300"
@@ -605,26 +599,26 @@ async function pickAvatarFile() {
             ></textarea>
           </div>
           <div class="field-col">
-            <label>补充设定（可选）</label>
+            <label>{{ t('settings.extra') }}</label>
             <textarea
               rows="4"
               maxlength="2000"
               v-model="personaDraft.extra"
               :disabled="busy"
-              placeholder="背景故事、口癖、对用户的称呼、话题边界等"
+              :placeholder="t('settings.extraPlaceholder')"
             ></textarea>
           </div>
           <div class="row">
-            <button class="mini-btn" :disabled="busy" @click="savePersona">保存人设</button>
-            <button class="mini-btn" :disabled="busy" @click="resetPersona">恢复默认</button>
+            <button class="mini-btn" :disabled="busy" @click="savePersona">{{ t('settings.savePersona') }}</button>
+            <button class="mini-btn" :disabled="busy" @click="resetPersona">{{ t('settings.restoreDefaults') }}</button>
           </div>
-          <div class="hint">情绪/动作标签等回复格式固定，不受补充设定影响；保存后下一条消息生效</div>
+          <div class="hint">{{ t('settings.personaHint') }}</div>
         </section>
 
         <section v-show="tab === 'avatar'" class="sec">
-          <h3>显示</h3>
+          <h3>{{ t('settings.display') }}</h3>
           <div class="field">
-            <label>大小 {{ scalePct }}%</label>
+            <label>{{ t('settings.size', { pct: scalePct }) }}</label>
             <input
               type="range"
               min="30"
@@ -635,7 +629,7 @@ async function pickAvatarFile() {
             />
           </div>
           <div class="field">
-            <label>水平 {{ Math.round(store.config.view.yaw) }}°</label>
+            <label>{{ t('settings.yaw', { deg: Math.round(store.config.view.yaw) }) }}</label>
             <input
               type="range"
               min="-60"
@@ -646,7 +640,7 @@ async function pickAvatarFile() {
             />
           </div>
           <div class="field">
-            <label>垂直 {{ Math.round(store.config.view.pitch) }}°</label>
+            <label>{{ t('settings.pitch', { deg: Math.round(store.config.view.pitch) }) }}</label>
             <input
               type="range"
               min="-30"
@@ -657,25 +651,25 @@ async function pickAvatarFile() {
             />
           </div>
           <div class="row">
-            <button class="mini-btn" :disabled="busy" @click="resetView">重置视角</button>
-            <span class="hint">大小 100% = 自动全身取景</span>
+            <button class="mini-btn" :disabled="busy" @click="resetView">{{ t('settings.resetView') }}</button>
+            <span class="hint">{{ t('settings.sizeHint') }}</span>
           </div>
         </section>
 
         <section v-show="tab === 'avatar'" class="sec">
-          <h3>待机</h3>
+          <h3>{{ t('settings.idle') }}</h3>
           <div class="row">
             <label class="check">
               <input
                 type="checkbox"
                 v-model="store.config.idle.napEnabled"
                 @change="saveIdle"
-              /> 空闲时打盹
+              /> {{ t('settings.napEnabled') }}
             </label>
-            <button class="mini-btn" :disabled="busy" @click="previewNap">预览打盹</button>
+            <button class="mini-btn" :disabled="busy" @click="previewNap">{{ t('settings.previewNap') }}</button>
           </div>
           <div class="field">
-            <label>空闲 {{ store.config.idle.napAfterMinutes }} 分</label>
+            <label>{{ t('settings.napAfter', { min: store.config.idle.napAfterMinutes }) }}</label>
             <input
               type="range"
               min="1"
@@ -685,7 +679,7 @@ async function pickAvatarFile() {
               @change="saveIdle"
             />
           </div>
-          <div class="hint">超过设定时间无键鼠操作 → 低头闭眼打盹；一动就醒</div>
+          <div class="hint">{{ t('settings.napHint') }}</div>
         </section>
 
         <section v-show="tab === 'general'" class="sec">
@@ -706,64 +700,64 @@ async function pickAvatarFile() {
             </label>
           </div>
           <div class="hint">{{ t('settings.languageHint') }}</div>
-          <div class="hint">主题作用于全部窗口：浅色=白底玻璃拟态，深色=现在的暗色；切换即时生效</div>
+          <div class="hint">{{ t('settings.themeHint') }}</div>
           <div class="check-col">
             <label class="check">
               <input
                 type="checkbox"
                 v-model="store.config.ui.openAtCursor"
                 @change="saveUI"
-              /> 对话/翻译窗口在鼠标位置打开
+              /> {{ t('settings.openAtCursor') }}
             </label>
             <label class="check">
               <input
                 type="checkbox"
                 v-model="store.config.ui.chatAlwaysOnTop"
                 @change="saveUI"
-              /> 对话窗口置顶
+              /> {{ t('settings.chatAlwaysOnTop') }}
             </label>
             <label class="check">
               <input
                 type="checkbox"
                 v-model="store.config.ui.mainAlwaysOnTop"
                 @change="saveUI"
-              /> 主窗口置顶
+              /> {{ t('settings.mainAlwaysOnTop') }}
             </label>
             <label class="check">
               <input
                 type="checkbox"
                 v-model="store.config.ui.clickThrough"
                 @change="saveUI"
-              /> 主窗口鼠标穿透
+              /> {{ t('settings.clickThrough') }}
             </label>
             <label class="check">
-              <input type="checkbox" v-model="autostart" @change="saveAutostart" /> 开机自启
+              <input type="checkbox" v-model="autostart" @change="saveAutostart" /> {{ t('settings.autostart') }}
             </label>
           </div>
-          <div class="hint">穿透开启后鼠标点击穿过主窗口；快捷键与命令面板仍可切换</div>
-          <div class="hint">两个窗口均可拖动、调整大小，内容自适应布局</div>
+          <div class="hint">{{ t('settings.clickThroughHint') }}</div>
+          <div class="hint">{{ t('settings.windowsHint') }}</div>
           <div class="row">
-            <button class="mini-btn" :disabled="busy" @click="wipeHistory">清空对话历史</button>
+            <button class="mini-btn" :disabled="busy" @click="wipeHistory">{{ t('settings.wipeHistory') }}</button>
           </div>
         </section>
 
         <section v-show="tab === 'general'" class="sec">
-          <h3>快捷键</h3>
+          <h3>{{ t('settings.shortcuts') }}</h3>
           <div class="row">
             <label class="check">
               <input
                 type="checkbox"
                 v-model="store.config.shortcuts.enabled"
                 @change="saveShortcuts"
-              /> 启用全局快捷键
+              /> {{ t('settings.shortcutsEnabled') }}
             </label>
-            <button class="mini-btn primary" :disabled="busy" @click="saveShortcuts">保存并应用</button>
-            <button class="mini-btn" :disabled="busy" @click="resetShortcuts">重置默认</button>
+            <button class="mini-btn primary" :disabled="busy" @click="saveShortcuts">{{ t('settings.saveAndApply') }}</button>
+            <button class="mini-btn" :disabled="busy" @click="resetShortcuts">{{ t('settings.resetDefaults') }}</button>
           </div>
           <template v-if="store.config.shortcuts.enabled">
             <div class="shortcut-grid">
             <div class="field">
-              <label>显隐</label>
+              <label>{{ t('settings.sc.toggleVisible') }}</label>
               <input
                 v-model="store.config.shortcuts.toggleVisible"
                 :disabled="busy"
@@ -772,7 +766,7 @@ async function pickAvatarFile() {
               />
             </div>
             <div class="field">
-              <label>对话</label>
+              <label>{{ t('settings.sc.openChat') }}</label>
               <input
                 v-model="store.config.shortcuts.openChat"
                 :disabled="busy"
@@ -781,7 +775,7 @@ async function pickAvatarFile() {
               />
             </div>
             <div class="field">
-              <label>翻译</label>
+              <label>{{ t('settings.sc.openTranslate') }}</label>
               <input
                 v-model="store.config.shortcuts.openTranslate"
                 :disabled="busy"
@@ -790,7 +784,7 @@ async function pickAvatarFile() {
               />
             </div>
             <div class="field">
-              <label>设置</label>
+              <label>{{ t('settings.sc.openSettings') }}</label>
               <input
                 v-model="store.config.shortcuts.openSettings"
                 :disabled="busy"
@@ -799,7 +793,7 @@ async function pickAvatarFile() {
               />
             </div>
             <div class="field">
-              <label>穿透</label>
+              <label>{{ t('settings.sc.toggleClickThrough') }}</label>
               <input
                 v-model="store.config.shortcuts.toggleClickThrough"
                 :disabled="busy"
@@ -808,7 +802,7 @@ async function pickAvatarFile() {
               />
             </div>
             <div class="field">
-              <label>语音</label>
+              <label>{{ t('settings.voice') }}</label>
               <input
                 v-model="store.config.shortcuts.voiceInput"
                 :disabled="busy"
@@ -817,7 +811,7 @@ async function pickAvatarFile() {
               />
             </div>
             <div class="field">
-              <label>面板</label>
+              <label>{{ t('settings.sc.palette') }}</label>
               <input
                 v-model="store.config.shortcuts.palette"
                 :disabled="busy"
@@ -826,7 +820,7 @@ async function pickAvatarFile() {
               />
             </div>
             <div class="field">
-              <label>剪贴板</label>
+              <label>{{ t('settings.sc.translateClipboard') }}</label>
               <input
                 v-model="store.config.shortcuts.translateClipboard"
                 :disabled="busy"
@@ -836,22 +830,20 @@ async function pickAvatarFile() {
             </div>
             </div>
           </template>
-          <div class="hint">
-            格式：Ctrl+Alt+H / Ctrl+Shift+Space；留空不绑定；被其他程序占用会提示失败
-          </div>
+          <div class="hint">{{ t('settings.scFormatHint') }}</div>
         </section>
 
         <section v-show="tab === 'general'" class="sec">
-          <h3>插件与技能</h3>
+          <h3>{{ t('settings.pluginsSkills') }}</h3>
           <div class="row">
-            <button class="mini-btn" @click="openPluginsManager">插件管理…</button>
-            <button class="mini-btn" @click="openSkillsManager">技能管理…</button>
+            <button class="mini-btn" @click="openPluginsManager">{{ t('settings.pluginsManager') }}</button>
+            <button class="mini-btn" @click="openSkillsManager">{{ t('settings.skillsManager') }}</button>
           </div>
-          <div class="hint">插件/技能的启用、安装、删除与工具调用开关在独立窗口中管理（托盘菜单亦可打开）</div>
+          <div class="hint">{{ t('settings.pluginsSkillsHint') }}</div>
         </section>
 
         <section v-show="tab === 'llm'" class="sec">
-          <h3>对话通道</h3>
+          <h3>{{ t('settings.channel') }}</h3>
           <div class="row">
             <label class="radio">
               <input
@@ -859,7 +851,7 @@ async function pickAvatarFile() {
                 :checked="store.gateway.activeKind !== 'cloud'"
                 :disabled="busy"
                 @change="setChannel('local')"
-              /> 本地
+              /> {{ t('settings.local') }}
             </label>
             <label class="radio">
               <input
@@ -867,11 +859,11 @@ async function pickAvatarFile() {
                 :checked="store.gateway.activeKind === 'cloud'"
                 :disabled="busy"
                 @change="setChannel('cloud')"
-              /> 云端
+              /> {{ t('settings.cloud') }}
             </label>
             <label class="check">
               <input type="checkbox" :checked="store.gateway.offlineOnly" :disabled="busy" @change="toggleOffline" />
-              仅本地
+              {{ t('settings.offlineOnly') }}
             </label>
           </div>
           <div class="provider-list">
@@ -885,27 +877,27 @@ async function pickAvatarFile() {
                 @change="selectProvider(p.id)"
               />
               <span class="p-name">{{ p.name }}</span>
-              <span class="p-kind" :class="p.kind">{{ p.kind === 'cloud' ? '云' : '本' }}</span>
-              <span class="p-fb" v-if="p.id === store.gateway.fallbackProvider && p.id !== store.gateway.activeProvider">备</span>
+              <span class="p-kind" :class="p.kind">{{ p.kind === 'cloud' ? t('settings.kindCloud') : t('settings.kindLocal') }}</span>
+              <span class="p-fb" v-if="p.id === store.gateway.fallbackProvider && p.id !== store.gateway.activeProvider">{{ t('settings.fallback') }}</span>
             </label>
           </div>
         </section>
 
         <section v-if="editing.id" v-show="tab === 'llm'" class="sec">
-          <h3>提供商：{{ editing.name }}</h3>
+          <h3>{{ t('settings.provider', { name: editing.name }) }}</h3>
           <div class="field">
-            <label>地址</label>
+            <label>{{ t('settings.baseUrl') }}</label>
             <input v-model="editing.baseUrl" :disabled="busy" placeholder="http://127.0.0.1:11434" />
           </div>
           <div class="field">
-            <label>模型</label>
+            <label>{{ t('settings.model') }}</label>
             <SuggestInput
               v-model="editing.model"
               :options="modelSuggestions"
               :disabled="busy"
               :loading="modelLoading"
               placeholder="qwen2.5:7b"
-              empty-text="未找到模型（服务未运行？）"
+              :empty-text="t('settings.modelsEmpty')"
               @toggle="onModelMenuToggle"
             />
           </div>
@@ -915,63 +907,61 @@ async function pickAvatarFile() {
               v-model="editing.apiKey"
               type="password"
               :disabled="busy"
-              placeholder="留空保持不变（加密存储）"
+              :placeholder="t('settings.apiKeyPlaceholder')"
               autocomplete="off"
             />
           </div>
           <div class="row">
-            <button class="mini-btn" :disabled="busy" @click="loadModelList(false)">刷新模型</button>
-            <button class="mini-btn primary" :disabled="busy" @click="saveProvider">保存</button>
+            <button class="mini-btn" :disabled="busy" @click="loadModelList(false)">{{ t('settings.refreshModels') }}</button>
+            <button class="mini-btn primary" :disabled="busy" @click="saveProvider">{{ t('settings.save') }}</button>
           </div>
         </section>
 
         <section v-show="tab === 'llm'" class="sec">
-          <h3>联网搜索</h3>
+          <h3>{{ t('settings.webSearch') }}</h3>
           <div class="row">
             <label class="check">
               <input type="checkbox" v-model="webSearchEnabled" :disabled="busy" @change="saveWebSearchEnabled" />
-              允许联网搜索（Bing）
+              {{ t('settings.webSearchAllow') }}
             </label>
-            <span class="hint">开启后模型可调用 web_search；也可在对话输入 /search 关键词</span>
+            <span class="hint">{{ t('settings.webSearchHint1') }}</span>
           </div>
-          <div class="hint">搜索请求会发送到 Bing；不需要 Chrome/Playwright，使用的是轻量 RSS 搜索。</div>
+          <div class="hint">{{ t('settings.webSearchHint2') }}</div>
         </section>
 
         <section v-show="tab === 'voice'" class="sec">
-          <h3>语音（TTS）</h3>
+          <h3>{{ t('settings.tts') }}</h3>
           <div class="field">
-            <label>引擎</label>
+            <label>{{ t('settings.engine') }}</label>
             <select v-model="store.config.voice.provider" :disabled="busy" @change="saveVoice">
-              <option value="sapi">本地 SAPI（零依赖）</option>
-              <option value="openai">云端 OpenAI 兼容</option>
-              <option value="voicevox">VOICEVOX 本地引擎</option>
+              <option value="sapi">{{ t('settings.ttsSapi') }}</option>
+              <option value="openai">{{ t('settings.ttsOpenai') }}</option>
+              <option value="voicevox">{{ t('settings.ttsVoicevox') }}</option>
             </select>
           </div>
 
           <template v-if="store.config.voice.provider === 'sapi'">
             <div class="field">
-              <label>语音</label>
+              <label>{{ t('settings.voice') }}</label>
               <select
                 v-model="store.config.voice.sapi.voiceName"
                 :disabled="busy || !voices.length"
                 @change="saveVoice"
               >
-                <option value="">系统默认</option>
+                <option value="">{{ t('settings.systemDefault') }}</option>
                 <option v-for="v in voices" :key="v.name" :value="v.name">{{ voiceLabel(v) }}</option>
               </select>
-              <button class="mini-btn" :disabled="busy" title="重新枚举已安装语音" @click="loadVoices(true)">
-                刷新
+              <button class="mini-btn" :disabled="busy" :title="t('settings.reenumerateVoices')" @click="loadVoices(true)">
+                {{ t('settings.refresh') }}
               </button>
             </div>
-            <div v-if="!voices.length" class="hint">
-              未检测到语音包，可到 Windows 设置 → 时间和语言 → 语音 安装
-            </div>
-            <div class="hint">方言/粤语：安装 Windows「香港粤语」语音包后，上方会出现 zh-HK 语音可选</div>
+            <div v-if="!voices.length" class="hint">{{ t('settings.noVoices') }}</div>
+            <div class="hint">{{ t('settings.cantoneseHint') }}</div>
           </template>
 
           <template v-else-if="store.config.voice.provider === 'openai'">
             <div class="field">
-              <label>地址</label>
+              <label>{{ t('settings.baseUrl') }}</label>
               <input
                 v-model="store.config.voice.openai.baseUrl"
                 :disabled="busy"
@@ -985,13 +975,13 @@ async function pickAvatarFile() {
                 v-model="apiKeyInput"
                 type="password"
                 :disabled="busy"
-                :placeholder="store.config.voice.openai.apiKey ? '已加密保存（留空保持不变）' : 'sk-…'"
+                :placeholder="store.config.voice.openai.apiKey ? t('settings.keySavedPlaceholder') : 'sk-…'"
                 autocomplete="off"
                 @change="saveVoice"
               />
             </div>
             <div class="field">
-              <label>模型</label>
+              <label>{{ t('settings.model') }}</label>
               <SuggestInput
                 v-model="store.config.voice.openai.model"
                 :options="TTS_MODELS"
@@ -1000,7 +990,7 @@ async function pickAvatarFile() {
               />
             </div>
             <div class="field">
-              <label>音色</label>
+              <label>{{ t('settings.timbre') }}</label>
               <SuggestInput
                 v-model="store.config.voice.openai.voice"
                 :options="TTS_VOICES"
@@ -1008,12 +998,12 @@ async function pickAvatarFile() {
                 @change="saveVoice"
               />
             </div>
-            <div class="hint">兼容 OpenAI /v1/audio/speech 的服务（如硅基流动 CosyVoice），合成 WAV 后本地播放</div>
+            <div class="hint">{{ t('settings.openaiTtsHint') }}</div>
           </template>
 
           <template v-else>
             <div class="field">
-              <label>引擎地址</label>
+              <label>{{ t('settings.engineUrl') }}</label>
               <input
                 v-model="store.config.voice.voicevox.url"
                 :disabled="busy"
@@ -1022,7 +1012,7 @@ async function pickAvatarFile() {
               />
             </div>
             <div class="field">
-              <label>角色</label>
+              <label>{{ t('settings.character') }}</label>
               <select
                 v-model.number="store.config.voice.voicevox.styleId"
                 :disabled="busy || !voicevoxStyles.length"
@@ -1032,13 +1022,11 @@ async function pickAvatarFile() {
                   {{ voicevoxLabel(s) }}
                 </option>
               </select>
-              <button class="mini-btn" :disabled="busy" title="重新读取引擎角色" @click="loadVoicevoxStyles">
-                刷新
+              <button class="mini-btn" :disabled="busy" :title="t('settings.rereadStyles')" @click="loadVoicevoxStyles">
+                {{ t('settings.refresh') }}
               </button>
             </div>
-            <div v-if="!voicevoxStyles.length" class="hint">
-              未连接 VOICEVOX 引擎（先启动本地引擎，默认 http://127.0.0.1:50021）
-            </div>
+            <div v-if="!voicevoxStyles.length" class="hint">{{ t('settings.noVoicevox') }}</div>
           </template>
 
           <div class="row">
@@ -1047,12 +1035,12 @@ async function pickAvatarFile() {
                 type="checkbox"
                 v-model="store.config.voice.ttsEnabled"
                 @change="saveVoice"
-              /> TTS 朗读回复
+              /> {{ t('settings.ttsEnabled') }}
             </label>
-            <button class="mini-btn" @click="testVoice">测试</button>
+            <button class="mini-btn" @click="testVoice">{{ t('settings.test') }}</button>
           </div>
           <div class="field">
-            <label>音量 {{ store.config.voice.volume }}</label>
+            <label>{{ t('settings.volume', { v: store.config.voice.volume }) }}</label>
             <input
               type="range"
               min="0"
@@ -1062,7 +1050,7 @@ async function pickAvatarFile() {
             />
           </div>
           <div class="field">
-            <label>语速 {{ (store.config.voice.rate ?? 1).toFixed(1) }}×</label>
+            <label>{{ t('settings.rate', { v: (store.config.voice.rate ?? 1).toFixed(1) }) }}</label>
             <input
               type="range"
               min="0.5"
@@ -1075,42 +1063,40 @@ async function pickAvatarFile() {
         </section>
 
         <section v-show="tab === 'voice'" class="sec">
-          <h3>语音输入（ASR）</h3>
+          <h3>{{ t('settings.asr') }}</h3>
           <div class="field">
-            <label>方式</label>
+            <label>{{ t('settings.method') }}</label>
             <select v-model="store.config.voice.asrProvider" :disabled="busy" @change="saveVoice">
-              <option value="sapi">本地 SAPI（离线）</option>
-              <option value="openai">云端 Whisper（支持粤语等方言）</option>
+              <option value="sapi">{{ t('settings.asrSapi') }}</option>
+              <option value="openai">{{ t('settings.asrOpenai') }}</option>
             </select>
           </div>
 
           <template v-if="store.config.voice.asrProvider === 'sapi'">
             <div class="field">
-              <label>引擎</label>
+              <label>{{ t('settings.engine') }}</label>
               <select
                 v-model="store.config.voice.asrRecognizer"
                 :disabled="busy || !recognizers.length"
                 @change="saveVoice"
               >
-                <option value="">系统默认</option>
+                <option value="">{{ t('settings.systemDefault') }}</option>
                 <option v-for="r in recognizers" :key="r.id" :value="r.id">{{ asrLabel(r) }}</option>
               </select>
-              <button class="mini-btn" :disabled="busy" @click="loadRecognizers(true)">刷新</button>
+              <button class="mini-btn" :disabled="busy" @click="loadRecognizers(true)">{{ t('settings.refresh') }}</button>
             </div>
-            <div v-if="!recognizers.length" class="hint">
-              未检测到识别引擎，可在 Windows 设置 → 时间和语言 → 语音 安装
-            </div>
+            <div v-if="!recognizers.length" class="hint">{{ t('settings.noRecognizers') }}</div>
           </template>
 
           <template v-else>
             <div class="field">
-              <label>提供商</label>
+              <label>{{ t('settings.providerLabel') }}</label>
               <select v-model="store.config.voice.asrCloudProvider" :disabled="busy" @change="saveVoice">
                 <option v-for="p in cloudProviders" :key="p.id" :value="p.id">{{ p.name }}</option>
               </select>
             </div>
             <div class="field">
-              <label>模型</label>
+              <label>{{ t('settings.model') }}</label>
               <SuggestInput
                 v-model="store.config.voice.asrModel"
                 :options="ASR_MODELS"
@@ -1119,21 +1105,19 @@ async function pickAvatarFile() {
               />
             </div>
             <div class="field">
-              <label>语言</label>
+              <label>{{ t('settings.asrLanguage') }}</label>
               <select v-model="store.config.voice.asrLanguage" :disabled="busy" @change="saveVoice">
-                <option value="auto">自动检测（含方言）</option>
-                <option value="yue">粤语（yue，部分服务）</option>
-                <option value="zh">中文（zh）</option>
-                <option value="en">English（en）</option>
-                <option value="ja">日本語（ja）</option>
-                <option value="ko">한국어（ko）</option>
+                <option value="auto">{{ t('settings.asrAuto') }}</option>
+                <option value="yue">{{ t('settings.asrYue') }}</option>
+                <option value="zh">{{ t('settings.asrZh') }}</option>
+                <option value="en">{{ t('settings.asrEn') }}</option>
+                <option value="ja">{{ t('settings.asrJa') }}</option>
+                <option value="ko">{{ t('settings.asrKo') }}</option>
               </select>
             </div>
-            <div class="hint">
-              云端识别需要所选 Provider 配置 API Key；粤语建议「自动检测」或 SenseVoice 模型
-            </div>
+            <div class="hint">{{ t('settings.asrCloudHint') }}</div>
             <div v-if="!asrCloudReady" class="hint" style="color: #ffb4b4">
-              当前 Provider 未配置 Key（或非云端），语音识别将自动回退本地 SAPI
+              {{ t('settings.asrNoKey') }}
             </div>
           </template>
 
@@ -1143,19 +1127,19 @@ async function pickAvatarFile() {
                 type="checkbox"
                 v-model="store.config.voice.asrAutoSpeakReply"
                 @change="saveVoice"
-              /> 语音输入后朗读回复
+              /> {{ t('settings.asrAutoSpeak') }}
             </label>
-            <button class="mini-btn" :disabled="busy" @click="testAsr">录音测试</button>
+            <button class="mini-btn" :disabled="busy" @click="testAsr">{{ t('settings.testAsr') }}</button>
           </div>
-          <div class="hint">聊天框点「话」开始录音，说完自动识别并发送（最长 60 秒）</div>
+          <div class="hint">{{ t('settings.asrHint') }}</div>
         </section>
 
         <section v-show="tab === 'general'" class="sec">
-          <h3>翻译</h3>
+          <h3>{{ t('settings.translate') }}</h3>
           <div class="row">
-            <label>目标语言</label>
+            <label>{{ t('settings.targetLang') }}</label>
             <select v-model="store.config.translate.targetLang" @change="saveTranslate">
-              <option value="zh">{{ langLabel('zh') }}（自动判断英/中）</option>
+              <option value="zh">{{ t('settings.targetZhAuto', { lang: langLabel('zh') }) }}</option>
               <option value="en">{{ langLabel('en') }}</option>
               <option value="ja">{{ langLabel('ja') }}</option>
             </select>
@@ -1166,7 +1150,7 @@ async function pickAvatarFile() {
                 type="checkbox"
                 v-model="store.config.translate.autoSpeak"
                 @change="saveTranslate"
-              /> 自动朗读译文
+              /> {{ t('settings.autoSpeak') }}
             </label>
           </div>
         </section>

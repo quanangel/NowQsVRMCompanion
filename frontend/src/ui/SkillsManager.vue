@@ -2,6 +2,9 @@
 import { onMounted, ref } from 'vue'
 import * as SkillService from '../../bindings/nowqsvrmcompanion/skillservice'
 import type { SkillInfo } from '../../bindings/nowqsvrmcompanion/models'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const skills = ref<SkillInfo[]>([])
 const skillError = ref('')
@@ -21,7 +24,7 @@ async function loadSkills(refresh = false) {
   try {
     skills.value = (refresh ? await SkillService.Reload() : await SkillService.ListSkills()) ?? []
   } catch (e) {
-    skillError.value = `读取技能失败：${e}`
+    skillError.value = t('skills.readFailed', { err: e })
   }
 }
 
@@ -65,23 +68,23 @@ async function installSkillZip(e: Event) {
     }
     const id = await SkillService.InstallZipBase64(file.name, btoa(bin))
     await loadSkills(true)
-    flash(`已安装技能：${id}`)
+    flash(t('skills.installed', { id }))
   } catch (err) {
-    skillError.value = `安装失败：${err}`
+    skillError.value = t('common.installFailed', { err })
   } finally {
     busy.value = false
   }
 }
 
 async function deleteSkill(sk: SkillInfo) {
-  if (!window.confirm(`确定删除技能「${sk.name}」？此操作不可撤销。`)) return
+  if (!window.confirm(t('skills.confirmDelete', { name: sk.name }))) return
   busy.value = true
   try {
     await SkillService.DeleteSkill(sk.id)
     await loadSkills()
-    flash(`已删除技能：${sk.name}`)
+    flash(t('skills.deleted', { name: sk.name }))
   } catch (e) {
-    skillError.value = `删除失败：${e}`
+    skillError.value = t('skills.deleteFailed', { err: e })
   } finally {
     busy.value = false
   }
@@ -95,26 +98,24 @@ onMounted(() => {
 
 <template>
   <section class="sec">
-    <h3>技能</h3>
+    <h3>{{ t('skills.section') }}</h3>
     <div v-if="note" class="settings-note">{{ note }}</div>
     <div class="row">
       <label class="check">
         <input type="checkbox" v-model="skillsAutoUse" :disabled="busy" @change="saveSkillsAutoUse" />
-        允许模型自动选择技能
+        {{ t('skills.autoUse') }}
       </label>
-      <span class="hint">关闭后仍可在对话输入 /skill &lt;id&gt; &lt;请求&gt; 手动调用</span>
+      <span class="hint">{{ t('skills.autoUseHint') }}</span>
     </div>
     <div class="row">
-      <button class="mini-btn" :disabled="busy" @click="loadSkills(true)">刷新</button>
-      <button class="mini-btn" :disabled="busy" @click="openSkillsDir">打开目录</button>
+      <button class="mini-btn" :disabled="busy" @click="loadSkills(true)">{{ t('settings.refresh') }}</button>
+      <button class="mini-btn" :disabled="busy" @click="openSkillsDir">{{ t('common.openDir') }}</button>
       <label class="mini-btn" :style="{ opacity: busy ? 0.5 : 1 }">
-        安装 zip
+        {{ t('common.installZip') }}
         <input type="file" accept=".zip" style="display: none" :disabled="busy" @change="installSkillZip" />
       </label>
     </div>
-    <div v-if="skills.length === 0" class="hint">
-      暂无技能。技能是包含 SKILL.md 的目录，也可打包成 zip 安装到 %APPDATA%\NowQsVRMCompanion\skills\&lt;id&gt;\
-    </div>
+    <div v-if="skills.length === 0" class="hint">{{ t('skills.empty') }}</div>
     <div v-for="sk in skills" :key="sk.id" class="plugin-card">
       <div class="provider-item" :class="{ on: sk.enabled }">
         <label class="check">
@@ -128,16 +129,14 @@ onMounted(() => {
           <span class="p-fb">v{{ sk.version }}</span>
         </label>
         <span class="p-fb plugin-commands">{{ sk.description }}</span>
-        <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="deleteSkill(sk)">删除</button>
+        <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="deleteSkill(sk)">{{ t('chat.del') }}</button>
       </div>
-      <div class="hint">使用：/skill {{ sk.id }} &lt;你的请求&gt;</div>
+      <div class="hint">{{ t('skills.usage', { id: sk.id }) }}</div>
     </div>
     <div v-if="skillError" class="hint" style="color: #ffb4b4">{{ skillError }}</div>
     <div v-for="sk in skills.filter((x) => x.error)" :key="sk.id + '-err'" class="hint" style="color: #ffb4b4">
-      {{ sk.name || sk.id }}：{{ sk.error }}
+      {{ t('common.itemError', { name: sk.name || sk.id, err: sk.error }) }}
     </div>
-    <div class="hint">
-      技能格式：SKILL.md（YAML frontmatter：name/description/version）+ 正文说明；对话中用 /skill 调用，或开启自动选择后由模型决定
-    </div>
+    <div class="hint">{{ t('skills.formatHint') }}</div>
   </section>
 </template>
