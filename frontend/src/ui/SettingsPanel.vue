@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Events } from '@wailsio/runtime'
 import { store } from '../stores/app'
 import * as ConfigService from '../../bindings/nowqsvrmcompanion/configservice'
@@ -23,6 +24,8 @@ const TTS_VOICES = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer']
 const ASR_MODELS = ['whisper-1', 'FunAudioLLM/SenseVoiceSmall', 'gpt-4o-mini-transcribe']
 
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
+
+const { t } = useI18n()
 
 const busy = ref(false)
 const note = ref('')
@@ -686,15 +689,23 @@ async function pickAvatarFile() {
         </section>
 
         <section v-show="tab === 'general'" class="sec">
-          <h3>界面</h3>
+          <h3>{{ t('settings.interface') }}</h3>
           <div class="row">
-            <label class="check">主题
+            <label class="check">{{ t('settings.theme') }}
               <select v-model="store.config.ui.theme" :disabled="busy" @change="saveUI">
-                <option value="light">浅色</option>
-                <option value="dark">深色</option>
+                <option value="light">{{ t('settings.themeLight') }}</option>
+                <option value="dark">{{ t('settings.themeDark') }}</option>
+              </select>
+            </label>
+            <label class="check">{{ t('settings.language') }}
+              <select v-model="store.config.ui.language" :disabled="busy" @change="saveUI">
+                <option value="auto">{{ t('settings.languageAuto') }}</option>
+                <option value="zh">中文</option>
+                <option value="en">English</option>
               </select>
             </label>
           </div>
+          <div class="hint">{{ t('settings.languageHint') }}</div>
           <div class="hint">主题作用于全部窗口：浅色=白底玻璃拟态，深色=现在的暗色；切换即时生效</div>
           <div class="check-col">
             <label class="check">

@@ -116,6 +116,11 @@ export interface UISettings {
      * 插件面板/弹窗主题：light 白底玻璃 | dark 深色（默认 light）
      */
     "theme": string;
+
+    /**
+     * 界面语言：auto 跟随系统 | zh 中文 | en 英文（默认 auto）
+     */
+    "language": string;
 }
 
 /**

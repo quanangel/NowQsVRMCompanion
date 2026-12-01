@@ -33,3 +33,37 @@ func TestConfigServicePersonaRoundtrip(t *testing.T) {
 		t.Fatalf("empty persona should reset to defaults: %+v", view.Persona)
 	}
 }
+
+func TestEffectiveLanguage(t *testing.T) {
+	cfg := settings.Default()
+	svc := NewConfigService(cfg, func() {}, t.TempDir())
+
+	// 默认 auto → 按系统 UI 语言解析（仅 zh/en 两种结果）。
+	sys := systemLanguage()
+	if sys != "zh" && sys != "en" {
+		t.Fatalf("systemLanguage should resolve to zh/en: %q", sys)
+	}
+	if got := svc.EffectiveLanguage(); got != sys {
+		t.Fatalf("auto should resolve to system language %q: %q", sys, got)
+	}
+
+	// 显式 zh/en 优先于系统；SaveUI 归一化后随 GetView 下发。
+	for _, lang := range []string{"zh", "en"} {
+		svc.SaveUI(settings.UISettings{Language: lang})
+		if got := svc.EffectiveLanguage(); got != lang {
+			t.Fatalf("explicit %q should win: %q", lang, got)
+		}
+		if got := svc.GetView().UI.Language; got != lang {
+			t.Fatalf("GetView language: %q", got)
+		}
+	}
+
+	// 非法值归一化为 auto，回到系统解析。
+	svc.SaveUI(settings.UISettings{Language: "fr"})
+	if got := svc.GetView().UI.Language; got != "auto" {
+		t.Fatalf("invalid language should normalize to auto: %q", got)
+	}
+	if got := svc.EffectiveLanguage(); got != sys {
+		t.Fatalf("auto fallback should resolve to %q: %q", sys, got)
+	}
+}

@@ -251,12 +251,16 @@ type UISettings struct {
 	MainAlwaysOnTop bool   `json:"mainAlwaysOnTop"` // 主窗口置顶（默认 true，保持旧行为）
 	ClickThrough    bool   `json:"clickThrough"`    // 主窗口鼠标穿透（默认 false；设置/快捷键/面板/托盘共用）
 	Theme           string `json:"theme"`           // 插件面板/弹窗主题：light 白底玻璃 | dark 深色（默认 light）
+	Language        string `json:"language"`        // 界面语言：auto 跟随系统 | zh 中文 | en 英文（默认 auto）
 }
 
-// Normalize 主题仅允许 light/dark，其余回退 light。
+// Normalize 主题仅允许 light/dark，其余回退 light；语言仅允许 auto/zh/en，其余回退 auto。
 func (u *UISettings) Normalize() {
 	if u.Theme != "dark" && u.Theme != "light" {
 		u.Theme = "light"
+	}
+	if u.Language != "zh" && u.Language != "en" {
+		u.Language = "auto"
 	}
 }
 
@@ -525,7 +529,7 @@ func Default() *Config {
 			Palette:            "Ctrl+Shift+Space",
 			TranslateClipboard: "Ctrl+Alt+X",
 		},
-		UI: UISettings{OpenAtCursor: true, ChatAlwaysOnTop: true, MainAlwaysOnTop: true, Theme: "light"},
+		UI: UISettings{OpenAtCursor: true, ChatAlwaysOnTop: true, MainAlwaysOnTop: true, Theme: "light", Language: "auto"},
 		Persona: PersonaSettings{
 			Name:        DefaultPersonaName,
 			Personality: DefaultPersonaPersonality,

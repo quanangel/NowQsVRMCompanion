@@ -54,6 +54,18 @@ func (s *ConfigService) GetView() AppConfigView {
 	return view
 }
 
+// EffectiveLanguage 返回实际生效的界面语言（zh/en）：auto 时按系统 UI 语言解析。
+// 前端与插件宿主共用此解析结果，保证全栈语言一致。
+func (s *ConfigService) EffectiveLanguage() string {
+	settings.RLock()
+	lang := s.cfg.UI.Language
+	settings.RUnlock()
+	if lang == "zh" || lang == "en" {
+		return lang
+	}
+	return systemLanguage()
+}
+
 func (s *ConfigService) SaveUI(ui settings.UISettings) {
 	ui.Normalize()
 	settings.Lock()

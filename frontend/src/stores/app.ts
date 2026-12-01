@@ -56,7 +56,7 @@ shortcuts: {
       palette: 'Ctrl+Shift+Space',
       translateClipboard: 'Ctrl+Alt+X',
     },
-    ui: { openAtCursor: true },
+    ui: { openAtCursor: true, theme: 'light', language: 'auto' },
     persona: {
       name: '小伴',
       personality: '你性格温柔、好奇、略带俏皮，说话简短自然，像朋友聊天。',

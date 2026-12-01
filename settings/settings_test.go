@@ -105,6 +105,27 @@ func TestUIThemeNormalize(t *testing.T) {
 	}
 }
 
+func TestUILanguageNormalize(t *testing.T) {
+	cfg := Default()
+	if cfg.UI.Language != "auto" {
+		t.Fatalf("language should default to auto: %q", cfg.UI.Language)
+	}
+	for _, ok := range []string{"zh", "en", "auto"} {
+		u := UISettings{Language: ok}
+		u.Normalize()
+		if u.Language != ok {
+			t.Fatalf("%q should be kept: %q", ok, u.Language)
+		}
+	}
+	for _, bad := range []string{"", "fr", "ZH", "zh-CN"} {
+		u := UISettings{Language: bad}
+		u.Normalize()
+		if u.Language != "auto" {
+			t.Fatalf("invalid language %q should fall back to auto: %q", bad, u.Language)
+		}
+	}
+}
+
 func TestPluginToolbarAndShortcutSettings(t *testing.T) {
 	var p PluginSettings
 	if p.ShowInToolbar("demo.echo") {

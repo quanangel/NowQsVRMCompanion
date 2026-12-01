@@ -18,6 +18,14 @@ import * as settings$0 from "./settings/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+/**
+ * EffectiveLanguage 返回实际生效的界面语言（zh/en）：auto 时按系统 UI 语言解析。
+ * 前端与插件宿主共用此解析结果，保证全栈语言一致。
+ */
+export function EffectiveLanguage(): $CancellablePromise<string> {
+    return $Call.ByID(1810517558);
+}
+
 export function GetView(): $CancellablePromise<$models.AppConfigView> {
     return $Call.ByID(630483136);
 }
