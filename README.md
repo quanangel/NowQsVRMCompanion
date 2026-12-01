@@ -12,6 +12,7 @@
 - Three.js + `@pixiv/three-vrm` 渲染
 - 双通道 LLM：Ollama（本地）+ OpenAI 兼容（云端），「仅本地」隐私锁，API Key DPAPI 加密
 - TTS：SAPI / OpenAI / VOICEVOX；ASR：SAPI / Whisper
+- 多语言：中/英（前端 vue-i18n + 宿主共享 `i18n` 包），默认跟随系统，设置→通用可切换（v0.100–v0.102）
 - 插件：进程外 sidecar + NDJSON JSON-RPC（见 [PLUGINS.md](PLUGINS.md)）
 - 技能：纯文本 `SKILL.md`（见 [SKILLS.md](SKILLS.md)）
 
@@ -51,6 +52,8 @@ wails3 generate bindings -clean=true -ts -i
 ```
 
 默认快捷键：`Ctrl+Shift+Space` 命令面板，`Ctrl+Alt+C` 对话，`Ctrl+Alt+H` 显示/隐藏，`Ctrl+Alt+S` 设置，`Ctrl+Alt+F` 翻译窗口，`Ctrl+Alt+X` 剪贴板翻译，`Ctrl+Alt+T` 鼠标穿透，`Ctrl+Alt+V` 语音输入。
+
+界面语言与主题在 **设置 → 通用** 切换：语言 `跟随系统 / 中文 / English`（默认跟随系统），主题 `浅色 / 深色`；切换即时生效于全部窗口、托盘与插件宿主消息，无需重启。
 
 ## 文档
 

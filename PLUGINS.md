@@ -194,6 +194,9 @@ manifest 可用 `contributes.shortcuts` 声明多个动作，各自独立绑定�
 | `app.startup` | 宿主启动后（仅订阅了此事件的插件会被拉起） | 否 | 2s（异步） |
 | `chat.before_send` | 用户发送消息前 | **是**（返回 `{"text":"改写后"}`） | 300ms/插件 |
 | `chat.reply` | 回复生成完成后 | 否（仅通知） | 2s（异步） |
+| `ui.language-changed` | 界面语言切换后（v0.102） | 否（仅通知） | 2s（异步） |
+
+- `ui.language-changed` 为**广播**：向所有运行中插件发送（不受 `contributes.events` 订阅限制），payload `{"language":"zh"|"en"}`；插件可忽略，keepAlive 插件据此活刷新自身文案
 
 ### LLM 工具调用
 
@@ -203,6 +206,16 @@ manifest 可用 `contributes.shortcuts` 声明多个动作，各自独立绑定�
 - 流程：模型发起一次工具请求 → 宿主执行插件命令 → 结果回填 → 模型生成最终回答（**非流式**）
 - 任一步超过 90s 会自动回退为普通流式对话，并提示用户
 - 命令多、模型小的情况下建议只保留必要插件，减少工具选择负担
+
+### 多语言（中/英，v0.100–v0.102）
+
+宿主界面为中/英双语（设置→通用切换，默认跟随系统）。插件侧约定：
+
+- **initialize 下发 `params.language`**（`zh`/`en`）：插件启动时据此选择自身文案词典
+- **`ui.language-changed` 事件**：语言切换时广播给所有运行中插件（payload `{"language":…}`），无需订阅即可收到；keepAlive 插件据此活刷新
+- **面板桥**：`init` 消息带 `language` 字段；语言/主题变化时宿主另发 `{"vrc":true,"type":"language","language":…}` / `{"vrc":true,"type":"theme","theme":…}`（见 §5）
+- **插件名/描述/面板标题视为数据**，宿主不自动翻译；插件 UI 与命令回复文案应由插件自维护 zh/en 词典并按 `language` 切换
+- 宿主侧错误/气泡/托盘/窗口标题已双语（共享 `i18n` 包），插件无需处理
 
 ---
 
@@ -214,8 +227,10 @@ manifest 可用 `contributes.shortcuts` 声明多个动作，各自独立绑定�
 
 **initialize（握手）**
 ```json
-{"id":1,"method":"initialize","params":{"apiVersion":"1","pluginId":"my.first","permissions":["chat.append"],"dir":"C:\\...\\plugins\\my.first","config":{"city":"北京"}}}
+{"id":1,"method":"initialize","params":{"apiVersion":"1","pluginId":"my.first","permissions":["chat.append"],"dir":"C:\\...\\plugins\\my.first","config":{"city":"北京"},"language":"zh"}}
 ```
+
+- `language`：宿主当前生效界面语言（`zh`/`en`，v0.102 起下发），插件据此选择自身文案词典；语言切换时另经 `ui.language-changed` 事件与面板桥 `language` 消息活刷新（见 §4「多语言」）
 
 **command.invoke（执行命令）**
 ```json
@@ -284,10 +299,15 @@ parent.postMessage({ vrc: true, type: 'close' }, '*')
 
 **宿主 → 插件**
 ```json
-{ "vrc": true, "type": "init", "pluginId": "my.first" }
+{ "vrc": true, "type": "init", "pluginId": "my.first", "page": "", "kind": "", "id": "", "theme": "light", "language": "zh" }
+{ "vrc": true, "type": "theme", "theme": "dark" }
+{ "vrc": true, "type": "language", "language": "en" }
 { "vrc": true, "type": "result", "id": 1, "text": "上海 26℃" }
 { "vrc": true, "type": "result", "id": 1, "error": "城市不存在" }
 ```
+
+- `init` 在 iframe load 与收到 `ready` 时各回送一次；`page`/`kind`/`id` 仅子页面窗口非空
+- `theme`/`language` 在设置变化（`config:changed`）时重发，供面板活刷新主题与文案（v0.102）
 
 ---
 
@@ -442,7 +462,7 @@ manifest entry：`{ "command": "python", "args": ["plugin.py"] }`
 
 ## 10. 调试技巧
 
-- **查看日志**：以 debug 模式运行（`go build -o bin\debug.exe . && bin\debug.exe`），stderr 会显示 `[plugin] <id> 已启动`、`[TTS]`、`[ASR]` 等
+- **查看日志**：以 debug 模式运行（`go build -o bin\debug.exe . && bin\debug.exe`），stderr 会显示 `[plugin] <id> started`、`[TTS]`、`[ASR]` 等（开发日志统一英文，不随界面语言）
 - **插件 stderr**：宿主会捕获插件的 stderr（用于错误诊断），在初始化失败时会附带最后 400 字符
 - **手动测试协议**：`echo '{"id":1,"method":"initialize","params":{}}' | node plugin.js`
 - **命令面板**：`Ctrl+Shift+Space` 搜索插件命令
