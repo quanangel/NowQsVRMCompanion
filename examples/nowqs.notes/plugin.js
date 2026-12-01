@@ -13,6 +13,9 @@ const DATA_DIR = path.join(
 const DATA_FILE = path.join(DATA_DIR, 'data.json')
 
 let config = {}
+// i18n（中/英）：language 由 initialize 下发，ui.language-changed 事件活刷新
+let LANG = 'zh'
+const m = (zh, en) => (LANG === 'en' ? en : zh)
 let state = { seq: 1, notes: [], todos: [], reminders: [], prefs: { panelTopmost: true, opacity: {}, size: {} } }
 let outSeq = 1
 let timer = null
@@ -95,130 +98,130 @@ function excerpt(s, n) {
 const handlers = {
   note_add(a) {
     const body = String(a.body ?? a._raw ?? '').trim()
-    if (!body) throw new Error('缺少正文：{"body":"Markdown 正文"}')
-    const title = String(a.title || '').trim() || excerpt(body.replace(/[#>*`-]/g, ''), 20) || '未命名便签'
+    if (!body) throw new Error(m('缺少正文：{"body":"Markdown 正文"}', 'Missing body: {"body":"Markdown text"}'))
+    const title = String(a.title || '').trim() || excerpt(body.replace(/[#>*`-]/g, ''), 20) || m('未命名便签', 'Untitled note')
     const n = { id: nid('n'), title, body, createdAt: now(), updatedAt: now() }
     state.notes.unshift(n)
     save()
-    return `已创建便签 ${n.id}《${title}》`
+    return m(`已创建便签 ${n.id}《${title}》`, `Created note ${n.id} "${title}"`)
   },
   note_list(a) {
     const q = String(a.query || a._raw || '').trim().toLowerCase()
     const list = state.notes.filter((n) => !q || (n.title + n.body).toLowerCase().includes(q))
-    if (!list.length) return q ? `没有匹配「${q}」的便签` : '暂无便签'
-    return `便签 ${list.length} 条：\n` + list.map((n) => `${n.id} | ${n.title} | ${fmt(n.updatedAt)} | ${excerpt(n.body, 30)}`).join('\n')
+    if (!list.length) return q ? m(`没有匹配「${q}」的便签`, `No notes matching "${q}"`) : m('暂无便签', 'No notes yet')
+    return m(`便签 ${list.length} 条：\n`, `${list.length} note(s):\n`) + list.map((n) => `${n.id} | ${n.title} | ${fmt(n.updatedAt)} | ${excerpt(n.body, 30)}`).join('\n')
   },
   note_get(a) {
     const n = find(state.notes, String(a.id || a._raw || ''))
-    if (!n) throw new Error(`便签不存在：${a.id || a._raw}`)
+    if (!n) throw new Error(m(`便签不存在：${a.id || a._raw}`, `Note not found: ${a.id || a._raw}`))
     return `# ${n.title}\n\n${n.body}`
   },
   note_update(a) {
     const n = find(state.notes, String(a.id || ''))
-    if (!n) throw new Error(`便签不存在：${a.id}`)
+    if (!n) throw new Error(m(`便签不存在：${a.id}`, `Note not found: ${a.id}`))
     if (a.title !== undefined) n.title = String(a.title).trim() || n.title
     if (a.body !== undefined) n.body = String(a.body)
     n.updatedAt = now()
     save()
-    return `已更新便签 ${n.id}《${n.title}》`
+    return m(`已更新便签 ${n.id}《${n.title}》`, `Updated note ${n.id} "${n.title}"`)
   },
   note_delete(a) {
     const id = String(a.id || a._raw || '')
     const i = state.notes.findIndex((x) => x.id === id)
-    if (i < 0) throw new Error(`便签不存在：${id}`)
+    if (i < 0) throw new Error(m(`便签不存在：${id}`, `Note not found: ${id}`))
     const [n] = state.notes.splice(i, 1)
     if (state.prefs.opacity) delete state.prefs.opacity[n.id]
     if (state.prefs.size) delete state.prefs.size[n.id]
     save()
-    return `已删除便签 ${n.id}《${n.title}》`
+    return m(`已删除便签 ${n.id}《${n.title}》`, `Deleted note ${n.id} "${n.title}"`)
   },
 
   todo_add(a) {
     const text = String(a.text ?? a._raw ?? '').trim()
-    if (!text) throw new Error('缺少事项：{"text":"待办内容"}')
+    if (!text) throw new Error(m('缺少事项：{"text":"待办内容"}', 'Missing text: {"text":"todo text"}'))
     let due = null
     if (a.due) {
       due = parseAt(String(a.due).includes(':') ? String(a.due) : String(a.due) + ' 09:00')
-      if (due == null) throw new Error(`日期无效：${a.due}`)
+      if (due == null) throw new Error(m(`日期无效：${a.due}`, `Invalid date: ${a.due}`))
     }
     const t = { id: nid('t'), text, done: false, due, priority: String(a.priority || '').trim() || null, createdAt: now() }
     state.todos.unshift(t)
     save()
-    return `已创建待办 ${t.id}：${text}${due ? '（截止 ' + fmt(due).slice(0, 10) + '）' : ''}`
+    return m(`已创建待办 ${t.id}：${text}${due ? '（截止 ' + fmt(due).slice(0, 10) + '）' : ''}`, `Created todo ${t.id}: ${text}${due ? ' (due ' + fmt(due).slice(0, 10) + ')' : ''}`)
   },
   todo_list(a) {
     const f = String(a.filter || a._raw || 'all').trim().toLowerCase()
     const list = state.todos.filter((t) => (f === 'open' ? !t.done : f === 'done' ? t.done : true))
-    if (!list.length) return '暂无待办'
-    return `待办 ${list.length} 条：\n` + list.map((t) => `${t.done ? '[x]' : '[ ]'} ${t.id} | ${t.text}${t.due ? ' | 截止 ' + fmt(t.due).slice(0, 10) : ''}${t.priority ? ' | ' + t.priority : ''}`).join('\n')
+    if (!list.length) return m('暂无待办', 'No todos yet')
+    return m(`待办 ${list.length} 条：\n`, `${list.length} todo(s):\n`) + list.map((t) => `${t.done ? '[x]' : '[ ]'} ${t.id} | ${t.text}${t.due ? m(' | 截止 ', ' | due ') + fmt(t.due).slice(0, 10) : ''}${t.priority ? ' | ' + t.priority : ''}`).join('\n')
   },
   todo_update(a) {
     const t = find(state.todos, String(a.id || ''))
-    if (!t) throw new Error(`待办不存在：${a.id}`)
+    if (!t) throw new Error(m(`待办不存在：${a.id}`, `Todo not found: ${a.id}`))
     if (a.done !== undefined) t.done = !!a.done
     if (a.text !== undefined) t.text = String(a.text).trim() || t.text
     if (a.due !== undefined) {
       if (!a.due) t.due = null
       else {
         const d = parseAt(String(a.due).includes(':') ? String(a.due) : String(a.due) + ' 09:00')
-        if (d == null) throw new Error(`日期无效：${a.due}`)
+        if (d == null) throw new Error(m(`日期无效：${a.due}`, `Invalid date: ${a.due}`))
         t.due = d
       }
     }
     if (a.priority !== undefined) t.priority = String(a.priority).trim() || null
     save()
-    return `已更新待办 ${t.id}：${t.done ? '完成' : '未完成'} ${t.text}`
+    return m(`已更新待办 ${t.id}：${t.done ? '完成' : '未完成'} ${t.text}`, `Updated todo ${t.id}: ${t.done ? 'done' : 'open'} ${t.text}`)
   },
   todo_delete(a) {
     const id = String(a.id || a._raw || '')
     const i = state.todos.findIndex((x) => x.id === id)
-    if (i < 0) throw new Error(`待办不存在：${id}`)
+    if (i < 0) throw new Error(m(`待办不存在：${id}`, `Todo not found: ${id}`))
     const [t] = state.todos.splice(i, 1)
     if (state.prefs.opacity) delete state.prefs.opacity[t.id]
     if (state.prefs.size) delete state.prefs.size[t.id]
     save()
-    return `已删除待办 ${t.id}：${t.text}`
+    return m(`已删除待办 ${t.id}：${t.text}`, `Deleted todo ${t.id}: ${t.text}`)
   },
 
   remind_add(a) {
     const text = String(a.text ?? a._raw ?? '').trim()
-    if (!text) throw new Error('缺少内容：{"text":"提醒内容","at":"时间"}')
+    if (!text) throw new Error(m('缺少内容：{"text":"提醒内容","at":"时间"}', 'Missing content: {"text":"reminder text","at":"time"}'))
     const at = parseAt(a.at)
-    if (at == null) throw new Error('时间无效：支持 YYYY-MM-DD HH:mm / HH:mm / +10m / +2h')
-    if (at <= now()) throw new Error('时间已过，请设置未来时间')
+    if (at == null) throw new Error(m('时间无效：支持 YYYY-MM-DD HH:mm / HH:mm / +10m / +2h', 'Invalid time: use YYYY-MM-DD HH:mm / HH:mm / +10m / +2h'))
+    if (at <= now()) throw new Error(m('时间已过，请设置未来时间', 'Time is in the past; pick a future time'))
     const r = { id: nid('r'), text, at, firedAt: null, createdAt: now() }
     state.reminders.unshift(r)
     save()
-    return `已创建提醒 ${r.id}：${fmt(at)} ${text}`
+    return m(`已创建提醒 ${r.id}：${fmt(at)} ${text}`, `Created reminder ${r.id}: ${fmt(at)} ${text}`)
   },
   remind_list() {
-    if (!state.reminders.length) return '暂无提醒'
+    if (!state.reminders.length) return m('暂无提醒', 'No reminders yet')
     const list = [...state.reminders].sort((x, y) => x.at - y.at)
-    return `提醒 ${list.length} 条：\n` + list.map((r) => `${r.id} | ${fmt(r.at)} | ${r.text} | ${r.firedAt ? '已提醒' : '待触发'}`).join('\n')
+    return m(`提醒 ${list.length} 条：\n`, `${list.length} reminder(s):\n`) + list.map((r) => `${r.id} | ${fmt(r.at)} | ${r.text} | ${r.firedAt ? m('已提醒', 'fired') : m('待触发', 'pending')}`).join('\n')
   },
   remind_update(a) {
     const r = find(state.reminders, String(a.id || ''))
-    if (!r) throw new Error(`提醒不存在：${a.id}`)
+    if (!r) throw new Error(m(`提醒不存在：${a.id}`, `Reminder not found: ${a.id}`))
     if (a.text !== undefined) r.text = String(a.text).trim() || r.text
     if (a.at !== undefined) {
       const at = parseAt(a.at)
-      if (at == null) throw new Error('时间无效：支持 YYYY-MM-DD HH:mm / HH:mm / +10m / +2h')
-      if (at <= now()) throw new Error('时间已过，请设置未来时间')
+      if (at == null) throw new Error(m('时间无效：支持 YYYY-MM-DD HH:mm / HH:mm / +10m / +2h', 'Invalid time: use YYYY-MM-DD HH:mm / HH:mm / +10m / +2h'))
+      if (at <= now()) throw new Error(m('时间已过，请设置未来时间', 'Time is in the past; pick a future time'))
       r.at = at
       r.firedAt = null // 改时间后重新待触发
     }
     save()
-    return `已更新提醒 ${r.id}：${fmt(r.at)} ${r.text}`
+    return m(`已更新提醒 ${r.id}：${fmt(r.at)} ${r.text}`, `Updated reminder ${r.id}: ${fmt(r.at)} ${r.text}`)
   },
   remind_delete(a) {
     const id = String(a.id || a._raw || '')
     const i = state.reminders.findIndex((x) => x.id === id)
-    if (i < 0) throw new Error(`提醒不存在：${id}`)
+    if (i < 0) throw new Error(m(`提醒不存在：${id}`, `Reminder not found: ${id}`))
     const [r] = state.reminders.splice(i, 1)
     if (state.prefs.opacity) delete state.prefs.opacity[r.id]
     if (state.prefs.size) delete state.prefs.size[r.id]
     save()
-    return `已删除提醒 ${r.id}：${r.text}`
+    return m(`已删除提醒 ${r.id}：${r.text}`, `Deleted reminder ${r.id}: ${r.text}`)
   },
 
   // 面板偏好（置顶、便签弹窗可见度等），面板 UI 使用；随 board 下发
@@ -243,7 +246,7 @@ const handlers = {
       }
     }
     save()
-    return `已保存面板偏好：置顶 ${state.prefs.panelTopmost ? '开' : '关'}`
+    return m(`已保存面板偏好：置顶 ${state.prefs.panelTopmost ? '开' : '关'}`, `Panel preferences saved: topmost ${state.prefs.panelTopmost ? 'on' : 'off'}`)
   },
 
   board() { return JSON.stringify(state) },
@@ -259,7 +262,7 @@ function tick() {
     send({
       id: outSeq++,
       method: 'notify',
-      params: { text: `⏰ 提醒：${r.text}`, speak: config.speakReminders !== 'false', chat: true },
+      params: { text: m(`⏰ 提醒：${r.text}`, `⏰ Reminder: ${r.text}`), speak: config.speakReminders !== 'false', chat: true },
     })
   }
   save()
@@ -274,6 +277,7 @@ rl.on('line', (line) => {
 
   if (msg.method === 'initialize') {
     config = (msg.params && msg.params.config) || {}
+    LANG = msg.params && msg.params.language === 'en' ? 'en' : 'zh'
     load()
     if (!timer) timer = setInterval(tick, 10000)
     send({ id: msg.id, result: { ok: true } })
@@ -284,7 +288,7 @@ rl.on('line', (line) => {
     const name = msg.params && msg.params.name
     const text = (msg.params && msg.params.args && msg.params.args.text) || ''
     const fn = handlers[name]
-    if (!fn) { send({ id: msg.id, error: `未知命令：${name}` }); return }
+    if (!fn) { send({ id: msg.id, error: m(`未知命令：${name}`, `Unknown command: ${name}`) }); return }
     try {
       send({ id: msg.id, result: { text: String(fn(parseArgs(text))), speak: false } })
     } catch (e) {
@@ -294,11 +298,14 @@ rl.on('line', (line) => {
   }
 
   if (msg.method === 'event') {
+    const eventName = msg.params && msg.params.name
+    const payload = (msg.params && msg.params.payload) || {}
+    if (eventName === 'ui.language-changed') LANG = payload.language === 'en' ? 'en' : 'zh'
     send({ id: msg.id, result: { ok: true } })
     return
   }
 
-  send({ id: msg.id, error: `未知方法：${msg.method}` })
+  send({ id: msg.id, error: m(`未知方法：${msg.method}`, `Unknown method: ${msg.method}`) })
 })
 
 process.on('SIGTERM', () => process.exit(0))

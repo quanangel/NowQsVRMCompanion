@@ -27,6 +27,11 @@ using System.Windows.Forms;
 
 static class ScreenCap
 {
+    // i18n (zh/en): VRC_LANG is inherited from the plugin.js spawn env.
+    // Long-lived overlays (recbar/overlay/mousetrack) keep the startup language.
+    static readonly string Lang = Environment.GetEnvironmentVariable("VRC_LANG") == "en" ? "en" : "zh";
+    static string M(string zh, string en) { return Lang == "en" ? en : zh; }
+
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
@@ -274,13 +279,13 @@ static class ScreenCap
             var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
             IntPtr devPtr;
             int hr = enumerator.GetDefaultAudioEndpoint(0 /* eRender */, 0 /* eConsole */, out devPtr);
-            if (hr < 0) return Err("无默认播放设备（hr=0x" + hr.ToString("X8") + "）");
+            if (hr < 0) return Err(M("\u65e0\u9ed8\u8ba4\u64ad\u653e\u8bbe\u5907\uff08hr=0x", "No default playback device (hr=0x") + hr.ToString("X8") + ")");
             var device = (IMMDevice)Marshal.GetObjectForIUnknown(devPtr);
             Marshal.Release(devPtr);
             Guid iidV = typeof(IAudioEndpointVolume).GUID;
             IntPtr vPtr;
             hr = device.Activate(ref iidV, 23 /* CLSCTX_ALL */, IntPtr.Zero, out vPtr);
-            if (hr < 0) return Err("激活 IAudioEndpointVolume 失败（hr=0x" + hr.ToString("X8") + "）");
+            if (hr < 0) return Err(M("\u6fc0\u6d3b IAudioEndpointVolume \u5931\u8d25\uff08hr=0x", "Failed to activate IAudioEndpointVolume (hr=0x") + hr.ToString("X8") + ")");
             var vol = (IAudioEndpointVolume)Marshal.GetObjectForIUnknown(vPtr);
             Marshal.Release(vPtr);
             bool mute; float scalar;
@@ -311,47 +316,47 @@ static class ScreenCap
             var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
             IntPtr devPtr;
             int hr = enumerator.GetDefaultAudioEndpoint(0 /* eRender */, 0 /* eConsole */, out devPtr);
-            if (hr < 0) return Err("无默认播放设备（hr=0x" + hr.ToString("X8") + "）");
+            if (hr < 0) return Err(M("\u65e0\u9ed8\u8ba4\u64ad\u653e\u8bbe\u5907\uff08hr=0x", "No default playback device (hr=0x") + hr.ToString("X8") + ")");
             var device = (IMMDevice)Marshal.GetObjectForIUnknown(devPtr);
             Marshal.Release(devPtr);
             Guid iidClient = typeof(IAudioClient).GUID;
             IntPtr clientPtr;
             hr = device.Activate(ref iidClient, 23 /* CLSCTX_ALL */, IntPtr.Zero, out clientPtr);
-            if (hr < 0) return Err("激活 IAudioClient 失败（hr=0x" + hr.ToString("X8") + "）");
+            if (hr < 0) return Err(M("\u6fc0\u6d3b IAudioClient \u5931\u8d25\uff08hr=0x", "Failed to activate IAudioClient (hr=0x") + hr.ToString("X8") + ")");
             var client = (IAudioClient)Marshal.GetObjectForIUnknown(clientPtr);
             Marshal.Release(clientPtr);
             IntPtr fmtPtr;
             hr = client.GetMixFormat(out fmtPtr);
-            if (hr < 0) return Err("GetMixFormat 失败（hr=0x" + hr.ToString("X8") + "）");
+            if (hr < 0) return Err(M("GetMixFormat \u5931\u8d25\uff08hr=0x", "GetMixFormat failed (hr=0x") + hr.ToString("X8") + ")");
             var wf = (WaveFormatEx)Marshal.PtrToStructure(fmtPtr, typeof(WaveFormatEx));
             int bits = wf.wBitsPerSample;
             bool isFloat = wf.wFormatTag == 3;
             if (wf.wFormatTag == 0xFFFE)
             {
                 // WAVEFORMATEXTENSIBLE：SubFormat GUID 在偏移 24（IEEE float=...0003 / PCM=...0001）
-                if (wf.cbSize < 22) { Marshal.FreeCoTaskMem(fmtPtr); return Err("混音格式 EXTENSIBLE 但 cbSize 不足"); }
+                if (wf.cbSize < 22) { Marshal.FreeCoTaskMem(fmtPtr); return Err(M("\u6df7\u97f3\u683c\u5f0f EXTENSIBLE \u4f46 cbSize \u4e0d\u8db3", "Mix format is EXTENSIBLE but cbSize is too small")); }
                 byte[] gb = new byte[8];
                 Marshal.Copy(IntPtr.Add(fmtPtr, 32), gb, 0, 8);
                 var sub = new Guid(Marshal.ReadInt32(fmtPtr, 24), Marshal.ReadInt16(fmtPtr, 28), Marshal.ReadInt16(fmtPtr, 30),
                     gb[0], gb[1], gb[2], gb[3], gb[4], gb[5], gb[6], gb[7]);
                 isFloat = sub == new Guid("00000003-0000-0010-8000-00aa00389b71");
                 if (!isFloat && sub != new Guid("00000001-0000-0010-8000-00aa00389b71"))
-                { Marshal.FreeCoTaskMem(fmtPtr); return Err("不支持的混音 SubFormat=" + sub); }
+                { Marshal.FreeCoTaskMem(fmtPtr); return Err(M("\u4e0d\u652f\u6301\u7684\u6df7\u97f3 SubFormat=", "Unsupported mix SubFormat=") + sub); }
             }
             else if (wf.wFormatTag != 1 && wf.wFormatTag != 3)
-            { Marshal.FreeCoTaskMem(fmtPtr); return Err("不支持的混音格式 tag=" + wf.wFormatTag); }
+            { Marshal.FreeCoTaskMem(fmtPtr); return Err(M("\u4e0d\u652f\u6301\u7684\u6df7\u97f3\u683c\u5f0f tag=", "Unsupported mix format tag=") + wf.wFormatTag); }
             if (bits != 16 && bits != 32)
-            { Marshal.FreeCoTaskMem(fmtPtr); return Err("不支持的混音位深=" + bits); }
+            { Marshal.FreeCoTaskMem(fmtPtr); return Err(M("\u4e0d\u652f\u6301\u7684\u6df7\u97f3\u4f4d\u6df1=", "Unsupported mix bit depth=") + bits); }
             int channels = wf.nChannels;
             uint rate = wf.nSamplesPerSec;
             Guid session = Guid.Empty;
             hr = client.Initialize(0 /* Shared */, 0x00020000 /* LOOPBACK */, 2000000, 0, fmtPtr, ref session);
             Marshal.FreeCoTaskMem(fmtPtr);
-            if (hr < 0) return Err("IAudioClient.Initialize 失败（hr=0x" + hr.ToString("X8") + "）");
+            if (hr < 0) return Err(M("IAudioClient.Initialize \u5931\u8d25\uff08hr=0x", "IAudioClient.Initialize failed (hr=0x") + hr.ToString("X8") + ")");
             Guid iidCap = typeof(IAudioCaptureClient).GUID;
             IntPtr capPtr;
             hr = client.GetService(ref iidCap, out capPtr);
-            if (hr < 0) return Err("GetService IAudioCaptureClient 失败（hr=0x" + hr.ToString("X8") + "）");
+            if (hr < 0) return Err(M("GetService IAudioCaptureClient \u5931\u8d25\uff08hr=0x", "GetService IAudioCaptureClient failed (hr=0x") + hr.ToString("X8") + ")");
             var capture = (IAudioCaptureClient)Marshal.GetObjectForIUnknown(capPtr);
             Marshal.Release(capPtr);
             // 保活：共享模式 render 客户端喂静默。否则引擎空闲（静音/无播放）时 loopback 不发包，
@@ -405,7 +410,7 @@ static class ScreenCap
             using (var fs = new FileStream(outPath, FileMode.Create, FileAccess.Write, FileShare.Read))
             {
                 hr = client.Start();
-                if (hr < 0) return Err("IAudioClient.Start 失败（hr=0x" + hr.ToString("X8") + "）");
+                if (hr < 0) return Err(M("IAudioClient.Start \u5931\u8d25\uff08hr=0x", "IAudioClient.Start failed (hr=0x") + hr.ToString("X8") + ")");
                 byte[] conv = new byte[channels * 2 * 4096];
                 while (!stop)
                 {
@@ -478,7 +483,7 @@ static class ScreenCap
             Console.WriteLine("{\"ok\":true,\"stopped\":true,\"bytes\":" + bytes + "}");
             return 0;
         }
-        catch (Exception e) { return Err("系统声音捕获异常：" + e.Message); }
+        catch (Exception e) { return Err(M("\u7cfb\u7edf\u58f0\u97f3\u6355\u83b7\u5f02\u5e38\uff1a", "System audio capture error: ") + e.Message); }
     }
 
     static int Capture(string mode, string outPath, string flag)
@@ -743,8 +748,8 @@ static class ScreenCap
             owner.Show();
             using (var d = new SaveFileDialog())
             {
-                d.Title = "\u53e6\u5b58\u622a\u5c4f"; // 另存截屏
-                d.Filter = "PNG \u56fe\u7247|*.png|JPEG \u56fe\u7247|*.jpg"; // PNG 图片 / JPEG 图片
+                d.Title = M("\u53e6\u5b58\u622a\u5c4f", "Save screenshot as"); // 另存截屏
+                d.Filter = M("PNG \u56fe\u7247|*.png|JPEG \u56fe\u7247|*.jpg", "PNG image|*.png|JPEG image|*.jpg"); // PNG 图片 / JPEG 图片
                 d.FileName = Path.GetFileName(path);
                 if (d.ShowDialog(owner) == DialogResult.OK)
                 {
@@ -1288,7 +1293,7 @@ static class ScreenCap
                     {
                         string line = Console.In.ReadLine();
                         if (line == null) break;
-                        string t = line.Trim().TrimStart('﻿');
+                        string t = line.Trim().TrimStart('\uFEFF');
                         if (t == "q") break;
                         var m = System.Text.RegularExpressions.Regex.Match(t, "\"sec\"\\s*:\\s*([0-9.]+)");
                         if (m.Success)
@@ -1429,14 +1434,14 @@ static class ScreenCap
             cmbSrc.BackColor = Color.FromArgb(40, 46, 66);
             cmbSrc.ForeColor = Color.White;
             cmbSrc.Width = R(110 * k);
-            cmbSrc.Items.AddRange(new object[] { "系统声音", "麦克风", "系统+麦克风", "无声" });
+            cmbSrc.Items.AddRange(new object[] { M("\u7cfb\u7edf\u58f0\u97f3", "System audio"), M("\u9ea6\u514b\u98ce", "Microphone"), M("\u7cfb\u7edf+\u9ea6\u514b\u98ce", "System + mic"), M("\u65e0\u58f0", "No audio") });
             int si = Array.IndexOf(SrcVals, a.Length > 6 ? a[6] : "system");
             cmbSrc.SelectedIndex = si >= 0 ? si : 0;
             cmbSrc.SelectedIndexChanged += delegate { Emit("{\"ev\":\"source\",\"v\":\"" + SrcVals[cmbSrc.SelectedIndex] + "\"}"); };
 
-            chkCur = AddChk("光标高亮", a.Length > 7 && a[7] == "1");
+            chkCur = AddChk(M("\u5149\u6807\u9ad8\u4eae", "Cursor highlight"), a.Length > 7 && a[7] == "1");
             chkCur.CheckedChanged += delegate { Emit("{\"ev\":\"cursor\",\"on\":" + (chkCur.Checked ? 1 : 0) + "}"); };
-            chkKey = AddChk("击键浮显", a.Length > 8 && a[8] == "1");
+            chkKey = AddChk(M("\u51fb\u952e\u6d6e\u663e", "Keystroke overlay"), a.Length > 8 && a[8] == "1");
             chkKey.CheckedChanged += delegate { Emit("{\"ev\":\"key\",\"on\":" + (chkKey.Checked ? 1 : 0) + "}"); };
 
             cmbCam = Add(new ComboBox());
@@ -1450,12 +1455,12 @@ static class ScreenCap
             int ci = cmbCam.Items.IndexOf(a.Length > 9 ? a[9] : "");
             cmbCam.SelectedIndex = ci >= 0 ? ci : (cmbCam.Items.Count > 0 ? 0 : -1);
             cmbCam.SelectedIndexChanged += delegate { Emit("{\"ev\":\"camdev\",\"v\":\"" + JEsc(cmbCam.Text) + "\"}"); };
-            chkVb = AddChk("虚拟背景", a.Length > 10 && a[10] == "1");
+            chkVb = AddChk(M("\u865a\u62df\u80cc\u666f", "Virtual background"), a.Length > 10 && a[10] == "1");
             chkVb.CheckedChanged += delegate { Emit("{\"ev\":\"vbon\",\"on\":" + (chkVb.Checked ? 1 : 0) + "}"); };
             txtKey = AddTxt(a.Length > 11 ? a[11] : "#00FF00", R(70 * k));
             txtKey.TextChanged += delegate { Emit("{\"ev\":\"vbkey\",\"v\":\"" + JEsc(txtKey.Text) + "\"}"); };
             var lblTol = Add(new Label());
-            lblTol.Text = "容差";
+            lblTol.Text = M("\u5bb9\u5dee", "Tolerance");
             lblTol.ForeColor = Color.White;
             lblTol.AutoSize = true;
             lblTol.Margin = new Padding(R(6 * k), R(8 * k), 0, 0);
@@ -1464,17 +1469,17 @@ static class ScreenCap
             txtBg = AddTxt(a.Length > 13 ? a[13] : "", R(140 * k));
             txtBg.TextChanged += delegate { Emit("{\"ev\":\"vbbg\",\"v\":\"" + JEsc(txtBg.Text) + "\"}"); };
 
-            btnFull = AddBtn("全屏", false);
+            btnFull = AddBtn(M("\u5168\u5c4f", "Fullscreen"), false);
             btnFull.Click += delegate { FullClicked(); };
-            btnStart = AddBtn("开始", false);
+            btnStart = AddBtn(M("\u5f00\u59cb", "Start"), false);
             btnStart.Click += delegate
             {
                 EnterRec(Rectangle.Empty);
                 Emit("{\"ev\":\"start\",\"mode\":\"camera\",\"x\":0,\"y\":0,\"w\":0,\"h\":0}");
             };
-            btnCancel = AddBtn("取消", false);
+            btnCancel = AddBtn(M("\u53d6\u6d88", "Cancel"), false);
             btnCancel.Click += delegate { Emit("{\"ev\":\"cancel\"}"); Close(); };
-            btnStop = AddBtn("停止", true);
+            btnStop = AddBtn(M("\u505c\u6b62", "Stop"), true);
             btnStop.Click += delegate { Emit("{\"ev\":\"stop\"}"); };
             btnStop.Visible = false;
 
@@ -1526,7 +1531,7 @@ static class ScreenCap
         }
         public void SetTimer(string id, double sec, bool stopping)
         {
-            lblTimer.Text = (id.Length > 0 ? id + " · " : "") + sec.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "s" + (stopping ? "（停止中）" : "");
+            lblTimer.Text = (id.Length > 0 ? id + " \u00b7 " : "") + sec.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "s" + (stopping ? M("\uff08\u505c\u6b62\u4e2d\uff09", " (stopping)") : "");
         }
         // 工具栏定位：选区下方（放不下上方/区内顶部）；无选区（camera/选区相）光标屏右上。affinity 保证录不进。
         public void Place(Rectangle r)
@@ -2246,7 +2251,7 @@ static class ScreenCap
             adjX.Text = r.X.ToString(); adjY.Text = r.Y.ToString();
             adjW.Text = r.Width.ToString(); adjH.Text = r.Height.ToString();
             var hint = new Label();
-            hint.Text = "Enter\u5e94\u7528 \u00b7 Esc\u5173\u95ed \u00b7 \u9996\u4f4d+-*/\u76f8\u5bf9\u5f53\u524d\u503c";
+            hint.Text = M("Enter\u5e94\u7528 \u00b7 Esc\u5173\u95ed \u00b7 \u9996\u4f4d+-*/\u76f8\u5bf9\u5f53\u524d\u503c", "Enter applies \u00b7 Esc closes \u00b7 a leading +-*/ is relative to the current value");
             hint.ForeColor = Color.FromArgb(200, 220, 228, 240);
             hint.Font = new Font("Segoe UI", R(10 * k), FontStyle.Regular, GraphicsUnit.Pixel);
             hint.AutoSize = false;
@@ -2268,7 +2273,7 @@ static class ScreenCap
             int nx, ny, nw, nh;
             if (!EvalAdj(adjX.Text, r.X, out nx) || !EvalAdj(adjY.Text, r.Y, out ny)
                 || !EvalAdj(adjW.Text, r.Width, out nw) || !EvalAdj(adjH.Text, r.Height, out nh))
-            { Flash("\u8868\u8fbe\u5f0f\u9519\u8bef"); return; }
+            { Flash(M("\u8868\u8fbe\u5f0f\u9519\u8bef", "Invalid expression")); return; }
             nw = Math.Max(1, nw); nh = Math.Max(1, nh);
             nx = Math.Max(vs.X, Math.Min(vs.Right - nw, nx));
             ny = Math.Max(vs.Y, Math.Min(vs.Bottom - nh, ny));
@@ -2747,7 +2752,7 @@ static class ScreenCap
 
         string InfoText(Rectangle sr)
         {
-            return sr.Left + ", " + sr.Top + "  " + sr.Right + ", " + sr.Bottom + "  " + sr.Width + " \\u00d7 " + sr.Height + "  F2\\u7cbe\\u8c03" + (linger && editing ? "  Enter\\u786e\\u8ba4" : "");
+            return sr.Left + ", " + sr.Top + "  " + sr.Right + ", " + sr.Bottom + "  " + sr.Width + " \u00d7 " + sr.Height + "  " + M("F2\u7cbe\u8c03", "F2 fine-tune") + (linger && editing ? "  " + M("Enter\u786e\u8ba4", "Enter confirms") : "");
         }
 
         Rectangle InfoBoxRect(Rectangle sr)
@@ -2846,8 +2851,8 @@ static class ScreenCap
         Rectangle HintRectAt(Point m)
         {
             string hint = annotate
-                ? "拖拽选区 · 单击复制色值 · Esc/右键取消"
-                : "拖拽选区 · Esc/右键取消";
+                ? M("\u62d6\u62fd\u9009\u533a \u00b7 \u5355\u51fb\u590d\u5236\u8272\u503c \u00b7 Esc/\u53f3\u952e\u53d6\u6d88", "Drag to select \u00b7 click to copy the color value \u00b7 Esc/right-click cancels")
+                : M("\u62d6\u62fd\u9009\u533a \u00b7 Esc/\u53f3\u952e\u53d6\u6d88", "Drag to select \u00b7 Esc/right-click cancels");
             using (var g = CreateGraphics())
             {
                 var sz = g.MeasureString(hint, hintFont);
@@ -2972,7 +2977,7 @@ static class ScreenCap
                 try { Clipboard.SetText(hex); ok = true; }
                 catch { System.Threading.Thread.Sleep(30); }
             }
-            Flash((ok ? "\u5df2\u590d\u5236 " : "\u590d\u5236\u5931\u8d25 ") + hex);
+            Flash((ok ? M("\u5df2\u590d\u5236 ", "Copied ") : M("\u590d\u5236\u5931\u8d25 ", "Copy failed ")) + hex);
         }
 
         void Flash(string text)
@@ -3010,8 +3015,8 @@ static class ScreenCap
         void PaintPreHint(Graphics gr)
         {
             string hint = annotate
-                ? "\u62d6\u62fd\u9009\u533a \u00b7 \u5355\u51fb\u590d\u5236\u8272\u503c \u00b7 Esc/\u53f3\u952e\u53d6\u6d88"
-                : "\u62d6\u62fd\u9009\u533a \u00b7 Esc/\u53f3\u952e\u53d6\u6d88";
+                ? M("\u62d6\u62fd\u9009\u533a \u00b7 \u5355\u51fb\u590d\u5236\u8272\u503c \u00b7 Esc/\u53f3\u952e\u53d6\u6d88", "Drag to select \u00b7 click to copy the color value \u00b7 Esc/right-click cancels")
+                : M("\u62d6\u62fd\u9009\u533a \u00b7 Esc/\u53f3\u952e\u53d6\u6d88", "Drag to select \u00b7 Esc/right-click cancels");
             {
                 var f = hintFont;
                 var sz = gr.MeasureString(hint, f);

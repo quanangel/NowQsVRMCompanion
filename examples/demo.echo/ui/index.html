@@ -26,16 +26,33 @@
 </style>
 </head>
 <body>
-  <h3>回声面板（插件 UI · 沙箱 iframe）</h3>
-  <input id="text" placeholder="输入文本，点击调用插件命令 echo" />
+  <h3 id="h"></h3>
+  <input id="text" />
   <div class="row">
-    <button id="invoke">调用 echo</button>
-    <button id="append">写入对话</button>
-    <button id="toast">主窗口提示</button>
-    <button id="close">关闭面板</button>
+    <button id="invoke"></button>
+    <button id="append"></button>
+    <button id="toast"></button>
+    <button id="close"></button>
   </div>
-  <pre id="out">等待操作…</pre>
+  <pre id="out"></pre>
 <script>
+  // i18n（中/英）：init.language 初始化，宿主 language 消息活刷新（与插件侧 ui.language-changed 同步）
+  let LANG = 'zh'
+  const m = (zh, en) => (LANG === 'en' ? en : zh)
+  let hasOutput = false
+
+  function applyI18n() {
+    document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN'
+    document.title = m('回声面板', 'Echo Panel')
+    document.getElementById('h').textContent = m('回声面板（插件 UI · 沙箱 iframe）', 'Echo Panel (plugin UI · sandboxed iframe)')
+    document.getElementById('text').placeholder = m('输入文本，点击调用插件命令 echo', 'Type text, then invoke the plugin command echo')
+    document.getElementById('invoke').textContent = m('调用 echo', 'Invoke echo')
+    document.getElementById('append').textContent = m('写入对话', 'Append to chat')
+    document.getElementById('toast').textContent = m('主窗口提示', 'Toast in main window')
+    document.getElementById('close').textContent = m('关闭面板', 'Close panel')
+    if (!hasOutput) document.getElementById('out').textContent = m('等待操作…', 'Waiting…')
+  }
+
   const post = (msg) => parent.postMessage({ vrc: true, ...msg }, '*')
   let seq = 0
 
@@ -47,19 +64,28 @@
     const text = document.getElementById('text').value.trim()
     if (text) post({ type: 'chat.append', text: text })
   }
-  document.getElementById('toast').onclick = () => post({ type: 'toast', text: '来自回声面板的提示' })
+  document.getElementById('toast').onclick = () => post({ type: 'toast', text: m('来自回声面板的提示', 'A toast from the Echo panel') })
   document.getElementById('close').onclick = () => post({ type: 'close' })
 
   window.addEventListener('message', (e) => {
     const d = e.data
+    if (d && d.type === 'language') {
+      LANG = d.language === 'en' ? 'en' : 'zh'
+      applyI18n()
+      return
+    }
     if (d && d.type === 'init') {
-      post({ type: 'invoke', id: 999, name: 'echo', args: '面板自检' })
+      if (d.language) LANG = d.language === 'en' ? 'en' : 'zh'
+      applyI18n()
+      post({ type: 'invoke', id: 999, name: 'echo', args: m('面板自检', 'panel self-test') })
       return
     }
     if (!d || d.type !== 'result') return
     const out = document.getElementById('out')
-    out.textContent = d.error ? '错误：' + d.error : (d.text || '（无输出）')
+    hasOutput = true
+    out.textContent = d.error ? m('错误：', 'Error: ') + d.error : (d.text || m('（无输出）', '(no output)'))
   })
+  applyI18n()
   post({ type: 'ready' })
 </script>
 </body>

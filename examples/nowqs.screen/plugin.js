@@ -105,7 +105,7 @@ function ensureExe() {
     path.join(windir, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
   ]
   const csc = cscCandidates.find((p) => fs.existsSync(p))
-  if (!csc) throw new Error('未找到 .NET Framework csc.exe，无法编译截屏组件')
+  if (!csc) throw new Error(tr('未找到 .NET Framework csc.exe，无法编译截屏组件', '.NET Framework csc.exe not found; cannot compile the screen-capture component'))
   // WinRT 引用：OCR 用 Completed 回调等待异步，无需 System.Runtime.WindowsRuntime；
   // 部分机器只有拆分 winmd（无统一 Windows.winmd），两种布局都兼容。
   const wm = path.join(windir, 'System32', 'WinMetadata')
@@ -116,7 +116,7 @@ function ensureExe() {
     for (const p of split) refs.push('/r:' + p)
   } else {
     const unified = path.join(wm, 'Windows.winmd')
-    if (!fs.existsSync(unified)) throw new Error('未找到 WinMetadata（Windows OCR 组件缺失）')
+    if (!fs.existsSync(unified)) throw new Error(tr('未找到 WinMetadata（Windows OCR 组件缺失）', 'WinMetadata not found (Windows OCR components missing)'))
     refs.push('/r:' + unified)
   }
   const tmpExe = EXE + '.' + process.pid + '.tmp'
@@ -126,16 +126,16 @@ function ensureExe() {
   ], { encoding: 'utf8', timeout: 60000, windowsHide: true })
   if (r.status !== 0 || !fs.existsSync(tmpExe)) {
     try { fs.unlinkSync(tmpExe) } catch { /* 无 */ }
-    throw new Error('编译截屏组件失败：' + String(r.stdout || '') + String(r.stderr || ''))
+    throw new Error(tr('编译截屏组件失败：', 'Failed to compile the screen-capture component: ') + String(r.stdout || '') + String(r.stderr || ''))
   }
   // 原子替换：编译超时被杀的半成品只落在 tmp，不污染 EXE（否则新 mtime 令损坏二进制被缓存永久复用）
   try {
     fs.renameSync(tmpExe, EXE)
   } catch (e) {
     try { fs.unlinkSync(tmpExe) } catch { /* 无 */ }
-    throw new Error('替换截屏组件失败（可能正在运行）：' + e.message)
+    throw new Error(tr('替换截屏组件失败（可能正在运行）：', 'Failed to replace the screen-capture component (may be running): ') + e.message)
   }
-  log('screencap.exe 已编译')
+  log('screencap.exe compiled')
   return EXE
 }
 
@@ -157,18 +157,18 @@ function runExe(args, timeoutMs) {
     child.on('error', (e) => {
       if (timer) clearTimeout(timer)
       activeChildren.delete(child)
-      reject(new Error('截屏组件启动失败：' + e.message))
+      reject(new Error(tr('截屏组件启动失败：', 'Screen-capture component failed to start: ') + e.message))
     })
     child.on('close', (code) => {
       if (timer) clearTimeout(timer)
       activeChildren.delete(child)
-      if (killed) { reject(new Error('截屏超时')); return }
+      if (killed) { reject(new Error(tr('截屏超时', 'Screen capture timed out'))); return }
       const lines = out.split(/\r?\n/).filter((l) => l.trim())
       const last = lines[lines.length - 1] || ''
       let json = null
       try { json = JSON.parse(last) } catch { /* 非 JSON */ }
       if (!json) {
-        reject(new Error(`截屏组件无输出（code=${code}）${err ? '：' + err.slice(0, 200) : ''}`))
+        reject(new Error(tr(`截屏组件无输出（code=${code}）${err ? '：' + err.slice(0, 200) : ''}`, `No output from screen-capture component (code=${code})${err ? ': ' + err.slice(0, 200) : ''}`)))
         return
       }
       if (json.error) { reject(new Error(json.error)); return }
@@ -196,7 +196,7 @@ function openPin(s) {
   send({
     id: outSeq++,
     method: 'open',
-    params: { page: 'pin', kind: 'shot', id: s.id, title: `贴图 · ${s.id}（${s.w}×${s.h}）`, width: sz.width, height: sz.height },
+    params: { page: 'pin', kind: 'shot', id: s.id, title: tr(`贴图 · ${s.id}（${s.w}×${s.h}）`, `Pin · ${s.id} (${s.w}×${s.h})`), width: sz.width, height: sz.height },
   })
 }
 
@@ -204,7 +204,7 @@ function openOcr(s) {
   send({
     id: outSeq++,
     method: 'open',
-    params: { page: 'ocr', kind: 'shot', id: s.id, title: `识字 · ${s.id}`, width: 560, height: 480 },
+    params: { page: 'ocr', kind: 'shot', id: s.id, title: tr(`识字 · ${s.id}`, `OCR · ${s.id}`), width: 560, height: 480 },
   })
 }
 
@@ -223,13 +223,20 @@ function openUrl(url) {
 // both=系统 PCM + 麦克风 PCM 双路 amix；mic=ffmpeg dshow 单进程直录；none=仅画面。stdin 发 q 优雅停止；混流后删临时文件。
 // 实测：WASAPI loopback 为端点音量后信号——系统静音时录到无声（audiostate 检测并气泡提示）。
 
+// i18n（中/英）：language 由 initialize 下发，ui.language-changed 事件活刷新；
+// VRC_LANG 随 spawn 继承给 screencap.exe（C# 覆盖层/工具栏按启动时语言取文案）
+let LANG = 'zh'
+const tr = (zh, en) => (LANG === 'en' ? en : zh)
+function setLang(v) { LANG = v === 'en' ? 'en' : 'zh'; process.env.VRC_LANG = LANG }
+
 const REC_SOURCES = ['system', 'mic', 'both', 'none']
-const SOURCE_LABEL = { system: '系统声音', mic: '麦克风', both: '系统+麦克风', none: '无声' }
 function recSource() {
   const s = state.prefs.recSource
   return REC_SOURCES.indexOf(s) >= 0 ? s : 'system'
 }
-function sourceLabel(s) { return SOURCE_LABEL[s] || SOURCE_LABEL.none }
+function sourceLabel(s) {
+  return s === 'system' ? tr('系统声音', 'System audio') : s === 'mic' ? tr('麦克风', 'Microphone') : s === 'both' ? tr('系统+麦克风', 'System + mic') : tr('无声', 'No audio')
+}
 
 function stopRec() {
   if (!rec || rec.stopping) return
@@ -257,9 +264,9 @@ function startOverlay(mine) {
     const exe = ensureExe()
     const c = spawn(exe, ['recoverlay', state.prefs.cursorHint ? '1' : '0', state.prefs.keyHint ? '1' : '0'], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
     mine.overlayChild = c
-    c.on('error', (e) => { mine.overlayChild = null; log('录屏覆盖层启动失败：' + e.message) })
+    c.on('error', (e) => { mine.overlayChild = null; log('rec overlay start failed: ' + e.message) })
     c.on('close', () => { if (mine.overlayChild === c) mine.overlayChild = null })
-  } catch (e) { log('录屏覆盖层启动失败：' + e.message) }
+  } catch (e) { log('rec overlay start failed: ' + e.message) }
 }
 function stopOverlay(mine) {
   if (mine && mine.overlayChild) { try { mine.overlayChild.stdin.write('q\n') } catch { /* 已退出 */ } }
@@ -275,9 +282,9 @@ function startMouseTrack(mine, rect) {
     const exe = ensureExe()
     const c = spawn(exe, ['mousetrack', mine.mouseFile], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
     mine.mouseChild = c
-    c.on('error', (e) => { mine.mouseChild = null; log('鼠标轨迹启动失败：' + e.message) })
+    c.on('error', (e) => { mine.mouseChild = null; log('mouse track start failed: ' + e.message) })
     c.on('close', () => { if (mine.mouseChild === c) mine.mouseChild = null })
-  } catch (e) { log('鼠标轨迹启动失败：' + e.message) }
+  } catch (e) { log('mouse track start failed: ' + e.message) }
 }
 function stopMouse(mine) {
   if (mine && mine.mouseChild) { try { mine.mouseChild.stdin.write('q\n') } catch { /* 已退出 */ } }
@@ -428,7 +435,7 @@ function interpExpr(kp, T) {
 // 在源时间轴上先做（trim/setpts 之前），t 偏移补偿 -ss 输入_seek；x/y 取偶保色度对齐。
 function zoomCropFilter(r, base, factor, tOff) {
   const pts = mousePoints(r, base.x, base.y, base.w, base.h)
-  if (pts.length < 2) throw new Error('鼠标轨迹过短，无法自动缩放')
+  if (pts.length < 2) throw new Error(tr('鼠标轨迹过短，无法自动缩放', 'Mouse track too short for auto-zoom'))
   const w2 = Math.max(2, Math.round(base.w / factor) & ~1)
   const h2 = Math.max(2, Math.round(base.h / factor) & ~1)
   const bucket = Math.max(0.25, (pts[pts.length - 1].t - pts[0].t) / 48)
@@ -450,7 +457,7 @@ function zoomCropFilter(r, base, factor, tOff) {
 }
 function exportRec(r, a) {
   const format = String(a.format || 'mp4')
-  if (EXPORT_FORMATS.indexOf(format) < 0) throw new Error('format 仅支持 ' + EXPORT_FORMATS.join('/'))
+  if (EXPORT_FORMATS.indexOf(format) < 0) throw new Error(tr('format 仅支持 ', 'format only supports ') + EXPORT_FORMATS.join('/'))
   const dur = probeDuration(recPath(r)) || r.durationMs / 1000
   const start = clamp(Number(a.start) || 0, 0, Math.max(0, dur - 0.1))
   let end = clamp(Number(a.end) || dur, start + 0.1, dur)
@@ -460,7 +467,7 @@ function exportRec(r, a) {
   if (hasAudio) {
     const ad = probeAudioDur(recPath(r))
     if (ad > 0.1) end = Math.min(end, ad)
-    if (end - start < 0.1) throw new Error('音频轨过短，无可导出范围')
+    if (end - start < 0.1) throw new Error(tr('音频轨过短，无可导出范围', 'Audio track too short; nothing to export'))
   }
   const fps = clamp(Math.round(Number(a.fps) || 12), 1, 30)
   let width = Math.round(Number(a.width) || 0)
@@ -499,7 +506,7 @@ function exportRec(r, a) {
     cur = Math.max(cur, c.end)
   }
   if (end > cur + 0.02) kept.push({ start: cur, end })
-  if (!kept.length) throw new Error('删除段覆盖全部入出范围，无可导出内容')
+  if (!kept.length) throw new Error(tr('删除段覆盖全部入出范围，无可导出内容', 'Cut segments cover the whole in/out range; nothing to export'))
   const speeds = []
   if (Array.isArray(a.speeds)) {
     for (const s of a.speeds) {
@@ -510,7 +517,7 @@ function exportRec(r, a) {
     }
   }
   speeds.sort((x, y) => x.start - y.start)
-  for (let i = 1; i < speeds.length; i++) if (speeds[i].start < speeds[i - 1].end) throw new Error('分段变速区间重叠')
+  for (let i = 1; i < speeds.length; i++) if (speeds[i].start < speeds[i - 1].end) throw new Error(tr('分段变速区间重叠', 'Speed-change segments overlap'))
   // 时间轴断点=入出点+删除段边界+变速段边界 → 基本区间按覆盖取变速，再合并同速相邻段（concat 段数≤24）
   const bounds = [start, end]
   for (const c of merged) { bounds.push(c.start, c.end) }
@@ -528,14 +535,14 @@ function exportRec(r, a) {
     if (last && Math.abs(last.speed - sp) < 1e-6 && Math.abs(last.end - s0) < 1e-6) last.end = e0
     else segs.push({ start: s0, end: e0, speed: sp })
   }
-  if (!segs.length) throw new Error('删除段覆盖全部入出范围，无可导出内容')
-  if (segs.length > 24) throw new Error('删除/变速后段数过多（上限 24）')
+  if (!segs.length) throw new Error(tr('删除段覆盖全部入出范围，无可导出内容', 'Cut segments cover the whole in/out range; nothing to export'))
+  if (segs.length > 24) throw new Error(tr('删除/变速后段数过多（上限 24）', 'Too many segments after cut/speed changes (max 24)'))
   const outDur = segs.reduce((s, x) => s + (x.end - x.start) / x.speed, 0)
   const base = crop ? { x: crop.x, y: crop.y, w: crop.w, h: crop.h } : { x: 0, y: 0, w: r.w, h: r.h }
   const zf = clamp(Number(a.zoom) || 0, 0, 4)
   let zoomF = ''
   if (zf > 1.01) {
-    if (!r.mouse) throw new Error('该录屏无鼠标轨迹，无法自动缩放聚焦')
+    if (!r.mouse) throw new Error(tr('该录屏无鼠标轨迹，无法自动缩放聚焦', 'This recording has no mouse track; cannot auto-zoom'))
     zoomF = zoomCropFilter(r, base, zf, start)
   }
   const id = 'v' + state.vseq++
@@ -600,8 +607,8 @@ function exportRec(r, a) {
   })
   child.on('error', (e) => {
     exportJob = null
-    log('导出启动失败：' + e.message)
-    toast('导出失败：' + e.message)
+    log('export start failed: ' + e.message)
+    toast(tr('导出失败：', 'Export failed: ') + e.message)
   })
   child.on('close', (code) => {
     if (!exportJob || exportJob.id !== id) return
@@ -610,8 +617,8 @@ function exportRec(r, a) {
     try { bytes = fs.statSync(outPath).size } catch { /* 未生成 */ }
     if (code !== 0 || bytes <= 100) {
       try { fs.unlinkSync(outPath) } catch { /* 无 */ }
-      log('导出失败：' + err.slice(-300))
-      toast('导出失败：' + (err.trim().slice(-160) || 'ffmpeg code=' + code))
+      log('export failed: ' + err.slice(-300))
+      toast(tr('导出失败：', 'Export failed: ') + (err.trim().slice(-160) || 'ffmpeg code=' + code))
       return
     }
     const sz = probeSize(outPath)
@@ -621,7 +628,7 @@ function exportRec(r, a) {
       createdAt: now(), durationMs: Math.round(outDur * 1000), bytes,
     }
     registerRec(nr)
-    toast(`✂️ 导出完成 ${id}（${format}，${outDur.toFixed(1)}s，${nr.w}×${nr.h}）`)
+    toast(tr(`✂️ 导出完成 ${id}（${format}，${outDur.toFixed(1)}s，${nr.w}×${nr.h}）`, `✂️ Export done ${id} (${format}, ${outDur.toFixed(1)}s, ${nr.w}×${nr.h})`))
   })
   return { id, format, outDur }
 }
@@ -656,7 +663,7 @@ function startRec(rect, mode, barChild) {
     const devs = listMicDevices()
     if (!devs.length) {
       source = 'system'
-      toast('未找到麦克风采集设备，已改用系统声音')
+      toast(tr('未找到麦克风采集设备，已改用系统声音', 'No microphone capture device found; using system audio instead'))
     } else micDevice = devs[0]
   }
   const needSys = source === 'system' || source === 'both'
@@ -698,8 +705,8 @@ function startRec(rect, mode, barChild) {
     stopOverlay(mine)
     stopMouse(mine)
     stopBar(mine)
-    log('ffmpeg 启动失败：' + e.message)
-    toast('录屏失败：未找到 ffmpeg，请安装并加入 PATH（' + e.message + '）')
+    log('ffmpeg start failed: ' + e.message)
+    toast(tr('录屏失败：未找到 ffmpeg，请安装并加入 PATH（', 'Recording failed: ffmpeg not found; install it and add it to PATH (') + e.message + ')')
   })
   child.on('close', () => {
     if (rec !== mine) return
@@ -709,12 +716,12 @@ function startRec(rect, mode, barChild) {
   if (needSys) {
     startAudioCapture(mine)
     runExe(['audiostate'], 5000).then((m) => {
-      if (rec === mine && m.mute) toast('系统输出当前静音，本次录屏系统声音将为无声')
+      if (rec === mine && m.mute) toast(tr('系统输出当前静音，本次录屏系统声音将为无声', 'System output is muted; system audio will be silent in this recording'))
     }).catch(() => { /* 检测失败不阻断录屏 */ })
   }
   if (source === 'both') startMicCapture(mine, micDevice)
   mine.timer = setTimeout(() => {
-    log('录屏达到 10 分钟上限，自动停止')
+    log('recording hit the 10-minute cap, auto-stopping')
     stopRec()
   }, MAX_REC_MS)
   return { id, source }
@@ -723,7 +730,7 @@ function startRec(rect, mode, barChild) {
 // 摄像头视频输入：dshow 设备（偏好 camDevice 优先，否则首个）；虚拟背景=colorkey 抠像叠背景色/图。
 function cameraVideoArgs() {
   const devs = listVideoDevices()
-  if (!devs.length) throw new Error('未找到摄像头设备（检查连接或是否被占用）')
+  if (!devs.length) throw new Error(tr('未找到摄像头设备（检查连接或是否被占用）', 'No camera device found (check the connection or whether it is in use)'))
   const want = String(state.prefs.camDevice || '')
   const dev = devs.indexOf(want) >= 0 ? want : devs[0]
   const args = ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'dshow', '-framerate', '30', '-video_size', '1280x720', '-i', 'video=' + dev]
@@ -735,7 +742,7 @@ function cameraVideoArgs() {
     if (/^#[0-9a-fA-F]{6}$/.test(bg)) {
       args.push('-f', 'lavfi', '-i', `color=c=${bg.replace('#', '0x')}:s=1920x1080:r=30`)
     } else {
-      if (!fs.existsSync(bg)) throw new Error('虚拟背景图片不存在：' + bg)
+      if (!fs.existsSync(bg)) throw new Error(tr('虚拟背景图片不存在：', 'Virtual background image not found: ') + bg)
       args.push('-loop', '1', '-framerate', '30', '-i', bg)
     }
     // 抠像→偶数化→背景缩放至画面尺寸→叠加（shortest 随摄像头结束）
@@ -761,8 +768,8 @@ function startMicCapture(mine, device) {
   m.on('error', (e) => {
     mine.micErr = e.message
     mine.micDone = true
-    log('麦克风捕获失败：' + e.message)
-    toast('麦克风捕获不可用，本次仅系统声音')
+    log('mic capture failed: ' + e.message)
+    toast(tr('麦克风捕获不可用，本次仅系统声音', 'Microphone capture unavailable; system audio only this time'))
     finishRec(mine)
   })
   m.on('close', () => {
@@ -776,8 +783,8 @@ function startAudioCapture(mine) {
   let exe
   try { exe = ensureExe() } catch (e) {
     mine.audioDone = true
-    log('截屏组件编译失败，仅录画面：' + e.message)
-    toast('系统声音捕获不可用，仅录画面（' + e.message + '）')
+    log('screencap compile failed, video-only: ' + e.message)
+    toast(tr('系统声音捕获不可用，仅录画面（', 'System audio capture unavailable; video only (') + e.message + ')')
     return
   }
   const a = spawn(exe, ['recaudio', mine.tempPcm], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -790,16 +797,16 @@ function startAudioCapture(mine) {
     if (j && j.ok && j.rate && !j.stopped) mine.audioInfo = { rate: Number(j.rate), channels: Number(j.channels) || 2 }
     if (j && j.error) {
       mine.audioErr = String(j.error)
-      log('系统声音捕获失败：' + j.error)
-      toast('系统声音捕获失败，仅录画面（' + j.error + '）')
+      log('system audio capture failed: ' + j.error)
+      toast(tr('系统声音捕获失败，仅录画面（', 'System audio capture failed; video only (') + j.error + ')')
     }
   })
   a.stderr.on('data', (d) => { mine.audioErr += String(d) })
   a.on('error', (e) => {
     mine.audioErr = e.message
     mine.audioDone = true
-    log('系统声音组件启动失败：' + e.message)
-    toast('系统声音捕获不可用，仅录画面')
+    log('system audio component start failed: ' + e.message)
+    toast(tr('系统声音捕获不可用，仅录画面', 'System audio capture unavailable; video only'))
     finishRec(mine)
   })
   a.on('close', () => {
@@ -833,13 +840,13 @@ function finishRec(mine) {
     }
     const r = { id: mine.id, file: mine.file, w: mine.w, h: mine.h, mode: mine.mode, audio, createdAt: mine.startedAt, durationMs: now() - mine.startedAt, bytes: size, ox: mine.ox || 0, oy: mine.oy || 0, mouse }
     registerRec(r)
-    toast(`🎬 录屏已保存 ${mine.id}（${(r.durationMs / 1000).toFixed(1)}s，${mine.w}×${mine.h}，${sourceLabel(audio)}）`)
+    toast(tr(`🎬 录屏已保存 ${mine.id}（${(r.durationMs / 1000).toFixed(1)}s，${mine.w}×${mine.h}，${sourceLabel(audio)}）`, `🎬 Recording saved ${mine.id} (${(r.durationMs / 1000).toFixed(1)}s, ${mine.w}×${mine.h}, ${sourceLabel(audio)})`))
   }
   if (bytes <= 1000) {
     rec = null
     dropTemps()
     if (mine.mouseFile) { try { fs.unlinkSync(mine.mouseFile) } catch { /* 无 */ } }
-    toast('录屏失败：' + (mine.err.trim().slice(-200) || '未生成视频文件'))
+    toast(tr('录屏失败：', 'Recording failed: ') + (mine.err.trim().slice(-200) || tr('未生成视频文件', 'no video file produced')))
     return
   }
   if (!mine.tempVideo) {
@@ -892,8 +899,8 @@ function finishRec(mine) {
     if (outBytes <= 1000) {
       audio = 'none'
       try { fs.renameSync(videoPath, outPath) } catch { /* 已不存在 */ }
-      log('混流失败，保留仅画面：' + muxErr.slice(-200))
-      toast('声音混流失败，已保留仅画面录屏')
+      log('mux failed, keeping video-only: ' + muxErr.slice(-200))
+      toast(tr('声音混流失败，已保留仅画面录屏', 'Audio muxing failed; kept the video-only recording'))
     }
     dropTemps()
     register(audio, outBytes > 1000 ? outBytes : bytes)
@@ -905,11 +912,11 @@ function finishRec(mine) {
 // 工具栏事件回写偏好（source/cursor/key/camdev/vb*）；提示开关录屏中实时重启覆盖层；stop→stopRec；cancel/Esc→busy 释放。
 let barChild = null
 function recordFlow(mode) {
-  if (rec) throw new Error('已有录屏正在进行，请先「停止」')
-  if (busy) throw new Error('已有截屏/选区正在进行，请先完成或取消（Esc）')
+  if (rec) throw new Error(tr('已有录屏正在进行，请先「停止」', 'A recording is already in progress; stop it first'))
+  if (busy) throw new Error(tr('已有截屏/选区正在进行，请先完成或取消（Esc）', 'A capture/selection is already in progress; finish or cancel it (Esc) first'))
   busy = true
   const cams = mode === 'camera' ? listVideoDevices() : []
-  if (mode === 'camera' && !cams.length) { busy = false; throw new Error('未找到摄像头设备（检查连接或是否被占用）') }
+  if (mode === 'camera' && !cams.length) { busy = false; throw new Error(tr('未找到摄像头设备（检查连接或是否被占用）', 'No camera device found (check the connection or whether it is in use)')) }
   const launch = (rect) => {
     const exe = ensureExe()
     const p = state.prefs
@@ -926,13 +933,13 @@ function recordFlow(mode) {
       if (!j || !j.ev) return
       if (j.ev === 'start') {
         busy = false
-        if (rec) { toast('上一段录屏正在收尾，请稍候再「开始」'); return } // 防 stop→start 竞态覆盖 rec（旧混流/子进程失联、旧定时误停新录屏）
+        if (rec) { toast(tr('上一段录屏正在收尾，请稍候再「开始」', 'The previous recording is still finishing; wait a moment before starting')); return } // 防 stop→start 竞态覆盖 rec（旧混流/子进程失联、旧定时误停新录屏）
         try {
           const r = startRec(mode === 'camera' ? null : { x: j.x, y: j.y, w: j.w, h: j.h }, mode, child)
-          toast(`🎬 录屏已开始 ${r.id}（${mode === 'camera' ? '摄像头' : j.w + '×' + j.h}，${sourceLabel(r.source)}），工具栏「停止」结束`)
+          toast(tr(`🎬 录屏已开始 ${r.id}（${mode === 'camera' ? '摄像头' : j.w + '×' + j.h}，${sourceLabel(r.source)}），工具栏「停止」结束`, `🎬 Recording started ${r.id} (${mode === 'camera' ? 'camera' : j.w + '×' + j.h}, ${sourceLabel(r.source)}); stop via the toolbar`))
         } catch (e) {
-          log('录屏启动失败：' + e.message)
-          toast('录屏失败：' + e.message)
+          log('recording start failed: ' + e.message)
+          toast(tr('录屏失败：', 'Recording failed: ') + e.message)
           try { child.stdin.write('q\n') } catch { /* 已退出 */ }
         }
       } else if (j.ev === 'cancel') busy = false
@@ -951,8 +958,8 @@ function recordFlow(mode) {
     child.on('error', (e) => {
       if (barChild === child) barChild = null
       busy = false
-      log('录屏工具栏启动失败：' + e.message)
-      toast('录屏工具栏启动失败：' + e.message)
+      log('rec toolbar start failed: ' + e.message)
+      toast(tr('录屏工具栏启动失败：', 'Recording toolbar failed to start: ') + e.message)
     })
     child.on('close', () => {
       if (barChild === child) barChild = null
@@ -963,13 +970,13 @@ function recordFlow(mode) {
   if (mode === 'full') {
     return runExe(['bounds'], 5000).then((m) => {
       launch(m)
-      return '录屏已开始（全屏，声音/提示/停止见录屏工具栏）'
+      return tr('录屏已开始（全屏，声音/提示/停止见录屏工具栏）', 'Recording started (fullscreen; audio/hints/stop are in the recording toolbar)')
     }).catch((e) => { busy = false; throw e })
   }
   try { launch(null) } catch (e) { busy = false; throw e } // ensureExe 同步抛错须释放 busy，否则后续截屏/录屏全被「正在进行」误拦
   return mode === 'camera'
-    ? '摄像头工具栏已启动：设备/虚拟背景/声音/提示在工具栏设置，「开始」录制、「取消」放弃'
-    : '选区覆盖层已启动：拖拽选择要录屏的区域，松开后 F2 精调/自定义大小、方向键移动、手柄缩放、Enter 确认；工具栏可设声音/提示/全屏；Esc 或右键取消'
+    ? tr('摄像头工具栏已启动：设备/虚拟背景/声音/提示在工具栏设置，「开始」录制、「取消」放弃', 'Camera toolbar started: set device/virtual background/audio/hints in the toolbar; Start records, Cancel abandons')
+    : tr('选区覆盖层已启动：拖拽选择要录屏的区域，松开后 F2 精调/自定义大小、方向键移动、手柄缩放、Enter 确认；工具栏可设声音/提示/全屏；Esc 或右键取消', 'Selection overlay started: drag to select the recording area; after release use F2 to fine-tune/custom size, arrow keys to move, handles to resize, Enter to confirm; the toolbar sets audio/hints/fullscreen; Esc or right-click cancels')
 }
 
 // ---------- 以图搜图（百度 graph 直传，失败兜底复制+引擎页） ----------
@@ -987,12 +994,12 @@ async function searchShot(s) {
     })
     const j = await r.json()
     const url = j && j.data && j.data.url
-    if (!r.ok || !url) throw new Error('百度识图返回异常（status=' + r.status + '）')
+    if (!r.ok || !url) throw new Error(tr('百度识图返回异常（status=', 'Baidu image search returned an error (status=') + r.status + ')')
     openUrl(url)
-    toast(`🔍 已打开百度识图结果（${s.id}）`)
-    return `已上传 ${s.id} 并打开百度识图结果页`
+    toast(tr(`🔍 已打开百度识图结果（${s.id}）`, `🔍 Opened Baidu image search results (${s.id})`))
+    return tr(`已上传 ${s.id} 并打开百度识图结果页`, `Uploaded ${s.id} and opened the Baidu image search results page`)
   } catch (e) {
-    log('百度识图上传失败：' + e.message)
+    log('baidu image search upload failed: ' + e.message)
     // 兜底：图片进剪贴板 + 打开引擎页，用户可手动粘贴/上传
     let copied = false
     try {
@@ -1000,8 +1007,8 @@ async function searchShot(s) {
       copied = !!m.ok
     } catch { /* 剪贴板失败仍开引擎页 */ }
     openUrl('https://graph.baidu.com')
-    toast('识图上传失败，已打开百度识图' + (copied ? '并复制图片，可粘贴上传' : '，可手动上传图片'))
-    return `上传失败（${e.message}）；已打开百度识图引擎页` + (copied ? '，图片已复制到剪贴板，可粘贴上传' : '')
+    toast(tr('识图上传失败，已打开百度识图', 'Image search upload failed; opened Baidu image search') + (copied ? tr('并复制图片，可粘贴上传', ' and copied the image for paste-upload') : tr('，可手动上传图片', '; you can upload the image manually')))
+    return tr(`上传失败（${e.message}）；已打开百度识图引擎页`, `Upload failed (${e.message}); opened the Baidu image search page`) + (copied ? tr('，图片已复制到剪贴板，可粘贴上传', '; the image is on the clipboard for paste-upload') : '')
   }
 }
 
@@ -1025,7 +1032,7 @@ function registerShot(m) {
 function afterCapture(m) {
   const s = registerShot(m)
   if (state.prefs.autoPin !== false) openPin(s)
-  toast(`📸 已截屏 ${s.id}（${s.w}×${s.h}）`)
+  toast(tr(`📸 已截屏 ${s.id}（${s.w}×${s.h}）`, `📸 Captured ${s.id} (${s.w}×${s.h})`))
   return s
 }
 
@@ -1034,15 +1041,15 @@ const AUTO_ACTIONS = ['none', 'ocr', 'translate', 'copy', 'pin']
 function runAutoAction(s) {
   const act = state.prefs.autoAction || 'none'
   if (act === 'ocr') {
-    ocrShot(s).catch((e) => { log('自动识字失败：' + e.message); toast('自动识字失败：' + e.message) })
+    ocrShot(s).catch((e) => { log('auto OCR failed: ' + e.message); toast(tr('自动识字失败：', 'Auto OCR failed: ') + e.message) })
   } else if (act === 'translate') {
     ocrShot(s, { open: false }).then((r) => {
       sendTranslate(r.text)
-      toast(`🌐 ${s.id} 已识别 ${r.text.length} 字并送入翻译窗口`)
-    }).catch((e) => { log('自动翻译失败：' + e.message); toast('自动翻译失败：' + e.message) })
+      toast(tr(`🌐 ${s.id} 已识别 ${r.text.length} 字并送入翻译窗口`, `🌐 ${s.id}: recognized ${r.text.length} characters and sent to the translate window`))
+    }).catch((e) => { log('auto translate failed: ' + e.message); toast(tr('自动翻译失败：', 'Auto translate failed: ') + e.message) })
   } else if (act === 'copy') {
     runExe(['copy', shotPath(s)], 10000).then((m) => {
-      if (m.ok) toast(`📋 已复制截屏 ${s.id} 到剪贴板`)
+      if (m.ok) toast(tr(`📋 已复制截屏 ${s.id} 到剪贴板`, `📋 Copied screenshot ${s.id} to the clipboard`))
     }).catch(() => { /* 剪贴板占用忽略 */ })
   } else if (act === 'pin') {
     if (state.prefs.autoPin === false) openPin(s)
@@ -1054,38 +1061,38 @@ function ocrShot(s, opts) {
   const open = !opts || opts.open !== false
   return runExe(['ocr', shotPath(s)], 25000).then((m) => {
     const text = String(m.text || '').trim()
-    if (!text) throw new Error('未识别到文字（试试更清晰、文字更大的区域）')
+    if (!text) throw new Error(tr('未识别到文字（试试更清晰、文字更大的区域）', 'No text recognized (try a clearer area with larger text)'))
     s.ocr = { text, lang: m.lang || '', at: now() }
     save()
     if (open) openOcr(s)
-    toast(`🔤 ${s.id} 识别 ${text.length} 字`)
+    toast(tr(`🔤 ${s.id} 识别 ${text.length} 字`, `🔤 ${s.id}: recognized ${text.length} characters`))
     return s.ocr
   })
 }
 
 function parseMode(a) {
   const mode = String(a.mode || a._raw || 'region').trim().toLowerCase()
-  if (mode !== 'region' && mode !== 'full' && mode !== 'scroll') throw new Error('mode 仅支持 region（选区）/ full（光标所在屏全屏）/ scroll（竖向滚动拼接）')
+  if (mode !== 'region' && mode !== 'full' && mode !== 'scroll') throw new Error(tr('mode 仅支持 region（选区）/ full（光标所在屏全屏）/ scroll（竖向滚动拼接）', 'mode only supports region (selection) / full (fullscreen of the monitor under the cursor) / scroll (vertical scroll stitching)'))
   return mode
 }
 
 function parseRecMode(a) {
   const mode = String(a.mode || a._raw || 'region').trim().toLowerCase()
-  if (mode !== 'region' && mode !== 'full' && mode !== 'camera') throw new Error('mode 仅支持 region（选区）/ full（光标所在屏全屏）/ camera（摄像头）')
+  if (mode !== 'region' && mode !== 'full' && mode !== 'camera') throw new Error(tr('mode 仅支持 region（选区）/ full（光标所在屏全屏）/ camera（摄像头）', 'mode only supports region (selection) / full (fullscreen of the monitor under the cursor) / camera'))
   return mode
 }
 
 // 捕获流程（busy 防并发）：full 同步等结果；region 覆盖层由用户操作，立即返回，
 // 完成后调 after(m)（可返回 Promise）。after 里自行决定贴图/识字/翻译。
 function captureFlow(mode, after, verb, annotate, dir) {
-  if (busy) throw new Error('已有截屏正在进行，请先完成或取消（Esc）')
+  if (busy) throw new Error(tr('已有截屏正在进行，请先完成或取消（Esc）', 'A capture is already in progress; finish or cancel it (Esc) first'))
   fs.mkdirSync(SHOTS_DIR, { recursive: true })
   const outPath = path.join(SHOTS_DIR, 's' + state.seq + '.png')
   busy = true
   if (mode === 'full') {
     return runExe(['capture', 'full', outPath], 20000).then((m) => {
       busy = false
-      if (m.cancel) return '已取消截屏'
+      if (m.cancel) return tr('已取消截屏', 'Capture cancelled')
       return after(m)
     }).catch((e) => { busy = false; throw e })
   }
@@ -1097,12 +1104,14 @@ function captureFlow(mode, after, verb, annotate, dir) {
     return after(m)
   }).catch((e) => {
     busy = false
-    log('选区截屏失败：' + e.message)
-    toast('截屏失败：' + e.message)
+    log('region capture failed: ' + e.message)
+    toast(tr('截屏失败：', 'Capture failed: ') + e.message)
   })
-  if (mode === 'scroll') return '滚动截屏已启动：拖拽选择要拼接的区域，松开后自动' + (dir === 'h' ? '向右' : dir === 'd' ? '蛇形（竖横交替）' : '向下') + '滚动并逐帧拼接（滚完自动停止，上限 60 帧），Esc 或右键取消选区'
-  if (annotate) return '选区覆盖层已启动：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化弹层；Ctrl+Z 撤销、方向键微调选区、F2 四则运算精调 X/Y/W/H；未选区时放大镜看色/坐标、单击复制色值），回车确认（移动工具下双击亦可），Esc/右键取消'
-  return `选区覆盖层已启动：拖拽选择要${verb || '截屏'}的区域，Esc 或右键取消`
+  if (mode === 'scroll') return tr('滚动截屏已启动：拖拽选择要拼接的区域，松开后自动' + (dir === 'h' ? '向右' : dir === 'd' ? '蛇形（竖横交替）' : '向下') + '滚动并逐帧拼接（滚完自动停止，上限 60 帧），Esc 或右键取消选区', 'Scroll capture started: drag to select the area to stitch; after release it auto-scrolls ' + (dir === 'h' ? 'rightward' : dir === 'd' ? 'in a snake pattern (alternating vertical/horizontal)' : 'downward') + ' and stitches frame by frame (auto-stops at the end, max 60 frames); Esc or right-click cancels the selection')
+  if (annotate) return tr('选区覆盖层已启动：拖拽选区后进入标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化弹层；Ctrl+Z 撤销、方向键微调选区、F2 四则运算精调 X/Y/W/H；未选区时放大镜看色/坐标、单击复制色值），回车确认（移动工具下双击亦可），Esc/右键取消', 'Selection overlay started: drag a selection to annotate (move/rectangle/ellipse/arrow/pen/text/mosaic/picker/blur, 8 colors and 3 widths, corner-radius/feather popups; Ctrl+Z undo, arrow keys nudge the selection, F2 fine-tunes X/Y/W/H with arithmetic; without a selection the magnifier shows color/coordinates and a click copies the color value); Enter confirms (double-click also works with the move tool), Esc/right-click cancels')
+  const vz = verb === 'scroll' ? '滚动拼接' : verb === 'ocr' ? '识别' : verb === 'translate' ? '翻译' : '截屏'
+  const ve = verb === 'scroll' ? 'scroll stitching' : verb === 'ocr' ? 'OCR' : verb === 'translate' ? 'translation' : 'capture'
+  return tr(`选区覆盖层已启动：拖拽选择要${vz}的区域，Esc 或右键取消`, `Selection overlay started: drag to select the area for ${ve}; Esc or right-click cancels`)
 }
 
 // ---------- 命令 ----------
@@ -1113,19 +1122,19 @@ const handlers = {
     return captureFlow(mode, (m) => {
       const s = afterCapture(m)
       if (mode === 'region' || mode === 'scroll') runAutoAction(s)
-      return `已截屏 ${s.id}（${s.w}×${s.h}）`
+      return tr(`已截屏 ${s.id}（${s.w}×${s.h}）`, `Captured ${s.id} (${s.w}×${s.h})`)
     }, null, true, mode === 'scroll' ? String((a && a.dir) || 'v') : undefined)
   },
 
   // 滚动拼接（eSearch 清单第④批）：选区松开后自动滚动逐帧拼接，到底自动停；dir=v 竖/h 横/d 对角
   screen_scroll(a) {
     const dir = String((a && a.dir) || 'v').trim().toLowerCase()
-    if (dir !== 'v' && dir !== 'h' && dir !== 'd') throw new Error('dir 仅支持 v（竖向）/ h（横向）/ d（对角）')
+    if (dir !== 'v' && dir !== 'h' && dir !== 'd') throw new Error(tr('dir 仅支持 v（竖向）/ h（横向）/ d（对角）', 'dir only supports v (vertical) / h (horizontal) / d (diagonal)'))
     return captureFlow('scroll', (m) => {
       const s = afterCapture(m)
       runAutoAction(s)
-      return `已滚动截屏 ${s.id}（${s.w}×${s.h}）`
-    }, '滚动拼接', false, dir)
+      return tr(`已滚动截屏 ${s.id}（${s.w}×${s.h}）`, `Scroll-captured ${s.id} (${s.w}×${s.h})`)
+    }, 'scroll', false, dir)
   },
 
   // 识字：Windows 离线 OCR。传 id 识别已有截屏；否则先截屏（默认选区）再识别。
@@ -1134,13 +1143,13 @@ const handlers = {
     const id = String(a.id || '').trim()
     if (id) {
       const s = findShot(id)
-      if (!s) throw new Error(`截屏不存在：${id}`)
+      if (!s) throw new Error(tr(`截屏不存在：${id}`, `Screenshot not found: ${id}`))
       return ocrShot(s).then((r) => r.text)
     }
     return captureFlow(parseMode(a), (m) => {
       const s = registerShot(m)
       return ocrShot(s).then((r) => r.text)
-    }, '识别')
+    }, 'ocr')
   },
 
   // 屏幕翻译：OCR 后经宿主 translate 送入现有翻译窗口（LLM 翻译链，遵循仅本地锁）。
@@ -1149,25 +1158,25 @@ const handlers = {
     const direct = String(a.text || '').trim()
     if (direct) {
       sendTranslate(direct)
-      return `已送入翻译窗口（${direct.length} 字）`
+      return tr(`已送入翻译窗口（${direct.length} 字）`, `Sent to the translate window (${direct.length} characters)`)
     }
     const id = String(a.id || '').trim()
     if (id) {
       const s = findShot(id)
-      if (!s) throw new Error(`截屏不存在：${id}`)
+      if (!s) throw new Error(tr(`截屏不存在：${id}`, `Screenshot not found: ${id}`))
       const p = s.ocr && s.ocr.text ? Promise.resolve(s.ocr) : ocrShot(s, { open: false })
       return p.then((r) => {
         sendTranslate(r.text)
-        return `已识别 ${r.text.length} 字并送入翻译窗口`
+        return tr(`已识别 ${r.text.length} 字并送入翻译窗口`, `Recognized ${r.text.length} characters and sent to the translate window`)
       })
     }
     return captureFlow(parseMode(a), (m) => {
       const s = registerShot(m)
       return ocrShot(s, { open: false }).then((r) => {
         sendTranslate(r.text)
-        return `已识别 ${r.text.length} 字并送入翻译窗口`
+        return tr(`已识别 ${r.text.length} 字并送入翻译窗口`, `Recognized ${r.text.length} characters and sent to the translate window`)
       })
-    }, '翻译')
+    }, 'translate')
   },
 
   // 复制识别文本到剪贴板：传 text 直接复制；传 id 复制该截屏的 OCR 结果。
@@ -1175,8 +1184,8 @@ const handlers = {
     let text = String(a.text || '')
     if (!text.trim()) {
       const s = findShot(String(a.id || a._raw || ''))
-      if (!s) throw new Error(`截屏不存在：${a.id || a._raw}`)
-      if (!s.ocr || !s.ocr.text) throw new Error('该截屏尚未识别文字，请先「识字」')
+      if (!s) throw new Error(tr(`截屏不存在：${a.id || a._raw}`, `Screenshot not found: ${a.id || a._raw}`))
+      if (!s.ocr || !s.ocr.text) throw new Error(tr('该截屏尚未识别文字，请先「识字」', 'This screenshot has no recognized text yet; run OCR first'))
       text = s.ocr.text
     }
     const tmp = path.join(DATA_DIR, `copytext.${process.pid}.${Date.now()}.tmp`) // 唯一名免并发互覆；失败也清理
@@ -1184,60 +1193,60 @@ const handlers = {
     const drop = () => { try { fs.unlinkSync(tmp) } catch { /* 已不存在 */ } }
     return runExe(['copytext', tmp], 10000).then((m) => {
       drop()
-      if (m.ok) return `已复制 ${text.length} 字到剪贴板`
-      throw new Error('复制失败')
+      if (m.ok) return tr(`已复制 ${text.length} 字到剪贴板`, `Copied ${text.length} characters to the clipboard`)
+      throw new Error(tr('复制失败', 'Copy failed'))
     }, (e) => { drop(); throw e })
   },
 
   screen_list(a) {
     const q = String(a.query || a._raw || '').trim().toLowerCase()
     const list = state.shots.filter((s) => !q || s.id.toLowerCase().includes(q))
-    if (!list.length) return q ? `没有匹配「${q}」的截屏` : '暂无截屏'
-    return `截屏 ${list.length} 张：\n` + list.map((s) => `${s.id} | ${s.w}×${s.h} | ${fmt(s.createdAt)} | ${s.fmt}`).join('\n')
+    if (!list.length) return q ? tr(`没有匹配「${q}」的截屏`, `No screenshots matching "${q}"`) : tr('暂无截屏', 'No screenshots yet')
+    return tr(`截屏 ${list.length} 张：\n`, `${list.length} screenshot(s):\n`) + list.map((s) => `${s.id} | ${s.w}×${s.h} | ${fmt(s.createdAt)} | ${s.fmt}`).join('\n')
   },
 
   // 面板/贴图窗口使用：返回图片 base64（可能很大，LLM 慎用）
   screen_get(a) {
     const s = findShot(String(a.id || a._raw || ''))
-    if (!s) throw new Error(`截屏不存在：${a.id || a._raw}`)
+    if (!s) throw new Error(tr(`截屏不存在：${a.id || a._raw}`, `Screenshot not found: ${a.id || a._raw}`))
     const data = fs.readFileSync(shotPath(s)).toString('base64')
     return JSON.stringify({ id: s.id, w: s.w, h: s.h, scale: s.scale, fmt: s.fmt, createdAt: s.createdAt, data })
   },
 
   screen_pin(a) {
     const s = findShot(String(a.id || a._raw || ''))
-    if (!s) throw new Error(`截屏不存在：${a.id || a._raw}`)
+    if (!s) throw new Error(tr(`截屏不存在：${a.id || a._raw}`, `Screenshot not found: ${a.id || a._raw}`))
     openPin(s)
-    return `已打开贴图窗口 ${s.id}（${s.w}×${s.h}）`
+    return tr(`已打开贴图窗口 ${s.id}（${s.w}×${s.h}）`, `Opened pin window ${s.id} (${s.w}×${s.h})`)
   },
 
   screen_copy(a) {
     const s = findShot(String(a.id || a._raw || ''))
-    if (!s) throw new Error(`截屏不存在：${a.id || a._raw}`)
+    if (!s) throw new Error(tr(`截屏不存在：${a.id || a._raw}`, `Screenshot not found: ${a.id || a._raw}`))
     return runExe(['copy', shotPath(s)], 10000).then((m) => {
-      if (m.ok) return `已复制截屏 ${s.id} 到剪贴板`
-      throw new Error('复制失败')
+      if (m.ok) return tr(`已复制截屏 ${s.id} 到剪贴板`, `Copied screenshot ${s.id} to the clipboard`)
+      throw new Error(tr('复制失败', 'Copy failed'))
     })
   },
 
   screen_saveas(a) {
     const s = findShot(String(a.id || a._raw || ''))
-    if (!s) throw new Error(`截屏不存在：${a.id || a._raw}`)
+    if (!s) throw new Error(tr(`截屏不存在：${a.id || a._raw}`, `Screenshot not found: ${a.id || a._raw}`))
     return runExe(['saveas', shotPath(s)], 0).then((m) => {
-      if (m.cancel) return '已取消另存'
-      return `已另存为 ${m.path}`
+      if (m.cancel) return tr('已取消另存', 'Save-as cancelled')
+      return tr(`已另存为 ${m.path}`, `Saved as ${m.path}`)
     })
   },
 
   screen_delete(a) {
     const id = String(a.id || a._raw || '')
     const i = state.shots.findIndex((x) => x.id === id)
-    if (i < 0) throw new Error(`截屏不存在：${id}`)
+    if (i < 0) throw new Error(tr(`截屏不存在：${id}`, `Screenshot not found: ${id}`))
     const [s] = state.shots.splice(i, 1)
     try { fs.unlinkSync(shotPath(s)) } catch { /* 已不存在 */ }
     cleanPrefs(s.id)
     save()
-    return `已删除截屏 ${s.id}`
+    return tr(`已删除截屏 ${s.id}`, `Deleted screenshot ${s.id}`)
   },
 
   screen_folder(a) {
@@ -1245,17 +1254,17 @@ const handlers = {
     if (id.startsWith('v')) {
       fs.mkdirSync(REC_DIR, { recursive: true })
       const r = findRec(id)
-      if (!r) throw new Error(`录屏不存在：${id}`)
+      if (!r) throw new Error(tr(`录屏不存在：${id}`, `Recording not found: ${id}`))
       const child = spawn('explorer.exe', ['/select,', recPath(r)], { detached: true, stdio: 'ignore' })
       child.unref()
-      return `已在资源管理器中定位 ${r.id}`
+      return tr(`已在资源管理器中定位 ${r.id}`, `Located ${r.id} in Explorer`)
     }
     fs.mkdirSync(SHOTS_DIR, { recursive: true })
     const s = id ? findShot(id) : null
     const args = s ? ['/select,', shotPath(s)] : [SHOTS_DIR]
     const child = spawn('explorer.exe', args, { detached: true, stdio: 'ignore' })
     child.unref()
-    return s ? `已在资源管理器中定位 ${s.id}` : '已打开截屏文件夹'
+    return s ? tr(`已在资源管理器中定位 ${s.id}`, `Located ${s.id} in Explorer`) : tr('已打开截屏文件夹', 'Opened the screenshots folder')
   },
 
   // 录屏：ffmpeg gdigrab 画面 + 声音（recSource：system/mic/both/none）+ recbar 工具栏/持久选框。region 选区异步立即返回（F2 精调）；full 光标所在屏；camera 工具栏开始。
@@ -1264,46 +1273,46 @@ const handlers = {
   },
 
   screen_record_stop() {
-    if (!rec) throw new Error('当前没有进行中的录屏')
+    if (!rec) throw new Error(tr('当前没有进行中的录屏', 'No recording is in progress'))
     stopRec()
-    return '正在停止录屏，完成后气泡通知并登记到列表'
+    return tr('正在停止录屏，完成后气泡通知并登记到列表', 'Stopping the recording; a bubble will notify on completion and it will be listed')
   },
 
   // 录屏开关（快捷键动作，与面板「录屏」按钮同功能）：进行中=停止；选区相再按=取消；否则 region 选区+工具栏
   screen_record_toggle() {
     if (rec) {
       if (!rec.stopping) stopRec()
-      return '正在停止录屏，完成后气泡通知并登记到列表'
+      return tr('正在停止录屏，完成后气泡通知并登记到列表', 'Stopping the recording; a bubble will notify on completion and it will be listed')
     }
     if (barChild) {
       try { barChild.stdin.write('q\n') } catch { /* 已退出 */ }
-      return '已取消录屏选区'
+      return tr('已取消录屏选区', 'Recording selection cancelled')
     }
     return recordFlow('region')
   },
 
   screen_record_play(a) {
     const r = findRec(String(a.id || a._raw || ''))
-    if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)
+    if (!r) throw new Error(tr(`录屏不存在：${a.id || a._raw}`, `Recording not found: ${a.id || a._raw}`))
     openUrl(recPath(r))
-    return `已用默认播放器打开 ${r.id}`
+    return tr(`已用默认播放器打开 ${r.id}`, `Opened ${r.id} in the default player`)
   },
 
   // 编辑器子页（预览走本地媒体服务 Range 流）
   screen_record_edit(a) {
     const r = findRec(String(a.id || a._raw || ''))
-    if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)
+    if (!r) throw new Error(tr(`录屏不存在：${a.id || a._raw}`, `Recording not found: ${a.id || a._raw}`))
     send({
       id: outSeq++,
       method: 'open',
-      params: { page: 'edit', kind: 'rec', id: r.id, title: `编辑 · ${r.id}`, width: 960, height: 900 },
+      params: { page: 'edit', kind: 'rec', id: r.id, title: tr(`编辑 · ${r.id}`, `Edit · ${r.id}`), width: 960, height: 900 },
     })
-    return `已打开编辑器 ${r.id}`
+    return tr(`已打开编辑器 ${r.id}`, `Opened editor for ${r.id}`)
   },
 
   screen_record_info(a) {
     const r = findRec(String(a.id || a._raw || ''))
-    if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)
+    if (!r) throw new Error(tr(`录屏不存在：${a.id || a._raw}`, `Recording not found: ${a.id || a._raw}`))
     const dur = probeDuration(recPath(r)) || r.durationMs / 1000
     return JSON.stringify({ id: r.id, file: r.file, w: r.w, h: r.h, audio: r.audio || 'none', format: r.format || 'mp4', duration: Math.round(dur * 1000) / 1000, url: mediaUrl(r), hasMouse: !!r.mouse })
   },
@@ -1311,35 +1320,35 @@ const handlers = {
   // 当前帧存为截屏（逐帧操作：-ss 精确抽帧登记 shots）
   screen_record_frame(a) {
     // 选区/截屏进行中（busy）抽帧会与 captureFlow 预留的 s<seq>.png 同号互覆：先完成或取消选区
-    if (busy) throw new Error('已有截屏/选区正在进行，请先完成或取消（Esc）再抽帧')
+    if (busy) throw new Error(tr('已有截屏/选区正在进行，请先完成或取消（Esc）再抽帧', 'A capture/selection is already in progress; finish or cancel it (Esc) before grabbing a frame'))
     const r = findRec(String(a.id || a._raw || ''))
-    if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)
+    if (!r) throw new Error(tr(`录屏不存在：${a.id || a._raw}`, `Recording not found: ${a.id || a._raw}`))
     const dur = probeDuration(recPath(r)) || r.durationMs / 1000
     const t = clamp(Number(a.t) || 0, 0, Math.max(0, dur - 0.05))
     fs.mkdirSync(SHOTS_DIR, { recursive: true })
     const out = path.join(SHOTS_DIR, 's' + state.seq + '.png')
     const rr = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', t.toFixed(3), '-i', recPath(r), '-frames:v', '1', '-y', out], { encoding: 'utf8', timeout: 20000, windowsHide: true })
-    if (rr.status !== 0 || !fs.existsSync(out)) throw new Error('抽帧失败：' + String(rr.stderr || '').slice(-160))
+    if (rr.status !== 0 || !fs.existsSync(out)) throw new Error(tr('抽帧失败：', 'Frame grab failed: ') + String(rr.stderr || '').slice(-160))
     const sz = probeSize(out) || { w: r.w, h: r.h }
     const s = registerShot({ x: 0, y: 0, w: sz.w, h: sz.h, scale: 1, fmt: 'png', path: out, bytes: fs.statSync(out).size })
-    toast(`🎞 已存帧 ${r.id}@${t.toFixed(2)}s → ${s.id}`)
-    return `已存当前帧为截屏 ${s.id}（${t.toFixed(2)}s，${s.w}×${s.h}）`
+    toast(tr(`🎞 已存帧 ${r.id}@${t.toFixed(2)}s → ${s.id}`, `🎞 Saved frame ${r.id}@${t.toFixed(2)}s → ${s.id}`))
+    return tr(`已存当前帧为截屏 ${s.id}（${t.toFixed(2)}s，${s.w}×${s.h}）`, `Saved the current frame as screenshot ${s.id} (${t.toFixed(2)}s, ${s.w}×${s.h})`)
   },
 
   // 导出：时间裁剪 start/end + 空间裁剪 crop + 变速 speed（atempo 音画同步）+ 六格式；异步进度见 board.exporting
   screen_record_export(a) {
-    if (exportJob) throw new Error('已有导出正在进行，请等待完成')
+    if (exportJob) throw new Error(tr('已有导出正在进行，请等待完成', 'An export is already in progress; wait for it to finish'))
     const r = findRec(String(a.id || a._raw || ''))
-    if (!r) throw new Error(`录屏不存在：${a.id || a._raw}`)
+    if (!r) throw new Error(tr(`录屏不存在：${a.id || a._raw}`, `Recording not found: ${a.id || a._raw}`))
     const j = exportRec(r, a)
-    return `导出已开始 ${j.id}（${j.format}，${j.outDur.toFixed(1)}s），完成气泡通知并登记列表`
+    return tr(`导出已开始 ${j.id}（${j.format}，${j.outDur.toFixed(1)}s），完成气泡通知并登记列表`, `Export started ${j.id} (${j.format}, ${j.outDur.toFixed(1)}s); a bubble will notify on completion and it will be listed`)
   },
 
   screen_record_delete(a) {
     const id = String(a.id || a._raw || '')
     const i = state.recordings.findIndex((x) => x.id === id)
-    if (i < 0) throw new Error(`录屏不存在：${id}`)
-    if (exportJob && exportJob.srcId === id) throw new Error('该录屏正在导出，请等待完成后再删除')
+    if (i < 0) throw new Error(tr(`录屏不存在：${id}`, `Recording not found: ${id}`))
+    if (exportJob && exportJob.srcId === id) throw new Error(tr('该录屏正在导出，请等待完成后再删除', 'This recording is being exported; wait for it to finish before deleting'))
     const [r] = state.recordings.splice(i, 1)
     try { fs.unlinkSync(recPath(r)) } catch { /* 已不存在 */ }
     if (r.mouse) { try { fs.unlinkSync(path.join(REC_DIR, r.mouse)) } catch { /* 已不存在 */ } }
@@ -1347,13 +1356,13 @@ const handlers = {
       try { fs.unlinkSync(path.join(REC_DIR, r.id + suffix)) } catch { /* 已不存在 */ }
     }
     save()
-    return `已删除录屏 ${r.id}`
+    return tr(`已删除录屏 ${r.id}`, `Deleted recording ${r.id}`)
   },
 
   // 以图搜图：百度 graph 直传开结果页；失败兜底复制图片+打开引擎页。
   screen_search(a) {
     const s = findShot(String(a.id || a._raw || ''))
-    if (!s) throw new Error(`截屏不存在：${a.id || a._raw}`)
+    if (!s) throw new Error(tr(`截屏不存在：${a.id || a._raw}`, `Screenshot not found: ${a.id || a._raw}`))
     return searchShot(s)
   },
 
@@ -1411,7 +1420,7 @@ const handlers = {
       }
     }
     save()
-    return '已保存面板偏好'
+    return tr('已保存面板偏好', 'Panel preferences saved')
   },
 
   screen_board() {
@@ -1433,6 +1442,7 @@ rl.on('line', (line) => {
 
   if (msg.method === 'initialize') {
     config = (msg.params && msg.params.config) || {}
+    setLang(msg.params && msg.params.language)
     load()
     fs.mkdirSync(SHOTS_DIR, { recursive: true })
     cleanRecTemps()
@@ -1445,7 +1455,7 @@ rl.on('line', (line) => {
     const name = msg.params && msg.params.name
     const text = (msg.params && msg.params.args && msg.params.args.text) || ''
     const fn = handlers[name]
-    if (!fn) { send({ id: msg.id, error: `未知命令：${name}` }); return }
+    if (!fn) { send({ id: msg.id, error: tr(`未知命令：${name}`, `Unknown command: ${name}`) }); return }
     try {
       const r = fn(parseArgs(text))
       if (r && typeof r.then === 'function') {
@@ -1461,11 +1471,14 @@ rl.on('line', (line) => {
   }
 
   if (msg.method === 'event') {
+    const eventName = msg.params && msg.params.name
+    const payload = (msg.params && msg.params.payload) || {}
+    if (eventName === 'ui.language-changed') setLang(payload.language)
     send({ id: msg.id, result: { ok: true } })
     return
   }
 
-  send({ id: msg.id, error: `未知方法：${msg.method}` })
+  send({ id: msg.id, error: tr(`未知方法：${msg.method}`, `Unknown method: ${msg.method}`) })
 })
 
 // 退出统一收口：停录屏/覆盖层/轨迹/工具栏 + 杀选区覆盖层与工具栏孤儿，再限时等混流收尾（rec 置空）后退出，
