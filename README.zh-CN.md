@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/版本-v0.105-blue" alt="版本" />
+  <img src="https://img.shields.io/badge/版本-v0.106-blue" alt="版本" />
   <img src="https://img.shields.io/badge/平台-Windows%2010%2F11%20x64-lightgrey" alt="平台" />
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue" />

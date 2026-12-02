@@ -16,6 +16,12 @@ import (
 
 const createNoWindow = 0x08000000
 
+// localASRAvailable Windows 有 SAPI 听写，本地识别可用。
+const localASRAvailable = true
+
+// parseVoices 解析 PowerShell 枚举输出（name|culture|gender 行）。
+func parseVoices(out []byte) []VoiceInfo { return parsePipeVoices(out) }
+
 func psQuote(s string) string {
 	return strings.ReplaceAll(s, "'", "''")
 }

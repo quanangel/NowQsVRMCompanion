@@ -1,19 +1,24 @@
-//go:build !windows
+//go:build !windows && !linux && !darwin
 
 package main
 
 import (
 	"os/exec"
-	"runtime"
 )
 
+// 其余平台（如 *BSD）的保底桩：功能降级但不阻塞编译。
+
+const localASRAvailable = false
+
 func sapiSynthCmd(wavPath string, voiceName string, rate float64) *exec.Cmd {
-	return exec.Command("sh", "-c", `echo "TTS is only supported on Windows"`)
+	return exec.Command("sh", "-c", `echo "TTS is only supported on Windows/macOS/Linux"`)
 }
 
 func listVoicesCmd() *exec.Cmd {
 	return exec.Command("sh", "-c", `true`)
 }
+
+func parseVoices(out []byte) []VoiceInfo { return parsePipeVoices(out) }
 
 func asrRecognizersCmd() *exec.Cmd {
 	return exec.Command("sh", "-c", `true`)
@@ -48,17 +53,9 @@ func startProcess(cmd *exec.Cmd, text string) (processHandle, error) {
 }
 
 func openPath(path string) error {
-	cmd := exec.Command("xdg-open", path)
-	if runtime.GOOS == "darwin" {
-		cmd = exec.Command("open", path)
-	}
-	return cmd.Start()
+	return exec.Command("xdg-open", path).Start()
 }
 
 func openFile(path string) error {
-	cmd := exec.Command("xdg-open", path)
-	if runtime.GOOS == "darwin" {
-		cmd = exec.Command("open", path)
-	}
-	return cmd.Start()
+	return exec.Command("xdg-open", path).Start()
 }

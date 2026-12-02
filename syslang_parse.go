@@ -1,0 +1,26 @@
+package main
+
+import "strings"
+
+// parseLanguageTag 把 locale/语言标签归一到界面语言：zh 前缀 → zh，其余 → en。
+// 兼容 zh_CN.UTF-8、zh-Hans-CN、en_US、C/POSIX 等形态。纯函数，全平台可测。
+func parseLanguageTag(tag string) string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(tag)), "zh") {
+		return "zh"
+	}
+	return "en"
+}
+
+// firstQuoted 返回文本中第一对双引号内的内容（无则空串）。
+// 用于解析 macOS `defaults read -g AppleLanguages` 的数组输出。
+func firstQuoted(s string) string {
+	i := strings.IndexByte(s, '"')
+	if i < 0 {
+		return ""
+	}
+	j := strings.IndexByte(s[i+1:], '"')
+	if j < 0 {
+		return ""
+	}
+	return s[i+1 : i+1+j]
+}

@@ -186,6 +186,9 @@ func (s *AsrService) ListRecognizers(refresh bool) ([]AsrRecognizer, error) {
 // Listen 录音并做一次听写识别（最长 seconds 秒，静音/超时返回空字符串）。
 // 主动取消（StopListening）时返回空字符串 + nil，不视为错误。
 func (s *AsrService) Listen(seconds int) (string, error) {
+	if !localASRAvailable {
+		return "", i18n.E("err.asrUnsupported")
+	}
 	if seconds <= 0 || seconds > 60 {
 		seconds = 15
 	}

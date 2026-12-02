@@ -131,24 +131,24 @@ func (s *LLMService) SaveProvider(pc settings.ProviderConfig) error {
 
 // WindowService 管理桌面窗口行为。
 type WindowService struct {
-	app            *application.App
-	cfg            *settings.Config
-	save           func()
-	mu             sync.Mutex
-	win            *application.WebviewWindow
-	settingsWin    *application.WebviewWindow
-	pluginsWin     *application.WebviewWindow
-	skillsWin      *application.WebviewWindow
-	chatWin        *application.WebviewWindow
-	translateWin   *application.WebviewWindow
-	paletteWin     *application.WebviewWindow
-	pluginPanels   map[string]*application.WebviewWindow
-	pluginPages    map[string]*application.WebviewWindow
-	pluginSettings map[string]*application.WebviewWindow
+	app                *application.App
+	cfg                *settings.Config
+	save               func()
+	mu                 sync.Mutex
+	win                *application.WebviewWindow
+	settingsWin        *application.WebviewWindow
+	pluginsWin         *application.WebviewWindow
+	skillsWin          *application.WebviewWindow
+	chatWin            *application.WebviewWindow
+	translateWin       *application.WebviewWindow
+	paletteWin         *application.WebviewWindow
+	pluginPanels       map[string]*application.WebviewWindow
+	pluginPages        map[string]*application.WebviewWindow
+	pluginSettings     map[string]*application.WebviewWindow
 	pluginSettingsBase map[string]string // 插件设置窗标题基底（插件名，数据不译）
 	pluginPageDefault  map[string]bool   // 子页面窗使用宿主默认标题的键（语言切换时重写）
-	chatGeomTimer  *time.Timer
-	pendingTranslate string
+	chatGeomTimer      *time.Timer
+	pendingTranslate   string
 }
 
 func (s *WindowService) panelDefaults() application.WindowsWindow {
@@ -999,22 +999,7 @@ func (v *VoiceService) ListVoices(refresh bool) ([]VoiceInfo, error) {
 	if err != nil {
 		return nil, i18n.E("err.listVoices", err)
 	}
-	var list []VoiceInfo
-	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		parts := strings.Split(line, "|")
-		if len(parts) < 3 {
-			continue
-		}
-		list = append(list, VoiceInfo{
-			Name:    strings.TrimSpace(parts[0]),
-			Culture: strings.TrimSpace(parts[1]),
-			Gender:  strings.TrimSpace(parts[2]),
-		})
-	}
+	list := parseVoices(out)
 
 	v.mu.Lock()
 	v.voices = list

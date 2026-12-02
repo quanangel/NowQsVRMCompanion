@@ -2,5 +2,28 @@
 
 package main
 
-// systemLanguage 非 Windows 平台无 GetUserDefaultUILanguage，回退英文。
-func systemLanguage() string { return "en" }
+import (
+	"os"
+	"os/exec"
+	"runtime"
+	"time"
+)
+
+// systemLanguage 非 Windows 平台：优先 locale 环境变量（LC_ALL > LC_MESSAGES > LANG）；
+// macOS GUI 进程常无 LANG，回退 `defaults read -g AppleLanguages` 取首选语言。
+func systemLanguage() string {
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if v := os.Getenv(k); v != "" {
+			return parseLanguageTag(v)
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		out, err := outputWithTimeout(exec.Command("defaults", "read", "-g", "AppleLanguages"), 3*time.Second)
+		if err == nil {
+			if s := firstQuoted(string(out)); s != "" {
+				return parseLanguageTag(s)
+			}
+		}
+	}
+	return "en"
+}
