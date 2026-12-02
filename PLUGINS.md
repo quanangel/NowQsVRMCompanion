@@ -100,6 +100,7 @@ rl.on('line', (line) => {
 | `contributes.ui.panel` | object | 否 | UI 面板 |
 | `config` | object | 否 | 配置项 schema |
 | `keepAlive` | bool | 否 | 常驻进程：空闲不被回收（见 §6），默认 `false` |
+| `platforms` | string[] | 否 | 支持的操作系统（`windows`/`linux`/`darwin`），缺省=全平台（见下） |
 
 ### 双语文案（v0.104）
 
@@ -116,6 +117,19 @@ rl.on('line', (line) => {
 - **仍为数据不译**：`id`/`version`/命令 `name`/快捷键 `id`/加速键/配置 `default` 与 `options` 值/`entry` 路径；插件 UI 内的用户内容同样不译
 - 命令 `description` 同时作为 **LLM 工具描述**——英文界面下模型看到英文描述
 - 完整示例见 `examples/plugin-template` 与三个内置插件的 manifest
+
+### 平台声明（v0.107）
+
+宿主支持 Windows / Linux / macOS。插件若依赖特定平台能力（如 Windows 的 csc/WinForms/gdigrab/WASAPI），用 `platforms` 声明：
+
+```json
+"platforms": ["windows"]
+```
+
+- 取值 `windows` / `linux` / `darwin`（匹配 `runtime.GOOS`，忽略大小写）；**缺省=全平台**
+- 不匹配当前系统时：插件在管理窗可见但标记「此插件仅支持 …」，**不启动进程**，命令/工具栏/快捷键/事件钩子/LLM 工具全部不生效
+- 内置 `nowqs.screen`（截屏/录屏/离线 OCR）声明 `["windows"]`；`nowqs.notes`、`demo.echo` 为纯 Node 实现，全平台可用
+- 跨平台插件注意宿主能力差异：Linux 系统语音需 `espeak-ng`、剪贴板需 `wl-clipboard`/`xclip`/`xsel`；macOS 用系统 `say`/`pbpaste`；本地语音识别（SAPI）仅 Windows，其余平台走云端 Whisper；视线跟随/空闲打盹在非 Windows 降级关闭
 
 ### 命令声明
 

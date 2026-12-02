@@ -138,6 +138,7 @@ var catalog = map[string]map[string]string{
 		"err.noKindProvider":   "没有 kind=%s 的 provider",
 		// 插件清单错误（discover 登记 key，ListPlugins 时按当前语言渲染）
 		"plugin.errManifest":         "清单缺少 id/entry.command/apiVersion，或 apiVersion 不受支持",
+		"plugin.errPlatform":         "此插件仅支持 %s，当前系统不适用",
 		"plugin.errCmdConflict":      "命令 %s 与插件 %s 冲突",
 		"plugin.errShortcutDecl":     "shortcuts 声明缺少 id/name",
 		"plugin.errShortcutDup":      "快捷键动作 %s 重复声明",
@@ -316,6 +317,7 @@ var catalog = map[string]map[string]string{
 		"err.noKindProvider":   "No provider of kind=%s",
 		// Plugin manifest errors
 		"plugin.errManifest":         "Manifest missing id/entry.command/apiVersion, or unsupported apiVersion",
+		"plugin.errPlatform":         "This plugin only supports %s and is not available on this system",
 		"plugin.errCmdConflict":      "Command %s conflicts with plugin %s",
 		"plugin.errShortcutDecl":     "shortcuts declaration missing id/name",
 		"plugin.errShortcutDup":      "Shortcut action %s declared twice",

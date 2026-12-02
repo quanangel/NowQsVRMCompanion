@@ -2,7 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
+
+	"nowqsvrmcompanion/settings"
 )
 
 func TestHandlePluginRequestNotifyPermission(t *testing.T) {
@@ -92,6 +97,86 @@ func TestManifestKeepAlive(t *testing.T) {
 	var m2 pluginManifest
 	if err := json.Unmarshal([]byte(`{}`), &m2); err != nil || m2.KeepAlive {
 		t.Fatal("缺省 keepAlive 应为 false")
+	}
+}
+
+func TestManifestPlatforms(t *testing.T) {
+	var m pluginManifest
+	if err := json.Unmarshal([]byte(`{"platforms":["windows"]}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Platforms) != 1 || m.Platforms[0] != "windows" {
+		t.Fatalf("platforms 解析错误: %+v", m.Platforms)
+	}
+	var m2 pluginManifest
+	if err := json.Unmarshal([]byte(`{}`), &m2); err != nil || m2.Platforms != nil {
+		t.Fatal("缺省 platforms 应为 nil（全平台）")
+	}
+}
+
+func TestPlatformSupported(t *testing.T) {
+	cases := []struct {
+		platforms []string
+		goos      string
+		want      bool
+	}{
+		{nil, "windows", true},
+		{[]string{}, "linux", true},
+		{[]string{"windows"}, "windows", true},
+		{[]string{"windows"}, "linux", false},
+		{[]string{"windows"}, "darwin", false},
+		{[]string{"linux", "darwin"}, "linux", true},
+		{[]string{"linux", "darwin"}, "darwin", true},
+		{[]string{"linux", "darwin"}, "windows", false},
+		{[]string{" Windows "}, "windows", true},
+		{[]string{"WINDOWS"}, "windows", true},
+		{[]string{"freebsd"}, "linux", false},
+	}
+	for _, c := range cases {
+		if got := platformSupported(c.platforms, c.goos); got != c.want {
+			t.Errorf("platformSupported(%v, %q) = %v, want %v", c.platforms, c.goos, got, c.want)
+		}
+	}
+}
+
+// TestDiscoverPlatformGate 验证 discover 级平台门禁接线：不匹配平台的插件仍列出但标记
+// plugin.errPlatform，其命令不暴露；无 platforms 声明的插件正常加载。跨平台可跑。
+func TestDiscoverPlatformGate(t *testing.T) {
+	dir := t.TempDir()
+	other := "linux"
+	if runtime.GOOS == "linux" {
+		other = "windows"
+	}
+	writePlugin := func(name, manifest string) {
+		d := filepath.Join(dir, name)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "manifest.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePlugin("gated", `{"schemaVersion":1,"id":"t.gated","name":"Gated","version":"1.0.0","apiVersion":"1","platforms":["`+other+`"],"entry":{"command":"node","args":["p.js"]},"contributes":{"commands":[{"name":"gated_cmd","description":"x"}]}}`)
+	writePlugin("open", `{"schemaVersion":1,"id":"t.open","name":"Open","version":"1.0.0","apiVersion":"1","entry":{"command":"node","args":["p.js"]},"contributes":{"commands":[{"name":"open_cmd","description":"x"}]}}`)
+
+	s := &PluginService{cfg: &settings.Config{}, dir: dir}
+	s.discoverLocked()
+
+	gated := s.plugins["t.gated"]
+	if gated == nil {
+		t.Fatal("平台不匹配的插件仍应列出（管理窗可见）")
+	}
+	if !gated.hasError() || gated.errKey != "plugin.errPlatform" {
+		t.Fatalf("gated errKey = %q, want plugin.errPlatform", gated.errKey)
+	}
+	open := s.plugins["t.open"]
+	if open == nil || open.hasError() {
+		t.Fatalf("无 platforms 声明的插件应正常加载: %+v", open)
+	}
+	for _, c := range s.GetCommands() {
+		if c.Name == "gated_cmd" {
+			t.Fatal("平台不匹配插件的命令不应暴露")
+		}
 	}
 }
 

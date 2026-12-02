@@ -5,7 +5,7 @@
 <h1 align="center">NowQsVRMCompanion</h1>
 
 <p align="center">
-  支持 VRM 模型的 Windows 桌面伴侣 Agent——<br/>
+  支持 VRM 模型的桌面伴侣 Agent——Windows / Linux / macOS：<br/>
   桌面宠物 + 本地/云端 LLM + 语音 + 插件/技能生态。
 </p>
 
@@ -14,8 +14,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/版本-v0.106-blue" alt="版本" />
-  <img src="https://img.shields.io/badge/平台-Windows%2010%2F11%20x64-lightgrey" alt="平台" />
+  <img src="https://img.shields.io/badge/版本-v0.107-blue" alt="版本" />
+  <img src="https://img.shields.io/badge/平台-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey" alt="平台" />
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue" />
   <img src="https://img.shields.io/badge/Wails-v3%20beta.34-red" alt="Wails" />
@@ -30,17 +30,23 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 - **3D VRM 形象**——透明无边框置顶窗口；拖拽摆放、点击穿透开关；待机呼吸/眨眼/打盹；视线跟随鼠标；模型输出的情绪标签驱动表情；说话时口型同步。任意 `.vrm` 模型放入 models 目录即可使用。
 - **双通道 LLM**——[Ollama](https://ollama.com)（本地）与任意 OpenAI 兼容端点（云端），运行时可切换并支持回退；**「仅本地」隐私锁**把全部流量锁定在本地通道；流式回复；联网搜索增强；工具调用（插件命令可作为 LLM 工具暴露给模型）。
 - **对话**——多会话历史、Markdown 渲染、图片附件、人设、命令面板（`Ctrl+Shift+Space`）与 `/斜杠` 命令。
-- **语音**——TTS：SAPI / OpenAI / VOICEVOX；ASR：SAPI / Whisper；全局语音输入热键。
+- **语音**——TTS：系统语音（Windows SAPI / macOS `say` / Linux `espeak-ng`）、OpenAI 兼容或 VOICEVOX；ASR：Windows SAPI 或云端 Whisper（全平台）；全局语音输入热键。
 - **中英双语界面**——前端、Go 宿主、托盘、插件宿主消息与插件清单全部中/英活刷新（默认跟随系统）；浅色/深色主题。
-- **插件生态**——进程外 sidecar，*任意语言* 编写，stdio 上 NDJSON JSON-RPC：命令、工具栏按钮、配置 schema（secret 走 DPAPI）、事件钩子、插件专属全局快捷键、LLM 工具、沙箱 UI 面板；清单双语；zip 安装带 zip-slip 防护。见 [PLUGINS.md](PLUGINS.md)。
+- **插件生态**——进程外 sidecar，*任意语言* 编写，stdio 上 NDJSON JSON-RPC：命令、工具栏按钮、配置 schema（secret 加密落盘）、事件钩子、插件专属全局快捷键、LLM 工具、沙箱 UI 面板；清单双语；可选 `platforms` 平台门禁；zip 安装带 zip-slip 防护。见 [PLUGINS.md](PLUGINS.md)。
 - **技能**——纯文本 `SKILL.md` 剧本按需注入提示词；内置 `find-skills`、`image-prompt`、`web-search`、`notes-todo`。见 [SKILLS.md](SKILLS.md)。
-- **内置示例插件**——截屏/贴图/离线识字/屏幕翻译/录屏+编辑器（`nowqs.screen`）、Markdown 便签/待办/定时提醒（`nowqs.notes`）、最小回声演示（`demo.echo`）。
+- **内置示例插件**——截屏/贴图/离线识字/屏幕翻译/录屏+编辑器（`nowqs.screen`，仅 Windows）、Markdown 便签/待办/定时提醒（`nowqs.notes`）、最小回声演示（`demo.echo`）。
 - **多窗口与热键**——对话、设置、命令面板、翻译窗、剪贴板翻译、插件面板与管理窗，全部有全局热键直达。
-- **隐私设计**——API Key 用 Windows DPAPI 加密；插件权限显式声明；录屏击键浮显覆盖层只读、绝不写盘。
+- **隐私设计**——API Key 加密落盘（Windows DPAPI；Linux/macOS 用 AES-256-GCM + 每用户 `0600` 密钥文件）；插件权限显式声明；录屏击键浮显覆盖层只读、绝不写盘。
 
 ## 🚀 快速开始（从源码构建）
 
-前置条件：Windows 10/11 x64、[Go](https://go.dev) 1.26+、[Node.js](https://nodejs.org) 18+（npm）、[Wails v3 CLI](https://v3.wails.io)（beta.34）、WebView2 运行时（多数系统已预装）。[go-task](https://taskfile.dev) 仅便携版打包需要。
+前置条件（全平台）：[Go](https://go.dev) 1.26+、[Node.js](https://nodejs.org) 18+（npm）、[Wails v3 CLI](https://v3.wails.io)（beta.34）。[go-task](https://taskfile.dev) 仅 Windows 便携版打包需要。
+
+各平台额外依赖：
+
+- **Windows 10/11 x64**——WebView2 运行时（多数系统已预装）。
+- **Linux x64**——GTK4 + WebKitGTK 6.0 开发包（Debian/Ubuntu：`sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev`）；C 编译器（gcc/clang）。可选：`espeak-ng`（系统语音）、`wl-clipboard` / `xclip` / `xsel`（剪贴板读取）。
+- **macOS 12+**——Xcode 命令行工具（`xcode-select --install`）。系统语音（`say`）与剪贴板（`pbpaste`）内置。
 
 ```bash
 # 前端依赖
@@ -49,7 +55,7 @@ cd frontend && npm install && cd ..
 # 开发模式（热重载）
 wails3 dev
 
-# 生产构建 → bin/NowQsVRMCompanion.exe
+# 生产构建 → bin/NowQsVRMCompanion(.exe)
 wails3 build
 
 # 可选：便携版 zip → dist/NowQsVRMCompanion-portable.zip
@@ -64,16 +70,18 @@ wails3 generate bindings -clean=true -ts -i
 
 ## 📖 运行
 
-双击 `bin/NowQsVRMCompanion.exe`。首次启动自动创建数据目录：
+运行 `bin/NowQsVRMCompanion.exe`（Windows）或 `bin/NowQsVRMCompanion`（Linux/macOS）。首次启动自动创建数据目录：
 
 ```
 %APPDATA%\NowQsVRMCompanion\
-├── config.json     # 设置（API Key 为 DPAPI 加密）
+├── config.json     # 设置（API Key 加密落盘）
 ├── sessions.json   # 多会话对话历史
 ├── models\         # .vrm 模型
 ├── plugins\        # 插件（见 PLUGINS.md）
 └── skills\         # 技能（见 SKILLS.md）
 ```
+
+Linux 下目录为 `~/.config/NowQsVRMCompanion/`；macOS 下为 `~/Library/Application Support/NowQsVRMCompanion/`。
 
 默认全局热键（设置 → 快捷键 可改）：
 
@@ -89,6 +97,21 @@ wails3 generate bindings -clean=true -ts -i
 | `Ctrl+Alt+V` | 语音输入 |
 
 语言（`跟随系统 / 中文 / English`）与主题（`浅色 / 深色`）在 **设置 → 通用** 切换；切换即时生效于全部窗口、托盘与插件宿主消息，无需重启。
+
+## 🖥️ 平台支持
+
+| 能力 | Windows | Linux | macOS |
+|------|---------|-------|-------|
+| VRM 形象、对话、LLM、插件、技能、多语言 | ✅ | ✅ | ✅ |
+| 系统语音 | SAPI | `espeak-ng`（需安装） | `say`（内置） |
+| 本地语音识别 | SAPI | —（用云端 Whisper） | —（用云端 Whisper） |
+| 剪贴板读取 | ✅ | `wl-clipboard`/`xclip`/`xsel`（需安装） | `pbpaste`（内置） |
+| 视线跟随 / 空闲打盹 | ✅ | 降级关闭 | 降级关闭 |
+| 截屏/录屏/识字插件（`nowqs.screen`） | ✅ | —（`platforms` 门禁） | —（`platforms` 门禁） |
+| API Key 存储 | DPAPI | AES-GCM 密钥文件 | AES-GCM 密钥文件 |
+| 开机自启 | 注册表 Run | XDG `.desktop` | LaunchAgent |
+
+CI 工作流（`.github/workflows/build.yml`）每次推送对三平台构建+测试。Linux/macOS 支持为新增（v0.106+），欢迎反馈问题。
 
 ## 🧩 插件与技能
 
@@ -120,8 +143,9 @@ wails3 generate bindings -clean=true -ts -i
 ## 🗺️ 当前限制
 
 - VRMA 动画片段尚未接入（情绪/动作标签驱动基础表情）；音素级口型待做。
-- NSIS 安装包路径未验证；请使用便携版 zip 或直接运行构建产物。
+- NSIS 安装包路径未验证；请使用便携版 zip 或直接运行构建产物。Linux/macOS 打包（AppImage/deb/`.app`）有 Wails 脚手架但尚未发布验证。
 - 云端通道需自备 OpenAI 兼容端点与 API Key。
+- Linux/macOS 上：视线跟随与空闲打盹关闭；`nowqs.screen` 插件仅 Windows；macOS 全局热键可能需辅助功能权限。
 - 移动端构建脚手架存在但非支持目标。
 
 ## 📝 改名说明

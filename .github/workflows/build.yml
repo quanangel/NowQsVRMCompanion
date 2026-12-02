@@ -1,0 +1,60 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+          - os: ubuntu-latest
+            platform: linux
+          - os: macos-latest
+            platform: darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails v3 CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.34
+
+      # Wails v3 beta.34 默认 Linux 后端为 GTK4 + webkitgtk-6.0（gtk3 标签才走 webkit2gtk-4.1）
+      - name: Install Linux dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Frontend dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Build
+        run: wails3 build
+
+      - name: Go tests
+        run: go test ./...
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NowQsVRMCompanion-${{ matrix.platform }}
+          path: bin/
+          if-no-files-found: ignore

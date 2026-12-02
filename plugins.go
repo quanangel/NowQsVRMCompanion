@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -34,20 +35,20 @@ type PluginCommand struct {
 }
 
 type PluginInfo struct {
-	ID            string                   `json:"id"`
-	Name          string                   `json:"name"`
-	Version       string                   `json:"version"`
-	Description   string                   `json:"description"`
-	Enabled       bool                     `json:"enabled"`
-	ShowInToolbar bool                     `json:"showInToolbar"`
-	Shortcut      string                   `json:"shortcut"`
-	ShortcutActions []PluginShortcutAction `json:"shortcutActions"`
-	Commands      []PluginCommand          `json:"commands"`
-	Toolbar       []PluginToolbarItem      `json:"toolbar"`
-	Panel         *PluginPanelInfo         `json:"panel"`
-	ConfigFields  []PluginConfigFieldEntry `json:"configFields"`
-	Config        map[string]string        `json:"config"`
-	Error         string                   `json:"error"`
+	ID              string                   `json:"id"`
+	Name            string                   `json:"name"`
+	Version         string                   `json:"version"`
+	Description     string                   `json:"description"`
+	Enabled         bool                     `json:"enabled"`
+	ShowInToolbar   bool                     `json:"showInToolbar"`
+	Shortcut        string                   `json:"shortcut"`
+	ShortcutActions []PluginShortcutAction   `json:"shortcutActions"`
+	Commands        []PluginCommand          `json:"commands"`
+	Toolbar         []PluginToolbarItem      `json:"toolbar"`
+	Panel           *PluginPanelInfo         `json:"panel"`
+	ConfigFields    []PluginConfigFieldEntry `json:"configFields"`
+	Config          map[string]string        `json:"config"`
+	Error           string                   `json:"error"`
 }
 
 // PluginCommandEntry 供命令面板/Agent 使用的扁平化命令。
@@ -191,14 +192,17 @@ type pluginManifest struct {
 		Command string   `json:"command"`
 		Args    []string `json:"args"`
 	} `json:"entry"`
-	Permissions []string                     `json:"permissions"`
-	KeepAlive   bool                         `json:"keepAlive"`
+	Permissions []string `json:"permissions"`
+	KeepAlive   bool     `json:"keepAlive"`
+	// Platforms 可选：声明支持的操作系统（windows/linux/darwin）；缺省=全平台。
+	// 不匹配当前系统时插件在管理窗可见但标记错误，命令/工具栏/快捷键/事件均不生效。
+	Platforms   []string                     `json:"platforms"`
 	Config      map[string]pluginConfigField `json:"config"`
 	Contributes struct {
 		Commands  []pluginCommandDecl  `json:"commands"`
 		Events    []string             `json:"events"`
 		Shortcuts []pluginShortcutDecl `json:"shortcuts"`
-		UI       struct {
+		UI        struct {
 			Toolbar []struct {
 				Label   localText `json:"label"`
 				Title   localText `json:"title"`
@@ -213,6 +217,20 @@ type pluginManifest struct {
 			} `json:"panel"`
 		} `json:"ui"`
 	} `json:"contributes"`
+}
+
+// platformSupported 判断清单 platforms 声明是否覆盖当前系统。
+// 空声明=全平台；匹配忽略大小写与首尾空白（windows/linux/darwin）。纯函数便于单测。
+func platformSupported(platforms []string, goos string) bool {
+	if len(platforms) == 0 {
+		return true
+	}
+	for _, p := range platforms {
+		if strings.EqualFold(strings.TrimSpace(p), goos) {
+			return true
+		}
+	}
+	return false
 }
 
 // fillDisplay 按 lang 把清单双语文案（名称/描述/命令/工具栏/面板标题/配置标签/快捷键动作名）
@@ -487,6 +505,9 @@ func (s *PluginService) discoverLocked() {
 			if info.ID == "" {
 				info.ID = entry.Name()
 			}
+		}
+		if errKey == "" && !platformSupported(m.Platforms, runtime.GOOS) {
+			errKey, errArgs = "plugin.errPlatform", []any{strings.Join(m.Platforms, "/")}
 		}
 		for _, cmd := range m.Contributes.Commands {
 			if other, ok := seenCommands[cmd.Name]; ok {
