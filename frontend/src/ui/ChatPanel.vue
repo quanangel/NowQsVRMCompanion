@@ -701,7 +701,7 @@ onBeforeUnmount(() => {
           <header class="oc-header">
             <button class="oc-icon-btn" :title="t('chat.toggleSidebar')" @click="sidebarOpen = !sidebarOpen">☰</button>
             <div class="oc-brand">
-          <span class="oc-logo">{{ personaChar }}</span>
+          <img class="oc-logo" src="/nowqs-logo.svg" alt="NowQs" />
           <div class="oc-brand-text">
             <div class="oc-title">{{ personaName }}</div>
             <div class="oc-subtitle">
