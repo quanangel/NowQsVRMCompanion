@@ -89,8 +89,17 @@ export function IsClickThrough(): $CancellablePromise<boolean> {
 }
 
 /**
+ * RefreshPluginSettingsTitle 语言切换时更新已打开插件设置窗的标题基底（插件名双语跟随）。
+ * 窗口未创建过则不动（下次 ShowPluginSettings 会传入当前语言的名称）。
+ */
+export function RefreshPluginSettingsTitle(id: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(91907208, id, name);
+}
+
+/**
  * RefreshTitles 按当前语言重写已创建窗口的标题（语言切换时调用）。
- * 插件面板/子页面标题多为插件数据不重写；仅宿主默认标题的子页面与插件设置窗后缀跟随语言。
+ * 插件面板/子页面标题由前端 PluginPanelWindow 经 plugins:changed 按清单双语重解析；
+ * 插件设置窗基底经 RefreshPluginSettingsTitle 更新；此处仅宿主默认标题的子页面。
  */
 export function RefreshTitles(): $CancellablePromise<void> {
     return $Call.ByID(3677329391);

@@ -78,12 +78,12 @@ type PluginShortcutAction struct {
 
 // pluginShortcutDecl 是 manifest 中动作快捷键的声明。
 type pluginShortcutDecl struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Command string `json:"command"`
-	Args    string `json:"args"`
-	Panel   bool   `json:"panel"`
-	Default string `json:"default"`
+	ID      string    `json:"id"`
+	Name    localText `json:"name"`
+	Command string    `json:"command"`
+	Args    string    `json:"args"`
+	Panel   bool      `json:"panel"`
+	Default string    `json:"default"`
 }
 
 // pluginShortcutTarget 用于向 ShortcutService 描述插件快捷键。
@@ -121,22 +121,72 @@ type PluginResult struct {
 
 // ---------- 清单与运行时 ----------
 
+// localText 清单双语文案：兼容纯字符串（视为语言中立基线，zh/en 下同样显示）
+// 与 {"zh":…,"en":…} 对象。缺失语言回退另一语言；两者皆缺为空串。
+type localText struct {
+	zh string
+	en string
+}
+
+func (t *localText) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err == nil {
+		t.zh, t.en = s, ""
+		return nil
+	}
+	var m map[string]string
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	t.zh, t.en = m["zh"], m["en"]
+	return nil
+}
+
+// Get 取指定语言文案：en 缺回退 zh，zh 缺回退 en。
+func (t localText) Get(lang string) string {
+	if lang == "en" {
+		if t.en != "" {
+			return t.en
+		}
+		return t.zh
+	}
+	if t.zh != "" {
+		return t.zh
+	}
+	return t.en
+}
+
+// Base 取基线文案（zh 优先），用于非空校验等与语言无关的判断。
+func (t localText) Base() string {
+	if t.zh != "" {
+		return t.zh
+	}
+	return t.en
+}
+
+// pluginCommandDecl 是 manifest 中命令的声明（usage/description 双语）。
+type pluginCommandDecl struct {
+	Name        string    `json:"name"`
+	Usage       localText `json:"usage"`
+	Description localText `json:"description"`
+}
+
 type pluginConfigField struct {
-	Type        string   `json:"type"`
-	Label       string   `json:"label"`
-	Description string   `json:"description"`
-	Default     string   `json:"default"`
-	Secret      bool     `json:"secret"`
-	Options     []string `json:"options"`
+	Type        string    `json:"type"`
+	Label       localText `json:"label"`
+	Description localText `json:"description"`
+	Default     string    `json:"default"`
+	Secret      bool      `json:"secret"`
+	Options     []string  `json:"options"`
 }
 
 type pluginManifest struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Version       string `json:"version"`
-	APIVersion    string `json:"apiVersion"`
-	Description   string `json:"description"`
+	SchemaVersion int       `json:"schemaVersion"`
+	ID            string    `json:"id"`
+	Name          localText `json:"name"`
+	Version       string    `json:"version"`
+	APIVersion    string    `json:"apiVersion"`
+	Description   localText `json:"description"`
 	Entry         struct {
 		Command string   `json:"command"`
 		Args    []string `json:"args"`
@@ -145,24 +195,88 @@ type pluginManifest struct {
 	KeepAlive   bool                         `json:"keepAlive"`
 	Config      map[string]pluginConfigField `json:"config"`
 	Contributes struct {
-		Commands  []PluginCommand      `json:"commands"`
+		Commands  []pluginCommandDecl  `json:"commands"`
 		Events    []string             `json:"events"`
 		Shortcuts []pluginShortcutDecl `json:"shortcuts"`
 		UI       struct {
 			Toolbar []struct {
-				Label   string `json:"label"`
-				Title   string `json:"title"`
-				Command string `json:"command"`
-				Panel   bool   `json:"panel"`
+				Label   localText `json:"label"`
+				Title   localText `json:"title"`
+				Command string    `json:"command"`
+				Panel   bool      `json:"panel"`
 			} `json:"toolbar"`
 			Panel *struct {
-				Title  string `json:"title"`
-				Entry  string `json:"entry"`
-				Width  int    `json:"width"`
-				Height int    `json:"height"`
+				Title  localText `json:"title"`
+				Entry  string    `json:"entry"`
+				Width  int       `json:"width"`
+				Height int       `json:"height"`
 			} `json:"panel"`
 		} `json:"ui"`
 	} `json:"contributes"`
+}
+
+// fillDisplay 按 lang 把清单双语文案（名称/描述/命令/工具栏/面板标题/配置标签/快捷键动作名）
+// 重建进 info。所有切片全新分配、Panel 换新指针：ListPlugins 返回的共享数组在锁外被 Wails
+// marshal，runAction 也在锁外持有 Panel 指针，就地改旧对象会竞态。语言切换经 RefreshLanguage 重跑。
+func fillDisplay(info *PluginInfo, m *pluginManifest, lang string) {
+	info.Name = m.Name.Get(lang)
+	info.Description = m.Description.Get(lang)
+
+	cmds := make([]PluginCommand, 0, len(m.Contributes.Commands))
+	for _, c := range m.Contributes.Commands {
+		cmds = append(cmds, PluginCommand{Name: c.Name, Usage: c.Usage.Get(lang), Description: c.Description.Get(lang)})
+	}
+	info.Commands = cmds
+
+	tb := make([]PluginToolbarItem, 0, len(m.Contributes.UI.Toolbar))
+	for _, t := range m.Contributes.UI.Toolbar {
+		cmdName := strings.TrimSpace(t.Command)
+		if cmdName == "" && !t.Panel {
+			continue
+		}
+		label := t.Label.Get(lang)
+		title := t.Title.Get(lang)
+		if title == "" {
+			title = label
+		}
+		tb = append(tb, PluginToolbarItem{PluginID: info.ID, Label: label, Title: title, Command: cmdName, Panel: t.Panel})
+	}
+	info.Toolbar = tb
+
+	if info.Panel != nil && m.Contributes.UI.Panel != nil {
+		p := *info.Panel
+		p.Title = m.Contributes.UI.Panel.Title.Get(lang)
+		if p.Title == "" {
+			p.Title = info.Name
+		}
+		info.Panel = &p
+	}
+
+	if len(info.ShortcutActions) > 0 {
+		sa := make([]PluginShortcutAction, len(info.ShortcutActions))
+		copy(sa, info.ShortcutActions)
+		for i := range sa {
+			for _, sc := range m.Contributes.Shortcuts {
+				if sc.ID == sa[i].ID {
+					sa[i].Name = sc.Name.Get(lang)
+					break
+				}
+			}
+		}
+		info.ShortcutActions = sa
+	}
+
+	if len(info.ConfigFields) > 0 {
+		cf := make([]PluginConfigFieldEntry, len(info.ConfigFields))
+		copy(cf, info.ConfigFields)
+		for i := range cf {
+			if f, ok := m.Config[cf[i].Key]; ok {
+				cf[i].Label = f.Label.Get(lang)
+				cf[i].Description = f.Description.Get(lang)
+			}
+		}
+		info.ConfigFields = cf
+	}
 }
 
 type rpcRequest struct {
@@ -363,13 +477,10 @@ func (s *PluginService) discoverLocked() {
 		var errArgs []any
 		info := PluginInfo{
 			ID:            m.ID,
-			Name:          m.Name,
 			Version:       m.Version,
-			Description:   m.Description,
 			Enabled:       !s.cfg.Plugins.IsDisabled(m.ID),
 			ShowInToolbar: s.cfg.Plugins.ShowInToolbar(m.ID),
 			Shortcut:      s.cfg.Plugins.Shortcut(m.ID),
-			Commands:      m.Contributes.Commands,
 		}
 		if info.ID == "" || m.Entry.Command == "" || m.APIVersion == "" || m.APIVersion != "1" {
 			errKey = "plugin.errManifest"
@@ -377,30 +488,12 @@ func (s *PluginService) discoverLocked() {
 				info.ID = entry.Name()
 			}
 		}
-		for _, cmd := range info.Commands {
+		for _, cmd := range m.Contributes.Commands {
 			if other, ok := seenCommands[cmd.Name]; ok {
 				errKey, errArgs = "plugin.errCmdConflict", []any{cmd.Name, other}
 				break
 			}
 			seenCommands[cmd.Name] = info.ID
-		}
-
-		for _, tb := range m.Contributes.UI.Toolbar {
-			cmdName := strings.TrimSpace(tb.Command)
-			if cmdName == "" && !tb.Panel {
-				continue
-			}
-			title := tb.Title
-			if title == "" {
-				title = tb.Label
-			}
-			info.Toolbar = append(info.Toolbar, PluginToolbarItem{
-				PluginID: info.ID,
-				Label:    tb.Label,
-				Title:    title,
-				Command:  cmdName,
-				Panel:    tb.Panel,
-			})
 		}
 
 		if m.Contributes.UI.Panel != nil {
@@ -416,13 +509,8 @@ func (s *PluginService) discoverLocked() {
 			if h < 260 {
 				h = 520
 			}
-			title := p.Title
-			if title == "" {
-				title = info.Name
-			}
 			info.Panel = &PluginPanelInfo{
 				PluginID: info.ID,
-				Title:    title,
 				Entry:    entry,
 				Width:    w,
 				Height:   h,
@@ -431,7 +519,7 @@ func (s *PluginService) discoverLocked() {
 
 		seenActions := map[string]bool{}
 		for _, sc := range m.Contributes.Shortcuts {
-			if strings.TrimSpace(sc.ID) == "" || strings.TrimSpace(sc.Name) == "" {
+			if strings.TrimSpace(sc.ID) == "" || strings.TrimSpace(sc.Name.Base()) == "" {
 				errKey = "plugin.errShortcutDecl"
 				break
 			}
@@ -446,7 +534,7 @@ func (s *PluginService) discoverLocked() {
 			}
 			if cmd := strings.TrimSpace(sc.Command); cmd != "" {
 				found := false
-				for _, c := range info.Commands {
+				for _, c := range m.Contributes.Commands {
 					if c.Name == cmd {
 						found = true
 						break
@@ -462,7 +550,7 @@ func (s *PluginService) discoverLocked() {
 				accel = v
 			}
 			info.ShortcutActions = append(info.ShortcutActions, PluginShortcutAction{
-				ID: sc.ID, Name: sc.Name, Accelerator: accel, Default: sc.Default,
+				ID: sc.ID, Accelerator: accel, Default: sc.Default,
 			})
 		}
 
@@ -476,13 +564,11 @@ func (s *PluginService) discoverLocked() {
 		for _, k := range keys {
 			f := m.Config[k]
 			info.ConfigFields = append(info.ConfigFields, PluginConfigFieldEntry{
-				Key:         k,
-				Type:        f.Type,
-				Label:       f.Label,
-				Description: f.Description,
-				Default:     f.Default,
-				Secret:      f.Secret,
-				Options:     f.Options,
+				Key:     k,
+				Type:    f.Type,
+				Default: f.Default,
+				Secret:  f.Secret,
+				Options: f.Options,
 			})
 			v := ""
 			if saved != nil {
@@ -497,6 +583,7 @@ func (s *PluginService) discoverLocked() {
 			info.Config[k] = v
 		}
 
+		fillDisplay(&info, &m, i18n.Lang())
 		s.plugins[info.ID] = &loadedPlugin{info: info, manifest: &m, dir: pluginDir, errKey: errKey, errArgs: errArgs}
 		s.order = append(s.order, info.ID)
 	}
@@ -660,7 +747,7 @@ func (s *PluginService) shortcutTargets() []pluginShortcutTarget {
 			if accel == "" {
 				continue
 			}
-			out = append(out, pluginShortcutTarget{ID: id, Action: sc.ID, Label: pl.info.Name + "·" + sc.Name, Accelerator: accel})
+			out = append(out, pluginShortcutTarget{ID: id, Action: sc.ID, Label: pl.info.Name + "·" + sc.Name.Get(i18n.Lang()), Accelerator: accel})
 		}
 	}
 	return out
@@ -1131,6 +1218,29 @@ func (s *PluginService) DispatchEvent(name string, payload map[string]any) {
 			_, _ = rt.call("event", map[string]any{"name": name, "payload": payload}, 2*time.Second)
 		}(rt)
 	}
+}
+
+// RefreshLanguage 语言切换时按当前生效语言重解析清单双语文案（名称/描述/命令/工具栏/
+// 面板标题/配置标签/快捷键动作名），更新已打开插件设置窗的标题基底，并发 plugins:changed
+// 让前端重载列表/工具栏/命令面板/面板标题。须在 BroadcastLanguage 之前调用。
+func (s *PluginService) RefreshLanguage() {
+	lang := i18n.Lang()
+	s.mu.Lock()
+	names := make(map[string]string, len(s.plugins))
+	for id, pl := range s.plugins {
+		if pl.manifest == nil {
+			continue
+		}
+		fillDisplay(&pl.info, pl.manifest, lang)
+		names[id] = pl.info.Name
+	}
+	s.mu.Unlock()
+	if s.win != nil {
+		for id, name := range names {
+			s.win.RefreshPluginSettingsTitle(id, name)
+		}
+	}
+	s.emitChanged()
 }
 
 // BroadcastLanguage 向全部运行中插件广播 ui.language-changed（不受订阅限制，

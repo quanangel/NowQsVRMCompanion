@@ -1,25 +1,25 @@
 {
   "schemaVersion": 1,
   "id": "com.example.template",
-  "name": "插件模板",
+  "name": { "zh": "插件模板", "en": "Plugin Template" },
   "version": "1.0.0",
   "apiVersion": "1",
-  "description": "复制此目录并修改，作为新插件的起点",
+  "description": { "zh": "复制此目录并修改，作为新插件的起点", "en": "Copy this directory and edit it as the starting point for a new plugin" },
   "author": "your-name",
   "entry": { "command": "node", "args": ["plugin.js"] },
   "permissions": ["chat.append"],
   "contributes": {
     "commands": [
-      { "name": "greet", "usage": "/greet 名字", "description": "用配置的问候语打招呼" }
+      { "name": "greet", "usage": { "zh": "/greet 名字", "en": "/greet name" }, "description": { "zh": "用配置的问候语打招呼", "en": "Greet with the configured greeting" } }
     ],
-    "events": ["chat.before_send", "chat.reply", "app.startup"],
+    "events": ["chat.before_send", "chat.reply", "app.startup", "ui.language-changed"],
     "ui": {
       "toolbar": [
-        { "label": "招", "title": "打招呼", "command": "greet" },
-        { "label": "板", "title": "模板面板", "panel": true }
+        { "label": { "zh": "招", "en": "Hi" }, "title": { "zh": "打招呼", "en": "Greet" }, "command": "greet" },
+        { "label": { "zh": "板", "en": "Panel" }, "title": { "zh": "模板面板", "en": "Template Panel" }, "panel": true }
       ],
       "panel": {
-        "title": "插件模板面板",
+        "title": { "zh": "插件模板面板", "en": "Plugin Template Panel" },
         "entry": "ui/index.html",
         "width": 380,
         "height": 360
@@ -27,7 +27,7 @@
     }
   },
   "config": {
-    "greeting": { "type": "string", "label": "问候语", "default": "你好", "description": "命令/面板中使用的前缀" },
-    "autoSpeak": { "type": "bool", "label": "自动朗读", "default": "false" }
+    "greeting": { "type": "string", "label": { "zh": "问候语", "en": "Greeting" }, "default": "你好", "description": { "zh": "命令/面板中使用的前缀", "en": "Prefix used in the command and panel" } },
+    "autoSpeak": { "type": "bool", "label": { "zh": "自动朗读", "en": "Auto speak" }, "default": "false" }
   }
 }

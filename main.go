@@ -207,11 +207,12 @@ func main() {
 		winSvc.ToggleVisible()
 	})
 
-	// 语言切换：重建托盘/窗口标题，向运行中插件广播，并通知前端刷新。
+	// 语言切换：重建托盘/窗口标题，重解析插件清单双语文案，向运行中插件广播，并通知前端刷新。
 	cfgSvc.SetLanguageChangeHook(func() {
 		tray.SetTooltip(i18n.T("tray.tooltip"))
 		tray.SetMenu(buildTrayMenu())
 		winSvc.RefreshTitles()
+		pluginSvc.RefreshLanguage()
 		pluginSvc.BroadcastLanguage()
 		app.Event.Emit("config:changed", struct{}{})
 	})

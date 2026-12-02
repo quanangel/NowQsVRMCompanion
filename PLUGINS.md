@@ -60,6 +60,8 @@ rl.on('line', (line) => {
 
 打开应用 → 设置 → 插件 → 刷新，即可看到「我的第一个插件」。在对话中输入 `/hello 小伴` 或按 `Ctrl+Shift+Space` 搜索「hello」执行。
 
+> 名称/描述等文案字段支持中/英双语对象（兼容上面的纯字符串写法），见 §3「双语文案」；完整脚手架见 `examples/plugin-template`。
+
 ---
 
 ## 2. 插件目录结构
@@ -84,10 +86,10 @@ rl.on('line', (line) => {
 |------|------|------|------|
 | `schemaVersion` | int | 是 | 固定 `1` |
 | `id` | string | 是 | 全局唯一，`[A-Za-z0-9._-]`，建议反向域名如 `com.example.weather` |
-| `name` | string | 是 | 显示名 |
+| `name` | string 或双语 | 是 | 显示名（双语见下） |
 | `version` | string | 是 | 语义版本 |
 | `apiVersion` | string | 是 | 固定 `"1"`（不匹配则拒绝加载） |
-| `description` | string | 否 | 描述 |
+| `description` | string 或双语 | 否 | 描述 |
 | `author` | string | 否 | 作者 |
 | `entry.command` | string | 是 | 可执行文件（相对插件目录或系统 PATH） |
 | `entry.args` | string[] | 否 | 命令参数 |
@@ -99,23 +101,40 @@ rl.on('line', (line) => {
 | `config` | object | 否 | 配置项 schema |
 | `keepAlive` | bool | 否 | 常驻进程：空闲不被回收（见 §6），默认 `false` |
 
+### 双语文案（v0.104）
+
+清单中所有**用户可见文案字段**支持双语：写纯字符串（语言中立，zh/en 下同样显示，兼容旧清单），或写 `{"zh":"…","en":"…"}` 对象按界面语言解析：
+
+```json
+"name": { "zh": "天气助手", "en": "Weather Helper" },
+"description": { "zh": "查询天气", "en": "Query the weather" }
+```
+
+- **支持字段**：`name`、`description`、`contributes.commands[].usage/description`、`contributes.shortcuts[].name`、`contributes.ui.toolbar[].label/title`、`contributes.ui.panel.title`、`config.*.label/description`
+- **回退规则**：缺 `en` 回退 `zh`，缺 `zh` 回退 `en`；纯字符串两种语言下原样显示
+- **活刷新**：语言切换时宿主重解析全部清单文案并发 `plugins:changed`——插件列表/插件设置窗/命令面板/工具栏按钮/面板窗口标题即时跟随，无需重启插件
+- **仍为数据不译**：`id`/`version`/命令 `name`/快捷键 `id`/加速键/配置 `default` 与 `options` 值/`entry` 路径；插件 UI 内的用户内容同样不译
+- 命令 `description` 同时作为 **LLM 工具描述**——英文界面下模型看到英文描述
+- 完整示例见 `examples/plugin-template` 与三个内置插件的 manifest
+
 ### 命令声明
 
 ```json
-{ "name": "weather", "usage": "/weather 城市", "description": "查询天气" }
+{ "name": "weather", "usage": { "zh": "/weather 城市", "en": "/weather city" }, "description": { "zh": "查询天气", "en": "Query the weather" } }
 ```
 
 - `name`：全局唯一（不同插件不能有同名命令）
-- `usage`：显示在命令面板和帮助中
-- `description`：简短说明
+- `usage`：显示在命令面板和帮助中；纯语法（无中文）可写纯字符串
+- `description`：简短说明；`usage`/`description` 均支持双语（见上）
 
 ### 工具栏按钮
 
 ```json
-{ "label": "天", "title": "天气助手", "command": "weather" }
+{ "label": { "zh": "天", "en": "Wx" }, "title": { "zh": "天气助手", "en": "Weather Helper" }, "command": "weather" }
 ```
 
 - 一个插件在主界面**最多显示 1 个按钮**，取 `toolbar` 数组的**第一条**声明；其余声明仅用于文档/未来扩展
+- `label`/`title` 支持双语；`label` 建议短词（按钮位窄）
 - `panel: true`：点击打开 UI 面板而非执行命令
 - **默认不显示**在主界面按钮组；用户在「设置 → 插件 → 设置」中逐个开启
 - 每个插件还可绑定一个专属全局快捷键，触发与主界面按钮相同的默认动作
@@ -123,10 +142,11 @@ rl.on('line', (line) => {
 ### UI 面板
 
 ```json
-"panel": { "title": "天气面板", "entry": "ui/index.html", "width": 420, "height": 480 }
+"panel": { "title": { "zh": "天气面板", "en": "Weather Panel" }, "entry": "ui/index.html", "width": 420, "height": 480 }
 ```
 
 - `entry`：相对于插件目录的 HTML 文件路径
+- `title` 支持双语，语言切换时面板窗口标题活刷新；插件 UI 经桥 `title` 消息自设的标题（如子页面）由插件在语言切换时自行重发
 - 面板以**沙箱 iframe**（`sandbox="allow-scripts allow-forms"`）承载，通过 `postMessage` 桥与宿主通信
 - **单文件 HTML**：暂不支持相对资源引用（CSS/JS 需内联或用 data URL）
 
@@ -135,13 +155,14 @@ rl.on('line', (line) => {
 ```json
 "config": {
   "apiKey": { "type": "string", "label": "API Key", "secret": true },
-  "city": { "type": "string", "label": "默认城市", "default": "北京" },
-  "unit": { "type": "select", "label": "温度单位", "options": ["摄氏", "华氏"] },
-  "autoSpeak": { "type": "bool", "label": "自动朗读" }
+  "city": { "type": "string", "label": { "zh": "默认城市", "en": "Default city" }, "default": "北京" },
+  "unit": { "type": "select", "label": { "zh": "温度单位", "en": "Temperature unit" }, "options": ["摄氏", "华氏"] },
+  "autoSpeak": { "type": "bool", "label": { "zh": "自动朗读", "en": "Auto speak" } }
 }
 ```
 
 - `secret: true` 的字段用 DPAPI 加密存储，设置页显示为密码框
+- `label`/`description` 支持双语；`default`/`options` 是**配置值（数据）不译**
 - 配置值在 `initialize` 时通过 `params.config` 下发（secret 已解密为明文）
 - 保存配置后插件进程会重启以应用新值
 
@@ -175,13 +196,13 @@ manifest 可用 `contributes.shortcuts` 声明多个动作，各自独立绑定�
 
 ```json
 "shortcuts": [
-  { "id": "region", "name": "区域截屏", "command": "screen_capture", "args": "{\"mode\":\"region\"}", "default": "Ctrl+Alt+A" },
-  { "id": "panel", "name": "插件面板", "panel": true, "default": "Ctrl+Alt+O" },
-  { "id": "record", "name": "录屏开关", "command": "screen_record_toggle", "default": "Ctrl+Alt+R" }
+  { "id": "region", "name": { "zh": "区域截屏", "en": "Region capture" }, "command": "screen_capture", "args": "{\"mode\":\"region\"}", "default": "Ctrl+Alt+A" },
+  { "id": "panel", "name": { "zh": "插件面板", "en": "Plugin panel" }, "panel": true, "default": "Ctrl+Alt+O" },
+  { "id": "record", "name": { "zh": "录屏开关", "en": "Toggle recording" }, "command": "screen_record_toggle", "default": "Ctrl+Alt+R" }
 ]
 ```
 
-- 字段：`id`/`name` 必填（id 插件内唯一）；`command` 执行已声明命令（`args` 为 JSON 字符串，作为 `text` 传入）；`panel: true` 改为**开关面板**（再按隐藏），须已声明 `ui.panel`；`default` 为默认加速键
+- 字段：`id`/`name` 必填（id 插件内唯一，`name` 支持双语）；`command` 执行已声明命令（`args` 为 JSON 字符串，作为 `text` 传入）；`panel: true` 改为**开关面板**（再按隐藏），须已声明 `ui.panel`；`default` 为默认加速键
 - 插件设置窗「动作快捷键」区逐行编辑：键存在=用户覆盖（**留空=解绑**），不存在=沿用 manifest `default`；保存一次提交、立即重注册，占用冲突逐行提示
 - 注册键 `plugin:id[:action]`，与默认动作快捷键共用冲突检测；插件禁用/卸载时全部注销
 - 面板等窗口操作在主线程同步执行（Wails 建窗不可在后台 goroutine），命令 RPC 异步不阻塞
@@ -207,14 +228,15 @@ manifest 可用 `contributes.shortcuts` 声明多个动作，各自独立绑定�
 - 任一步超过 90s 会自动回退为普通流式对话，并提示用户
 - 命令多、模型小的情况下建议只保留必要插件，减少工具选择负担
 
-### 多语言（中/英，v0.100–v0.102）
+### 多语言（中/英，v0.100–v0.104）
 
 宿主界面为中/英双语（设置→通用切换，默认跟随系统）。插件侧约定：
 
+- **清单文案双语（v0.104）**：`name`/`description`/命令 `usage`/`description`/快捷键名/工具栏 `label`/`title`/面板标题/配置 `label`/`description` 支持 `{"zh":…,"en":…}` 对象（兼容纯字符串），宿主按界面语言解析并**活刷新**（见 §3「双语文案」）
 - **initialize 下发 `params.language`**（`zh`/`en`）：插件启动时据此选择自身文案词典
 - **`ui.language-changed` 事件**：语言切换时广播给所有运行中插件（payload `{"language":…}`），无需订阅即可收到；keepAlive 插件据此活刷新
 - **面板桥**：`init` 消息带 `language` 字段；语言/主题变化时宿主另发 `{"vrc":true,"type":"language","language":…}` / `{"vrc":true,"type":"theme","theme":…}`（见 §5）
-- **插件名/描述/面板标题视为数据**，宿主不自动翻译；插件 UI 与命令回复文案应由插件自维护 zh/en 词典并按 `language` 切换
+- **插件运行时文案自维护**：命令回复/气泡/UI 动态内容由插件自维护 zh/en 词典并按 `language` 切换（范式：`let LANG='zh'; const m=(zh,en)=>…`，见 `examples/plugin-template`）；用户内容（便签正文等）为数据不译
 - 宿主侧错误/气泡/托盘/窗口标题已双语（共享 `i18n` 包），插件无需处理
 
 ---

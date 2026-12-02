@@ -47,6 +47,8 @@ async function loadTheme() {
 }
 const iframeEl = ref<HTMLIFrameElement | null>(null)
 let plugin: PluginInfo | null = null
+// 主面板标题是否被插件经桥 title 消息接管（接管后宿主不重解析，插件语言切换时自行重发）
+let titleFromPlugin = false
 
 function closeSelf() {
   if (page) void WindowService.ClosePluginPage(pluginId, page, kind, itemId)
@@ -107,6 +109,21 @@ function post(msg: unknown) {
   iframeEl.value?.contentWindow?.postMessage(msg, '*')
 }
 
+// 清单双语文案活刷新（语言切换/插件重载经 plugins:changed）：重取插件元数据，
+// 主面板标题按 manifest 重解析；子页面标题由插件经 title 消息下发（语言切换时插件自行重发）。
+async function refreshMeta() {
+  try {
+    const list = (await PluginService.ListPlugins()) ?? []
+    plugin = list.find((p) => p.id === pluginId) ?? null
+  } catch {
+    return
+  }
+  if (!page && !titleFromPlugin && plugin) {
+    title.value = plugin.panel?.title || plugin.name || t('pp.panel')
+    void Window.SetTitle(title.value)
+  }
+}
+
 function onIframeLoad() {
   post({ vrc: true, type: 'init', pluginId, page, kind, id: itemId, theme: theme.value, language: language.value })
 }
@@ -122,6 +139,7 @@ async function onMessage(e: MessageEvent) {
       break
     case 'title':
       title.value = String(d.text ?? '') || title.value
+      if (!page) titleFromPlugin = true
       void Window.SetTitle(title.value)
       break
     case 'topmost': {
@@ -200,6 +218,7 @@ async function onMessage(e: MessageEvent) {
 onMounted(() => {
   window.addEventListener('message', onMessage)
   unsubs.push(Events.On('config:changed', () => void loadTheme()))
+  unsubs.push(Events.On('plugins:changed', () => void refreshMeta()))
   void loadTheme()
   void init()
 })

@@ -335,7 +335,8 @@ func (s *WindowService) ApplyUI() {
 }
 
 // RefreshTitles 按当前语言重写已创建窗口的标题（语言切换时调用）。
-// 插件面板/子页面标题多为插件数据不重写；仅宿主默认标题的子页面与插件设置窗后缀跟随语言。
+// 插件面板/子页面标题由前端 PluginPanelWindow 经 plugins:changed 按清单双语重解析；
+// 插件设置窗基底经 RefreshPluginSettingsTitle 更新；此处仅宿主默认标题的子页面。
 func (s *WindowService) RefreshTitles() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -810,6 +811,23 @@ func (s *WindowService) ShowPluginSettings(id, title string) {
 
 	win.Show()
 	win.Focus()
+}
+
+// RefreshPluginSettingsTitle 语言切换时更新已打开插件设置窗的标题基底（插件名双语跟随）。
+// 窗口未创建过则不动（下次 ShowPluginSettings 会传入当前语言的名称）。
+func (s *WindowService) RefreshPluginSettingsTitle(id, name string) {
+	s.mu.Lock()
+	w := s.pluginSettings[id]
+	if w != nil {
+		if s.pluginSettingsBase == nil {
+			s.pluginSettingsBase = map[string]string{}
+		}
+		s.pluginSettingsBase[id] = name
+	}
+	s.mu.Unlock()
+	if w != nil {
+		w.SetTitle(i18n.T("win.pluginSettings", name))
+	}
 }
 
 func (s *WindowService) HidePluginSettings(id string) {

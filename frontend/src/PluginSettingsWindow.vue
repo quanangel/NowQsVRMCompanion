@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { Events } from '@wailsio/runtime'
 import * as PluginService from '../bindings/nowqsvrmcompanion/pluginservice'
 import * as WindowService from '../bindings/nowqsvrmcompanion/windowservice'
 import type { PluginInfo } from '../bindings/nowqsvrmcompanion/models'
@@ -14,6 +15,7 @@ const actionValues = reactive<Record<string, string>>({})
 const busy = ref(false)
 const note = ref('')
 const error = ref('')
+const unsubs: Array<() => void> = []
 
 function flash(msg: string) {
   note.value = msg
@@ -40,6 +42,18 @@ async function load() {
     }
   } catch (e) {
     error.value = t('plugins.readFailed', { err: e })
+  }
+}
+
+// 清单双语文案活刷新（语言切换/插件变更）：只更新展示元数据（名称/描述/配置标签/动作名），
+// 保留正在编辑的 values/actionValues，免语言切换清掉未保存输入。
+async function refreshMeta() {
+  try {
+    const list = (await PluginService.ListPlugins()) ?? []
+    const p = list.find((x) => x.id === pluginId) ?? null
+    if (p) plugin.value = p
+  } catch {
+    /* 保持当前 */
   }
 }
 
@@ -99,6 +113,12 @@ function close() {
 
 onMounted(() => {
   void load()
+  unsubs.push(Events.On('plugins:changed', () => void refreshMeta()))
+  unsubs.push(Events.On('config:changed', () => void refreshMeta()))
+})
+
+onBeforeUnmount(() => {
+  for (const off of unsubs) off()
 })
 </script>
 

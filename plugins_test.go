@@ -94,3 +94,122 @@ func TestManifestKeepAlive(t *testing.T) {
 		t.Fatal("缺省 keepAlive 应为 false")
 	}
 }
+
+func TestLocalTextParse(t *testing.T) {
+	var a localText
+	if err := json.Unmarshal([]byte(`"纯文本"`), &a); err != nil {
+		t.Fatal(err)
+	}
+	if a.Get("zh") != "纯文本" || a.Get("en") != "纯文本" || a.Base() != "纯文本" {
+		t.Fatalf("纯字符串应作语言中立基线: %+v", a)
+	}
+	var b localText
+	if err := json.Unmarshal([]byte(`{"zh":"中","en":"E"}`), &b); err != nil {
+		t.Fatal(err)
+	}
+	if b.Get("zh") != "中" || b.Get("en") != "E" {
+		t.Fatalf("双语对象解析错误: %+v", b)
+	}
+	var c localText
+	if err := json.Unmarshal([]byte(`{"en":"Only"}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Get("zh") != "Only" || c.Base() != "Only" {
+		t.Fatalf("缺 zh 应回退 en: %+v", c)
+	}
+	var d localText
+	if err := json.Unmarshal([]byte(`{"zh":"只有中"}`), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Get("en") != "只有中" {
+		t.Fatalf("缺 en 应回退 zh: %+v", d)
+	}
+	var e localText
+	if err := json.Unmarshal([]byte(`123`), &e); err == nil {
+		t.Fatal("非字符串/对象应报错")
+	}
+}
+
+func TestFillDisplayBilingual(t *testing.T) {
+	src := `{
+	  "id":"t.demo","name":{"zh":"演示","en":"Demo"},
+	  "description":{"zh":"中文描述","en":"English desc"},
+	  "contributes":{
+	    "commands":[{"name":"go","usage":{"zh":"/go 文本","en":"/go text"},"description":{"zh":"做某事","en":"Do something"}}],
+	    "shortcuts":[{"id":"a1","name":{"zh":"动作一","en":"Action One"},"command":"go","default":"Ctrl+Alt+G"}],
+	    "ui":{
+	      "toolbar":[{"label":{"zh":"演","en":"D"},"title":{"zh":"演示面板","en":"Demo Panel"},"panel":true}],
+	      "panel":{"title":{"zh":"演示 · 面板","en":"Demo · Panel"},"entry":"ui/index.html","width":400,"height":500}
+	    }
+	  },
+	  "config":{"prefix":{"type":"string","label":{"zh":"前缀","en":"Prefix"},"description":{"zh":"加在前面","en":"Prepended"},"default":"x"}}
+	}`
+	var m pluginManifest
+	if err := json.Unmarshal([]byte(src), &m); err != nil {
+		t.Fatal(err)
+	}
+	info := PluginInfo{
+		ID:              m.ID,
+		Panel:           &PluginPanelInfo{PluginID: m.ID, Entry: "ui/index.html", Width: 400, Height: 500},
+		ShortcutActions: []PluginShortcutAction{{ID: "a1", Accelerator: "Ctrl+Alt+G", Default: "Ctrl+Alt+G"}},
+		ConfigFields:    []PluginConfigFieldEntry{{Key: "prefix", Type: "string", Default: "x"}},
+	}
+	fillDisplay(&info, &m, "zh")
+	if info.Name != "演示" || info.Description != "中文描述" {
+		t.Fatalf("zh 名称/描述错误: %+v", info)
+	}
+	if len(info.Commands) != 1 || info.Commands[0].Usage != "/go 文本" || info.Commands[0].Description != "做某事" {
+		t.Fatalf("zh 命令错误: %+v", info.Commands)
+	}
+	if len(info.Toolbar) != 1 || info.Toolbar[0].Label != "演" || info.Toolbar[0].Title != "演示面板" || !info.Toolbar[0].Panel {
+		t.Fatalf("zh 工具栏错误: %+v", info.Toolbar)
+	}
+	if info.Panel == nil || info.Panel.Title != "演示 · 面板" || info.Panel.Entry != "ui/index.html" {
+		t.Fatalf("zh 面板标题错误: %+v", info.Panel)
+	}
+	if info.ShortcutActions[0].Name != "动作一" || info.ShortcutActions[0].Accelerator != "Ctrl+Alt+G" {
+		t.Fatalf("zh 快捷键动作错误: %+v", info.ShortcutActions)
+	}
+	if info.ConfigFields[0].Label != "前缀" || info.ConfigFields[0].Description != "加在前面" {
+		t.Fatalf("zh 配置标签错误: %+v", info.ConfigFields)
+	}
+
+	zhCmds, zhPanel, zhTb := info.Commands, info.Panel, info.Toolbar
+	fillDisplay(&info, &m, "en")
+	if info.Name != "Demo" || info.Commands[0].Description != "Do something" || info.Panel.Title != "Demo · Panel" {
+		t.Fatalf("en 解析错误: %+v", info)
+	}
+	if info.ShortcutActions[0].Name != "Action One" || info.ConfigFields[0].Label != "Prefix" {
+		t.Fatalf("en 快捷键/配置错误: %+v", info)
+	}
+	// 旧切片/指针不被就地修改（ListPlugins 共享数组在锁外被 Wails marshal，runAction 锁外持有 Panel）
+	if zhCmds[0].Usage != "/go 文本" || zhPanel.Title != "演示 · 面板" || zhTb[0].Label != "演" {
+		t.Fatal("fillDisplay 不得就地修改旧切片/指针")
+	}
+	if info.Panel == zhPanel {
+		t.Fatal("Panel 应换新指针")
+	}
+}
+
+func TestManifestPlainStringCompat(t *testing.T) {
+	var m pluginManifest
+	src := `{"id":"old","name":"旧插件","contributes":{"commands":[{"name":"c","usage":"/c","description":"描述"}],"ui":{"panel":{"title":"旧面板"}}}}`
+	if err := json.Unmarshal([]byte(src), &m); err != nil {
+		t.Fatal(err)
+	}
+	info := PluginInfo{ID: "old", Panel: &PluginPanelInfo{PluginID: "old"}}
+	fillDisplay(&info, &m, "en")
+	if info.Name != "旧插件" || info.Commands[0].Description != "描述" || info.Panel.Title != "旧面板" {
+		t.Fatalf("旧纯字符串清单应在 en 下原样显示: %+v", info)
+	}
+	// 面板标题缺省回退插件名
+	var m2 pluginManifest
+	if err := json.Unmarshal([]byte(`{"id":"p","name":{"zh":"名","en":"Name"},"contributes":{"ui":{"panel":{}}}}`), &m2); err != nil {
+		t.Fatal(err)
+	}
+	info2 := PluginInfo{ID: "p", Panel: &PluginPanelInfo{PluginID: "p"}}
+	fillDisplay(&info2, &m2, "en")
+	if info2.Panel.Title != "Name" {
+		t.Fatalf("面板标题缺省应回退插件名: %+v", info2.Panel)
+	}
+}

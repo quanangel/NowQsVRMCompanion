@@ -103,6 +103,15 @@ export function ReadPanelHTML(id: string): $CancellablePromise<string> {
 }
 
 /**
+ * RefreshLanguage 语言切换时按当前生效语言重解析清单双语文案（名称/描述/命令/工具栏/
+ * 面板标题/配置标签/快捷键动作名），更新已打开插件设置窗的标题基底，并发 plugins:changed
+ * 让前端重载列表/工具栏/命令面板/面板标题。须在 BroadcastLanguage 之前调用。
+ */
+export function RefreshLanguage(): $CancellablePromise<void> {
+    return $Call.ByID(1906410947);
+}
+
+/**
  * Reload 重新扫描插件目录。
  */
 export function Reload(): $CancellablePromise<$models.PluginInfo[] | null> {

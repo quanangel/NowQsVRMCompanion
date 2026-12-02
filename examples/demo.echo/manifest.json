@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
   "id": "demo.echo",
-  "name": "回声演示",
-  "version": "0.4.0",
+  "name": { "zh": "回声演示", "en": "Echo Demo" },
+  "version": "0.5.0",
   "apiVersion": "1",
-  "description": "回显演示：命令 / 工具栏 / 配置 / 事件 / 工具 / UI 面板",
+  "description": { "zh": "回显演示：命令 / 工具栏 / 配置 / 事件 / 工具 / UI 面板", "en": "Echo demo: commands / toolbar / config / events / tools / UI panel" },
   "author": "NowQs",
   "entry": { "command": "node", "args": ["plugin.js"] },
   "permissions": [],
   "contributes": {
     "commands": [
-      { "name": "echo", "usage": "/echo 文本", "description": "回显文本" },
-      { "name": "time", "usage": "/time", "description": "返回当前时间" }
+      { "name": "echo", "usage": { "zh": "/echo 文本", "en": "/echo text" }, "description": { "zh": "回显文本", "en": "Echo back the given text" } },
+      { "name": "time", "usage": "/time", "description": { "zh": "返回当前时间", "en": "Return the current time" } }
     ],
-    "events": ["chat.before_send", "chat.reply", "app.startup"],
+    "events": ["chat.before_send", "chat.reply", "app.startup", "ui.language-changed"],
     "ui": {
       "toolbar": [
-        { "label": "回", "title": "回声演示", "command": "echo" },
-        { "label": "板", "title": "回声面板", "panel": true }
+        { "label": { "zh": "回", "en": "Echo" }, "title": { "zh": "回声演示", "en": "Echo Demo" }, "command": "echo" },
+        { "label": { "zh": "板", "en": "Panel" }, "title": { "zh": "回声面板", "en": "Echo Panel" }, "panel": true }
       ],
       "panel": {
-        "title": "回声面板",
+        "title": { "zh": "回声面板", "en": "Echo Panel" },
         "entry": "ui/index.html",
         "width": 420,
         "height": 460
@@ -28,6 +28,6 @@
     }
   },
   "config": {
-    "prefix": { "type": "string", "label": "回声前缀", "description": "回显时加在前面的文字", "default": "回声" }
+    "prefix": { "type": "string", "label": { "zh": "回声前缀", "en": "Echo prefix" }, "description": { "zh": "回显时加在前面的文字", "en": "Text prepended to the echo output" }, "default": "回声" }
   }
 }
