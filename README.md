@@ -1,63 +1,129 @@
-# NowQsVRMCompanion
+<p align="center">
+  <img src="frontend/public/nowqs-logo.svg" width="96" alt="NowQs logo" />
+</p>
 
-支持 VRM 模型的 Windows 桌面伴侣 Agent：桌面宠物 + 本地/云端 LLM + 语音 + 插件/技能。
+<h1 align="center">NowQsVRMCompanion</h1>
 
-> 原名 `vrm-companion` / `VRM Companion`，v0.49 起统一改名为 **NowQsVRMCompanion**。
-> 首次启动会自动把旧配置目录 `%APPDATA%\vrm-companion` 迁移到 `%APPDATA%\NowQsVRMCompanion`（配置、会话、插件、技能、模型全部保留）。
+<p align="center">
+  A Windows desktop companion agent with a VRM 3D avatar —<br/>
+  desktop pet + local/cloud LLM + voice + a plugin & skill ecosystem.
+</p>
 
-## 技术栈
+<p align="center">
+  English | <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-- Wails v3（beta.34）+ Go 后端
-- Vue 3 + TypeScript 前端
-- Three.js + `@pixiv/three-vrm` 渲染
-- 双通道 LLM：Ollama（本地）+ OpenAI 兼容（云端），「仅本地」隐私锁，API Key DPAPI 加密
-- TTS：SAPI / OpenAI / VOICEVOX；ASR：SAPI / Whisper
-- 多语言：中/英（前端 vue-i18n + 宿主共享 `i18n` 包），默认跟随系统，设置→通用可切换（v0.100–v0.102）
-- 插件：进程外 sidecar + NDJSON JSON-RPC（见 [PLUGINS.md](PLUGINS.md)）
-- 技能：纯文本 `SKILL.md`（见 [SKILLS.md](SKILLS.md)）
+<p align="center">
+  <img src="https://img.shields.io/badge/version-v0.105-blue" alt="version" />
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey" alt="platform" />
+  <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white" alt="Go" />
+  <img src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue" />
+  <img src="https://img.shields.io/badge/Wails-v3%20beta.34-red" alt="Wails" />
+</p>
 
-## 构建
+---
+
+NowQsVRMCompanion puts a living 3D character on your desktop: it idles, breathes, blinks, follows your cursor with its eyes, and talks with you through a local or cloud LLM — with voice, emotions, and an extensible plugin/skill ecosystem. Everything runs in a transparent, always-on-top, click-through-capable window that stays out of your way.
+
+## ✨ Features
+
+- **3D VRM avatar** — transparent frameless always-on-top window; drag to place, toggle click-through; idle breathing/blinking/nap; gaze follows the mouse; emotion tags in model output drive facial expressions; lip-sync while speaking. Drop any `.vrm` model into the models folder.
+- **Dual-channel LLM** — [Ollama](https://ollama.com) (local) and any OpenAI-compatible endpoint (cloud), switchable at runtime with fallback; a **"local only" privacy lock** pins all traffic to the local channel; streaming replies; web-search augmentation; tool calling (plugin commands are exposed as LLM tools).
+- **Chat** — multi-session history, Markdown rendering, image attachments, personas, command palette (`Ctrl+Shift+Space`) and `/slash` commands.
+- **Voice** — TTS via SAPI / OpenAI / VOICEVOX; ASR via SAPI / Whisper; global voice-input hotkey.
+- **Bilingual UI (中文 / English)** — front end, Go host, tray, plugin host messages and plugin manifests all live-switch between Chinese and English (follows the system by default); light/dark themes.
+- **Plugin ecosystem** — out-of-process sidecars in *any* language speaking NDJSON JSON-RPC over stdio: commands, toolbar buttons, config schemas (secrets via DPAPI), event hooks, per-plugin global shortcuts, LLM tools, and sandboxed UI panels; bilingual manifests; zip install with zip-slip protection. See [PLUGINS.md](PLUGINS.md).
+- **Skills** — plain-text `SKILL.md` playbooks injected into the prompt on demand; built-ins: `find-skills`, `image-prompt`, `web-search`, `notes-todo`. See [SKILLS.md](SKILLS.md).
+- **Bundled example plugins** — screen capture / pinning / offline OCR / screen translation / screen recording with editor (`nowqs.screen`), Markdown notes / todos / timed reminders (`nowqs.notes`), and a minimal echo demo (`demo.echo`).
+- **Multi-window & hotkeys** — chat, settings, command palette, translate window, clipboard translate, plugin panels and managers, all reachable via global hotkeys.
+- **Privacy by design** — API keys encrypted with Windows DPAPI; per-plugin permission declarations; recording keystroke overlays are read-only and never written to disk.
+
+## 🚀 Quick start (build from source)
+
+Prerequisites: Windows 10/11 x64, [Go](https://go.dev) 1.26+, [Node.js](https://nodejs.org) 18+ (npm), the [Wails v3 CLI](https://v3.wails.io) (beta.34), and the WebView2 runtime (preinstalled on most systems). [go-task](https://taskfile.dev) is only needed for portable packaging.
 
 ```bash
-# 前端依赖
+# frontend dependencies
 cd frontend && npm install && cd ..
 
-# 开发模式
+# development mode (hot reload)
 wails3 dev
 
-# 生产构建（产物 bin/NowQsVRMCompanion.exe）
+# production build → bin/NowQsVRMCompanion.exe
 wails3 build
 
-# 便携版 zip（dist/NowQsVRMCompanion-portable.zip）
+# optional: portable zip → dist/NowQsVRMCompanion-portable.zip
 task package:portable
 ```
 
-修改 Go 导出方法后需要重新生成前端绑定：
+After changing exported Go methods, regenerate the frontend bindings:
 
 ```bash
 wails3 generate bindings -clean=true -ts -i
 ```
 
-## 运行
+## 📖 Usage
 
-双击 `bin/NowQsVRMCompanion.exe`。首次启动自动创建配置目录：
+Run `bin/NowQsVRMCompanion.exe`. On first launch the data directory is created automatically:
 
 ```
 %APPDATA%\NowQsVRMCompanion\
-├── config.json     # 设置（API Key 为 DPAPI 加密）
-├── sessions.json   # 多会话对话历史
-├── models\         # .vrm 模型
-├── plugins\        # 插件（见 PLUGINS.md）
-└── skills\         # 技能（见 SKILLS.md，内置 find-skills / image-prompt / web-search / notes-todo）
+├── config.json     # settings (API keys DPAPI-encrypted)
+├── sessions.json   # multi-session chat history
+├── models\         # .vrm models
+├── plugins\        # plugins (see PLUGINS.md)
+└── skills\         # skills (see SKILLS.md)
 ```
 
-默认快捷键：`Ctrl+Shift+Space` 命令面板，`Ctrl+Alt+C` 对话，`Ctrl+Alt+H` 显示/隐藏，`Ctrl+Alt+S` 设置，`Ctrl+Alt+F` 翻译窗口，`Ctrl+Alt+X` 剪贴板翻译，`Ctrl+Alt+T` 鼠标穿透，`Ctrl+Alt+V` 语音输入。
+Default global hotkeys (rebindable in Settings → Shortcuts):
 
-界面语言与主题在 **设置 → 通用** 切换：语言 `跟随系统 / 中文 / English`（默认跟随系统），主题 `浅色 / 深色`；切换即时生效于全部窗口、托盘与插件宿主消息，无需重启。
+| Hotkey | Action |
+|--------|--------|
+| `Ctrl+Shift+Space` | Command palette |
+| `Ctrl+Alt+C` | Chat window |
+| `Ctrl+Alt+H` | Show / hide avatar |
+| `Ctrl+Alt+S` | Settings |
+| `Ctrl+Alt+F` | Translate window |
+| `Ctrl+Alt+X` | Translate clipboard |
+| `Ctrl+Alt+T` | Toggle click-through |
+| `Ctrl+Alt+V` | Voice input |
 
-## 文档
+Language (`Follow system / 中文 / English`) and theme (`Light / Dark`) live in **Settings → General**; switching applies instantly to every window, the tray and plugin host messages — no restart.
 
-- 主文档与实现记录：上级工作区目录 `DEVELOPMENT.md`（位于本仓库之外，不随仓库入 git）
-- 插件开发：[PLUGINS.md](PLUGINS.md)
-- 技能格式与内置技能：[SKILLS.md](SKILLS.md)
-- 示例：`examples/plugin-template/`、`examples/skill-template/`、`examples/demo.echo/`
+## 🧩 Plugins & skills
+
+Plugins are independent executables (Go / Rust / Node / Python / …) supervised by the host: crash-isolated, permission-gated, idle-reaped (or `keepAlive`), with a 16 MB single-line JSON-RPC protocol. Start from [`examples/plugin-template/`](examples/plugin-template/) or read the full guide in [PLUGINS.md](PLUGINS.md).
+
+| Example | What it shows |
+|---------|---------------|
+| [`examples/demo.echo`](examples/demo.echo/) | Commands, toolbar, config, events, tools, UI panel |
+| [`examples/nowqs.notes`](examples/nowqs.notes/) | Notes / todos / reminders with a full panel UI |
+| [`examples/nowqs.screen`](examples/nowqs.screen/) | Capture / pin / OCR / translate / record + editor |
+| [`examples/plugin-template`](examples/plugin-template/) | Bilingual manifest + i18n scaffolding |
+| [`examples/skill-template`](examples/skill-template/) | Skill authoring starting point |
+
+## 🔧 Tech stack
+
+- [Wails v3](https://v3.wails.io) (beta.34) + Go backend
+- Vue 3 + TypeScript + vue-i18n frontend
+- Three.js + [`@pixiv/three-vrm`](https://github.com/pixiv/three-vrm) rendering
+- Shared Go `i18n` package for host/tray/plugin-host messages
+- Out-of-process Node (or any) sidecars for plugins
+
+## 📚 Documentation
+
+- [PLUGINS.md](PLUGINS.md) — plugin manifest schema, RPC protocol, lifecycle, permissions
+- [SKILLS.md](SKILLS.md) — skill format and built-in skills
+- [frontend/README.md](frontend/README.md) — frontend structure, window routing, theming/i18n
+- `DEVELOPMENT.md` — main design doc & implementation log (lives in the parent workspace, outside this repository)
+
+## 🗺️ Current limitations
+
+- VRMA animation clips are not wired yet (expression/motion tags drive basic expressions); phoneme-level lip-sync is pending.
+- The NSIS installer path is unverified; use the portable zip or run the built exe.
+- The cloud channel needs your own OpenAI-compatible endpoint and API key.
+- Mobile build scaffolding exists but is not a supported target.
+
+## 📝 Note on the name
+
+Formerly `vrm-companion` / `VRM Companion`; renamed to **NowQsVRMCompanion** in v0.49. On first launch the old data directory `%APPDATA%\vrm-companion` is migrated automatically (config, sessions, plugins, skills and models are preserved).
