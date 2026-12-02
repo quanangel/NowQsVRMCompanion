@@ -40,7 +40,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 
 ## 🚀 快速开始（从源码构建）
 
-前置条件（全平台）：[Go](https://go.dev) 1.26+、[Node.js](https://nodejs.org) 18+（npm）、[Wails v3 CLI](https://v3.wails.io)（beta.34）。[go-task](https://taskfile.dev) 仅 Windows 便携版打包需要。
+前置条件（全平台）：[Go](https://go.dev) 1.26+、[Node.js](https://nodejs.org) 18+（npm）、[Wails v3 CLI](https://v3.wails.io)（beta.34）。打包任务通过 `wails3 task …` 运行（装了独立 [go-task](https://taskfile.dev) 也可直接用 `task`）。
 
 各平台额外依赖：
 
@@ -59,7 +59,7 @@ wails3 dev
 wails3 build
 
 # 可选：便携版 zip → dist/NowQsVRMCompanion-portable.zip
-task package:portable
+wails3 task package:portable
 ```
 
 修改 Go 导出方法后需要重新生成前端绑定：
@@ -98,6 +98,44 @@ Linux 下目录为 `~/.config/NowQsVRMCompanion/`；macOS 下为 `~/Library/Appl
 
 语言（`跟随系统 / 中文 / English`）与主题（`浅色 / 深色`）在 **设置 → 通用** 切换；切换即时生效于全部窗口、托盘与插件宿主消息，无需重启。
 
+## 📦 打包
+
+先 `wails3 build`，再通过 `wails3 task …` 运行打包任务（装了 go-task 也可直接用 `task …`）。`wails3 task package` 会自动分发到当前平台的打包任务。
+
+### Windows
+
+| 格式 | 命令 | 产物 | 状态 |
+|------|------|------|------|
+| 便携版 zip | `wails3 task package:portable` | `dist/NowQsVRMCompanion-portable.zip`（exe + 图标 + README.txt） | ✅ 已验证 |
+| NSIS 安装包 | `wails3 task windows:package` | `bin/NowQsVRMCompanion-amd64-installer.exe` | 未验证 |
+| MSIX | `wails3 task windows:package FORMAT=msix` | `bin/NowQsVRMCompanion-amd64.msix` | 未验证 |
+
+- NSIS 需要 `makensis` 在 PATH（`winget install NSIS.NSIS`）；WebView2 引导安装器自动生成；按用户安装加 `INSTALL_SCOPE=user`。
+- MSIX 需一次性安装打包工具：`wails3 task install:msix:tools`。
+
+### Linux
+
+```bash
+wails3 task linux:package           # AppImage + .deb + .rpm + Arch 包
+# 或单独执行：
+wails3 task linux:create:appimage
+wails3 task linux:create:deb
+wails3 task linux:create:rpm
+wails3 task linux:create:aur
+```
+
+产物输出到 `bin/`；deb/rpm 元数据在 `build/linux/nfpm/nfpm.yaml`。依赖上文列出的原生构建依赖。尚未发布验证。
+
+### macOS
+
+```bash
+wails3 task darwin:package             # bin/NowQsVRMCompanion.app（adhoc 签名）
+wails3 task darwin:package:dmg         # 带样式的 .dmg（素材在 build/darwin/）
+wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
+```
+
+正式分发需 Developer ID 签名：`wails3 task darwin:sign` / `darwin:sign:notarize`（用 `wails3 setup` 配置）。尚未发布验证。
+
 ## 🖥️ 平台支持
 
 | 能力 | Windows | Linux | macOS |
@@ -111,7 +149,7 @@ Linux 下目录为 `~/.config/NowQsVRMCompanion/`；macOS 下为 `~/Library/Appl
 | API Key 存储 | DPAPI | AES-GCM 密钥文件 | AES-GCM 密钥文件 |
 | 开机自启 | 注册表 Run | XDG `.desktop` | LaunchAgent |
 
-CI 工作流（`.github/workflows/build.yml`）每次推送对三平台构建+测试。Linux/macOS 支持为新增（v0.106+），欢迎反馈问题。
+CI 工作流（`.github/workflows/build.yml`）已备好三平台构建+测试矩阵，当前未启用（远端仓库未开启 Actions）。Linux/macOS 支持为新增（v0.106+），欢迎反馈问题。
 
 ## 🧩 插件与技能
 
@@ -143,11 +181,7 @@ CI 工作流（`.github/workflows/build.yml`）每次推送对三平台构建+�
 ## 🗺️ 当前限制
 
 - VRMA 动画片段尚未接入（情绪/动作标签驱动基础表情）；音素级口型待做。
-- NSIS 安装包路径未验证；请使用便携版 zip 或直接运行构建产物。Linux/macOS 打包（AppImage/deb/`.app`）有 Wails 脚手架但尚未发布验证。
+- 仅 Windows 便携版 zip 已发布验证；NSIS/MSIX 与 Linux/macOS 打包脚手架已就绪但未验证（见[打包](#-打包)）。
 - 云端通道需自备 OpenAI 兼容端点与 API Key。
 - Linux/macOS 上：视线跟随与空闲打盹关闭；`nowqs.screen` 插件仅 Windows；macOS 全局热键可能需辅助功能权限。
 - 移动端构建脚手架存在但非支持目标。
-
-## 📝 改名说明
-
-原名 `vrm-companion` / `VRM Companion`，v0.49 起统一改名为 **NowQsVRMCompanion**。首次启动自动把旧数据目录 `%APPDATA%\vrm-companion` 迁移过来（配置、会话、插件、技能、模型全部保留）。

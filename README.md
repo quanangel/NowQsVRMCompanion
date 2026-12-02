@@ -40,7 +40,7 @@ NowQsVRMCompanion puts a living 3D character on your desktop: it idles, breathes
 
 ## 🚀 Quick start (build from source)
 
-Prerequisites (all platforms): [Go](https://go.dev) 1.26+, [Node.js](https://nodejs.org) 18+ (npm), the [Wails v3 CLI](https://v3.wails.io) (beta.34). [go-task](https://taskfile.dev) is only needed for Windows portable packaging.
+Prerequisites (all platforms): [Go](https://go.dev) 1.26+, [Node.js](https://nodejs.org) 18+ (npm), the [Wails v3 CLI](https://v3.wails.io) (beta.34). Packaging tasks run via `wails3 task …` (standalone [go-task](https://taskfile.dev) optional).
 
 Per-platform extras:
 
@@ -59,7 +59,7 @@ wails3 dev
 wails3 build
 
 # optional: portable zip → dist/NowQsVRMCompanion-portable.zip
-task package:portable
+wails3 task package:portable
 ```
 
 After changing exported Go methods, regenerate the frontend bindings:
@@ -98,6 +98,44 @@ Default global hotkeys (rebindable in Settings → Shortcuts):
 
 Language (`Follow system / 中文 / English`) and theme (`Light / Dark`) live in **Settings → General**; switching applies instantly to every window, the tray and plugin host messages — no restart.
 
+## 📦 Packaging
+
+Build first (`wails3 build`), then run the packaging tasks via `wails3 task …` (plain `task …` also works with go-task installed). `wails3 task package` dispatches to the current platform's packaging task.
+
+### Windows
+
+| Format | Command | Output | Status |
+|--------|---------|--------|--------|
+| Portable zip | `wails3 task package:portable` | `dist/NowQsVRMCompanion-portable.zip` (exe + icon + README.txt) | ✅ verified |
+| NSIS installer | `wails3 task windows:package` | `bin/NowQsVRMCompanion-amd64-installer.exe` | unverified |
+| MSIX | `wails3 task windows:package FORMAT=msix` | `bin/NowQsVRMCompanion-amd64.msix` | unverified |
+
+- NSIS needs `makensis` on PATH (e.g. `winget install NSIS.NSIS`); the WebView2 bootstrapper is generated automatically. Per-user install: add `INSTALL_SCOPE=user`.
+- MSIX needs the packaging tools once: `wails3 task install:msix:tools`.
+
+### Linux
+
+```bash
+wails3 task linux:package           # AppImage + .deb + .rpm + Arch package
+# or individually:
+wails3 task linux:create:appimage
+wails3 task linux:create:deb
+wails3 task linux:create:rpm
+wails3 task linux:create:aur
+```
+
+Outputs land in `bin/`; deb/rpm metadata lives in `build/linux/nfpm/nfpm.yaml`. Requires the native build dependencies listed above. Not yet release-verified.
+
+### macOS
+
+```bash
+wails3 task darwin:package             # bin/NowQsVRMCompanion.app (ad-hoc signed)
+wails3 task darwin:package:dmg         # styled .dmg (assets in build/darwin/)
+wails3 task darwin:package:universal   # universal .app (arm64 + amd64)
+```
+
+For distribution, sign with a Developer ID via `wails3 task darwin:sign` / `darwin:sign:notarize` (configure with `wails3 setup`). Not yet release-verified.
+
 ## 🖥️ Platform support
 
 | Capability | Windows | Linux | macOS |
@@ -111,7 +149,7 @@ Language (`Follow system / 中文 / English`) and theme (`Light / Dark`) live in
 | API key storage | DPAPI | AES-GCM key file | AES-GCM key file |
 | Autostart | HKCU Run | XDG `.desktop` | LaunchAgent |
 
-A CI workflow (`.github/workflows/build.yml`) builds and tests all three platforms on every push. Linux/macOS support is new (v0.106+); issues and reports are welcome.
+A CI workflow (`.github/workflows/build.yml`) with a three-platform build+test matrix is ready but not enabled yet (Actions is off on the remote). Linux/macOS support is new (v0.106+); issues and reports are welcome.
 
 ## 🧩 Plugins & skills
 
@@ -143,11 +181,7 @@ Plugins are independent executables (Go / Rust / Node / Python / …) supervised
 ## 🗺️ Current limitations
 
 - VRMA animation clips are not wired yet (expression/motion tags drive basic expressions); phoneme-level lip-sync is pending.
-- The NSIS installer path is unverified; use the portable zip or run the built exe. Linux/macOS packaging (AppImage/deb/`.app`) is scaffolded by Wails but not yet release-verified.
+- Only the Windows portable zip is release-verified; NSIS/MSIX and Linux/macOS packages are scaffolded but unverified (see [Packaging](#-packaging)).
 - The cloud channel needs your own OpenAI-compatible endpoint and API key.
 - On Linux/macOS: gaze follow and idle nap are disabled; the `nowqs.screen` plugin is Windows-only; global hotkeys may require accessibility permissions on macOS.
 - Mobile build scaffolding exists but is not a supported target.
-
-## 📝 Note on the name
-
-Formerly `vrm-companion` / `VRM Companion`; renamed to **NowQsVRMCompanion** in v0.49. On first launch the old data directory `%APPDATA%\vrm-companion` is migrated automatically (config, sessions, plugins, skills and models are preserved).
