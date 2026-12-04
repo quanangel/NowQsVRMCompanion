@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -19,7 +20,12 @@ import (
 var assets embed.FS
 
 //go:embed build/windows/icon.ico
-var trayIcon []byte
+var trayIconICO []byte
+
+// Linux StatusNotifier 的 iconToPX 仅解码 PNG（喂 ICO 会转换失败→空白图标），
+// macOS NSImage 同样 PNG 更稳；Windows 保留多尺寸 ICO 保证托盘清晰度。
+//go:embed build/tray.png
+var trayIconPNG []byte
 
 func main() {
 	cfg, err := settings.Load()
@@ -151,6 +157,14 @@ func main() {
 		saveCfg()
 	})
 
+	// Linux GTK4：Wails setTransparent() 为空实现，window 节点保留主题背景色→整窗不透明。
+	// 窗口显示后在主线程注入 display 级 CSS 清背景（transparent_linux.go；其他平台空实现）。
+	if runtime.GOOS == "linux" {
+		win.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
+			application.InvokeSync(applyLinuxTransparentCSS)
+		})
+	}
+
 	// 托盘菜单按当前语言构建；语言切换时经 SetMenu 重建（Wails 支持重设）。
 	buildTrayMenu := func() *application.Menu {
 		m := application.NewMenu()
@@ -200,7 +214,11 @@ func main() {
 	}
 
 	tray := app.SystemTray.New()
-	tray.SetIcon(trayIcon)
+	if runtime.GOOS == "windows" {
+		tray.SetIcon(trayIconICO)
+	} else {
+		tray.SetIcon(trayIconPNG)
+	}
 	tray.SetTooltip(i18n.T("tray.tooltip"))
 	tray.SetMenu(buildTrayMenu())
 	tray.OnDoubleClick(func() {
