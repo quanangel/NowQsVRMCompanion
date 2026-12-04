@@ -11,7 +11,7 @@ info:
   description: "VRM 桌面伴侣：本地/云端 LLM 对话、语音输入输出、技能与插件" # The application description
   copyright: "(c) 2026, NowQs" # Copyright text
   comments: "Desktop companion agent with VRM avatar" # Comments
-  version: "0.53.0" # The application version
+  version: "0.107.0" # The application version
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension
   #                               # If not set and Assets.car exists, defaults to "appicon"
