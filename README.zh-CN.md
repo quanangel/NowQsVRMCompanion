@@ -102,6 +102,8 @@ Linux 下目录为 `~/.config/NowQsVRMCompanion/`；macOS 下为 `~/Library/Appl
 
 先 `wails3 build`，再通过 `wails3 task …` 运行打包任务（装了 go-task 也可直接用 `task …`）。`wails3 task package` 会自动分发到当前平台的打包任务。
 
+> **各平台打包任务须在对应平台上运行。**Linux/macOS 任务使用 Unix shell 命令（`mkdir -p`、`cp` 等），在 Windows 上会失败。Windows 机器上打 Linux 包请用 WSL2（构建依赖装在 WSL 内部）。
+
 ### Windows
 
 | 格式 | 命令 | 产物 | 状态 |

@@ -102,6 +102,8 @@ Language (`Follow system / 中文 / English`) and theme (`Light / Dark`) live in
 
 Build first (`wails3 build`), then run the packaging tasks via `wails3 task …` (plain `task …` also works with go-task installed). `wails3 task package` dispatches to the current platform's packaging task.
 
+> **Run each platform's tasks on that platform.** The Linux/macOS tasks use Unix shell commands (`mkdir -p`, `cp`, …) and fail on Windows. For Linux packaging from a Windows machine, use WSL2 with the build dependencies installed inside it.
+
 ### Windows
 
 | Format | Command | Output | Status |
