@@ -200,8 +200,10 @@ tasks:
     generates:
       - "darwin/icons.icns"
     cmds:
-      # windows/icon.ico 为手工维护的品牌资产（fusion-coral 成品 ico），不再从 appicon.png 生成
-      - wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -iconcomposerinput appicon.icon -macassetdir darwin
+      # windows/icon.ico 为手工维护的品牌资产（fusion-coral 成品 ico），不再从 appicon.png 生成。
+      # -windowsfilename "" 跳过 Windows 图标生成：默认值 build/windows/icon.ico 在 dir:build 下
+      # 会误解析为 build/build/windows/icon.ico（父目录不存在）导致写入失败；新克隆首次构建必现。
+      - wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -iconcomposerinput appicon.icon -macassetdir darwin -windowsfilename ""
 
   dev:frontend:
     summary: Runs the frontend in development mode

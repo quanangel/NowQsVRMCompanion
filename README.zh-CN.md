@@ -126,7 +126,7 @@ wails3 task linux:create:rpm
 wails3 task linux:create:aur
 ```
 
-产物输出到 `bin/`；deb/rpm 元数据在 `build/linux/nfpm/nfpm.yaml`。依赖上文列出的原生构建依赖。尚未发布验证。
+产物输出到 `bin/`；deb/rpm 元数据在 `build/linux/nfpm/nfpm.yaml`。依赖上文列出的原生构建依赖。已在 WSL2 验证构建（deb/rpm/Arch/AppImage 四种均产出）；Linux 桌面安装/运行验证待做。
 
 ### macOS
 
@@ -183,7 +183,7 @@ CI 工作流（`.github/workflows/build.yml`）已备好三平台构建+测试�
 ## 🗺️ 当前限制
 
 - VRMA 动画片段尚未接入（情绪/动作标签驱动基础表情）；音素级口型待做。
-- 仅 Windows 便携版 zip 已发布验证；NSIS/MSIX 与 Linux/macOS 打包脚手架已就绪但未验证（见[打包](#-打包)）。
+- 仅 Windows 便携版 zip 已发布验证。Linux 包已在 WSL2 构建成功（运行验证待做）；NSIS/MSIX 与 macOS 打包脚手架已就绪但未验证（见[打包](#-打包)）。
 - 云端通道需自备 OpenAI 兼容端点与 API Key。
 - Linux/macOS 上：视线跟随与空闲打盹关闭；`nowqs.screen` 插件仅 Windows；macOS 全局热键可能需辅助功能权限。
 - 移动端构建脚手架存在但非支持目标。

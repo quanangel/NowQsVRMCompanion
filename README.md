@@ -126,7 +126,7 @@ wails3 task linux:create:rpm
 wails3 task linux:create:aur
 ```
 
-Outputs land in `bin/`; deb/rpm metadata lives in `build/linux/nfpm/nfpm.yaml`. Requires the native build dependencies listed above. Not yet release-verified.
+Outputs land in `bin/`; deb/rpm metadata lives in `build/linux/nfpm/nfpm.yaml`. Requires the native build dependencies listed above. Build verified in WSL2 (deb/rpm/Arch/AppImage all produced); install/runtime verification on a Linux desktop pending.
 
 ### macOS
 
@@ -183,7 +183,7 @@ Plugins are independent executables (Go / Rust / Node / Python / …) supervised
 ## 🗺️ Current limitations
 
 - VRMA animation clips are not wired yet (expression/motion tags drive basic expressions); phoneme-level lip-sync is pending.
-- Only the Windows portable zip is release-verified; NSIS/MSIX and Linux/macOS packages are scaffolded but unverified (see [Packaging](#-packaging)).
+- Only the Windows portable zip is release-verified. Linux packages build successfully in WSL2 (runtime verification pending); NSIS/MSIX and macOS packages are scaffolded but unverified (see [Packaging](#-packaging)).
 - The cloud channel needs your own OpenAI-compatible endpoint and API key.
 - On Linux/macOS: gaze follow and idle nap are disabled; the `nowqs.screen` plugin is Windows-only; global hotkeys may require accessibility permissions on macOS.
 - Mobile build scaffolding exists but is not a supported target.
