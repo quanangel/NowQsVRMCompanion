@@ -240,6 +240,9 @@ tasks:
       # wails3 模板的 windows/info.json 缺 fixed.product_version 与 0409.FileVersion 字符串键，
       # 重生成后补齐（幂等，从已有 file_version/ProductVersion 派生），保证 exe 版本元数据完整。
       - node ../scripts/complete-win-info.js
+      # 示例插件为 Node.js sidecar：nfpm 补 recommends nodejs（apt 默认随装），
+      # 同样防模板重生成丢失（幂等）。
+      - node ../scripts/complete-linux-nfpm.js
 
   build:server:
     summary: Builds the application in server mode (no GUI, HTTP server only)

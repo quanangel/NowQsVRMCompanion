@@ -5,10 +5,25 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"nowqsvrmcompanion/settings"
 )
+
+func TestEnsureMissingRuntime(t *testing.T) {
+	m := &pluginManifest{}
+	m.Entry.Command = "nowqs-definitely-missing-runtime-xyz"
+	r := &pluginRuntime{dir: t.TempDir(), manifest: m}
+	err := r.ensure()
+	if err == nil {
+		t.Fatal("entry.command 不存在应报错")
+	}
+	// 应命中友好指引（含命令名与 Node.js 安装提示），而非裸 exec 错误串
+	if !strings.Contains(err.Error(), "nowqs-definitely-missing-runtime-xyz") || !strings.Contains(err.Error(), "Node.js") {
+		t.Fatalf("应返回运行时缺失友好指引: %v", err)
+	}
+}
 
 func TestHandlePluginRequestNotifyPermission(t *testing.T) {
 	s := &PluginService{}

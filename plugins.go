@@ -446,6 +446,7 @@ func NewPluginService(app *application.App, cfg *settings.Config, save func(), d
 		dir:     dir,
 		plugins: map[string]*loadedPlugin{},
 	}
+	s.seedBuiltins()
 	s.discover()
 	go s.reapLoop()
 	return s
@@ -1485,6 +1486,11 @@ func (r *pluginRuntime) ensure() error {
 		return err
 	}
 	if err := cmd.Start(); err != nil {
+		// entry.command 不在 PATH（如 Linux 未装 Node.js）：给出可操作的安装指引，
+		// 而非裸 exec 错误串。
+		if errors.Is(err, exec.ErrNotFound) {
+			return i18n.E("err.pluginNoRuntime", r.manifest.Entry.Command)
+		}
 		return i18n.E("err.pluginStart", err)
 	}
 

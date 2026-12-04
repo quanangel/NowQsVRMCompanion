@@ -78,3 +78,7 @@ scripts:
 #   - not-foo
 #   - not-bar
 # changelog: "changelog.yaml"
+
+# 示例插件为 Node.js sidecar；recommends 让 apt 默认随装（宿主本身非硬依赖）
+recommends:
+  - nodejs

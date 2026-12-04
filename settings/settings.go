@@ -103,6 +103,24 @@ type PluginSettings struct {
 	// ActionShortcuts 记录插件声明的动作快捷键（pluginID → actionID → 加速键）。
 	// 键存在=用户覆盖（空串=解绑），不存在=用 manifest 声明的默认值。
 	ActionShortcuts map[string]map[string]string `json:"actionShortcuts"`
+	// Seeded 已播种的内置示例插件，避免删除后反复恢复（与技能 Seeded 同模式）。
+	Seeded []string `json:"seeded"`
+}
+
+func (p *PluginSettings) IsSeeded(id string) bool {
+	for _, v := range p.Seeded {
+		if v == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *PluginSettings) SetSeeded(id string) {
+	if p.IsSeeded(id) {
+		return
+	}
+	p.Seeded = append(p.Seeded, id)
 }
 
 func (p *PluginSettings) IsDisabled(id string) bool {

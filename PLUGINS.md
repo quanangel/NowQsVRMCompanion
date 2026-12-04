@@ -77,6 +77,7 @@ rl.on('line', (line) => {
 - `<id>` 必须与 manifest 的 `id` 一致，仅允许 `[A-Za-z0-9._-]`
 - `entry.command` 可以是任意可执行文件路径（相对插件目录）或系统命令（如 `node`/`python`）
 - `entry.args` 是传给命令的参数
+- **运行时须已安装且在 PATH 中**：内置示例插件均为 Node.js sidecar（`entry.command=node`），未装 Node.js 时调用会报「找不到命令 node…」并附安装指引（Ubuntu/Debian：`sudo apt install nodejs`；deb 包已 recommends nodejs，apt 默认随装）。示例插件随应用首次运行自动播种到用户插件目录（删除后不自动恢复）
 
 ---
 

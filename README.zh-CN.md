@@ -34,7 +34,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 - **中英双语界面**——前端、Go 宿主、托盘、插件宿主消息与插件清单全部中/英活刷新（默认跟随系统）；浅色/深色主题。
 - **插件生态**——进程外 sidecar，*任意语言* 编写，stdio 上 NDJSON JSON-RPC：命令、工具栏按钮、配置 schema（secret 加密落盘）、事件钩子、插件专属全局快捷键、LLM 工具、沙箱 UI 面板；清单双语；可选 `platforms` 平台门禁；zip 安装带 zip-slip 防护。见 [PLUGINS.md](PLUGINS.md)。
 - **技能**——纯文本 `SKILL.md` 剧本按需注入提示词；内置 `find-skills`、`image-prompt`、`web-search`、`notes-todo`。见 [SKILLS.md](SKILLS.md)。
-- **内置示例插件**——截屏/贴图/离线识字/屏幕翻译/录屏+编辑器（`nowqs.screen`，仅 Windows）、Markdown 便签/待办/定时提醒（`nowqs.notes`）、最小回声演示（`demo.echo`）。
+- **内置示例插件**——截屏/贴图/离线识字/屏幕翻译/录屏+编辑器（`nowqs.screen`，仅 Windows）、Markdown 便签/待办/定时提醒（`nowqs.notes`）、最小回声演示（`demo.echo`）。首次运行自动播种到用户插件目录；示例为 Node.js sidecar，需先安装 Node.js（deb 包 recommends 声明，apt 默认随装）。
 - **多窗口与热键**——对话、设置、命令面板、翻译窗、剪贴板翻译、插件面板与管理窗，全部有全局热键直达。
 - **隐私设计**——API Key 加密落盘（Windows DPAPI；Linux/macOS 用 AES-256-GCM + 每用户 `0600` 密钥文件）；插件权限显式声明；录屏击键浮显覆盖层只读、绝不写盘。
 

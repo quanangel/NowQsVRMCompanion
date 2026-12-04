@@ -1,13 +1,18 @@
 // nowqs.notes — 便签 / 待办 / 提醒 sidecar（NDJSON RPC，apiVersion 1）
-// 数据：%APPDATA%\NowQsVRMCompanion\plugin-data\nowqs.notes\data.json
+// 数据：<用户配置目录>/NowQsVRMCompanion/plugin-data/nowqs.notes/data.json
+// （配置目录随宿主 os.UserConfigDir()：Win %APPDATA% / mac ~/Library/Application Support / Linux XDG_CONFIG_HOME||~/.config）
 // 提醒到点经宿主 notify 推送（toast + 对话 + 可选朗读）；keepAlive 保证进程不被空闲回收。
 const readline = require('readline')
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
 
+const CONFIG_BASE = process.env.APPDATA ||
+  (process.platform === 'darwin'
+    ? path.join(os.homedir(), 'Library', 'Application Support')
+    : process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'))
 const DATA_DIR = path.join(
-  process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
+  CONFIG_BASE,
   'NowQsVRMCompanion', 'plugin-data', 'nowqs.notes',
 )
 const DATA_FILE = path.join(DATA_DIR, 'data.json')

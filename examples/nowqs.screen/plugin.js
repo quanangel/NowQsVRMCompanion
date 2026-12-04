@@ -1,5 +1,6 @@
 // nowqs.screen — 截屏 / 屏幕贴图 / 识字 / 屏幕翻译 / 录屏 / 以图搜图 sidecar（NDJSON RPC，apiVersion 1）
-// 数据：%APPDATA%\NowQsVRMCompanion\plugin-data\nowqs.screen\{data.json, shots\, recordings\, bin\}
+// 数据：<用户配置目录>/NowQsVRMCompanion/plugin-data/nowqs.screen/{data.json, shots/, recordings/, bin/}
+// （配置目录随宿主 os.UserConfigDir()：Win %APPDATA% / mac ~/Library/Application Support / Linux XDG_CONFIG_HOME||~/.config；本插件仅 Windows 生效）
 // 截屏组件：cs\ScreenCap.cs 首次使用时经系统自带 csc.exe 编译为 bin\screencap.exe
 // （WinForms 选区覆盖层 + GDI+ 捕获 + Windows 离线 OCR；物理像素坐标，DPI 感知；大图自动转 JPEG）。
 // 截屏完成经宿主 open 主动贴窗口（autoPin），notify 仅气泡不进对话。
@@ -13,8 +14,12 @@ const os = require('os')
 const http = require('http')
 const { spawn, spawnSync } = require('child_process')
 
+const CONFIG_BASE = process.env.APPDATA ||
+  (process.platform === 'darwin'
+    ? path.join(os.homedir(), 'Library', 'Application Support')
+    : process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'))
 const DATA_DIR = path.join(
-  process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
+  CONFIG_BASE,
   'NowQsVRMCompanion', 'plugin-data', 'nowqs.screen',
 )
 const SHOTS_DIR = path.join(DATA_DIR, 'shots')
