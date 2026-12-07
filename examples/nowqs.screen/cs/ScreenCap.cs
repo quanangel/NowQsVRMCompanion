@@ -13,7 +13,7 @@
 //   copytext <textFilePath>         UTF-8 text file -> clipboard (STA, retries)
 //   saveas <imagePath>              SaveFileDialog + copy
 //   ocr <imagePath>                 Windows offline OCR -> {lang,text}
-// All coordinates are physical pixels (SetProcessDPIAware first).
+// All coordinates are physical pixels (Per-Monitor V2 DPI awareness first; mixed-DPI multi-monitor safe).
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -33,6 +33,8 @@ static class ScreenCap
     static string M(string zh, string en) { return Lang == "en" ? en : zh; }
 
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+    [DllImport("shcore.dll")] static extern int SetProcessDpiAwareness(int awareness);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
 
@@ -47,10 +49,10 @@ static class ScreenCap
     {
         try
         {
+            EnableDpiAwareness(); // 先于任何窗口/DPI 查询：混合 DPI 多显示器下坐标统一物理像素
             // stdout 固定 UTF-8（Node 侧按 utf8 读；重定向时默认随系统代码页会乱码）。
             // winexe 无控制台，设 Console.OutputEncoding 会抛句柄无效，故直接包装输出流。
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true });
-            SetProcessDPIAware();
             if (args.Length < 1) return Err("missing subcommand");
             switch (args[0])
             {
@@ -91,6 +93,18 @@ static class ScreenCap
             }
         }
         catch (Exception e) { Console.Error.WriteLine(e.ToString()); return Err(e.Message); }
+    }
+
+    // 混合 DPI 多显示器修复（记录 123）：SetProcessDPIAware 仅 System-DPI-aware——缩放与主屏不同的副屏上，
+    // DWM 会虚拟化坐标（VirtualScreen/Screen.Bounds/窗口定位/鼠标消息按主屏比例换算），而 GetCursorPos/
+    // CopyFromScreen 恒为物理像素 → 副屏选区信息框分辨率与捕获区域按缩放比偏差（如主屏 150% 副屏 100% 时虚增 1.5 倍）。
+    // 升级 Per-Monitor V2（Win10 1703+，上下文 -4）后全链路物理像素；旧系统逐级回退 Per-Monitor（Win8.1 shcore）→ System。
+    // 须在任何窗口创建/DPI 查询前调用；导出缺失时 JIT 抛 EntryPointNotFoundException，try/catch 降级。
+    static void EnableDpiAwareness()
+    {
+        try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch { /* Win10 1703 以下无此导出 */ }
+        try { if (SetProcessDpiAwareness(2) == 0) return; } catch { /* Win8 以下无 shcore */ }
+        SetProcessDPIAware();
     }
 
     static string JEsc(string s)
