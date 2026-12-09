@@ -92,6 +92,7 @@
     border-radius: 6px; color: #dfe5f2; font-size: 13px; line-height: 1; }
   #sel-toolbar button:hover { background: rgba(255,255,255,.12); }
   #sel-toolbar button.on { background: #6a7bff; color: #fff; }
+  #sel-toolbar button svg { display: block; }
   #sel-toolbar .swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,.5); }
   #sel-toolbar .sep { height: 1px; background: rgba(255,255,255,.16); margin: 2px 0; }
   .sel-pop { position: absolute; display: flex; gap: 6px; padding: 8px; background: rgba(24,28,44,.95);
@@ -872,9 +873,28 @@ const SEL_WIDTHS = [2, 4, 8]
 const SEL_RADIUS = [0, 6, 12, 24]
 const SEL_FEATHER = [0, 4, 8, 16]
 const SEL_TOOLS = [
-  ['✥', '移动', 'Move'], ['▭', '矩形', 'Rectangle'], ['◯', '椭圆', 'Ellipse'], ['↗', '箭头', 'Arrow'],
-  ['✎', '画笔', 'Pen'], ['T', '文字', 'Text'], ['▦', '马赛克', 'Mosaic'], ['⌖', '取色器', 'Picker'], ['≋', '模糊', 'Blur'],
+  ['移动', 'Move'], ['矩形', 'Rectangle'], ['椭圆', 'Ellipse'], ['箭头', 'Arrow'],
+  ['画笔', 'Pen'], ['文字', 'Text'], ['马赛克', 'Mosaic'], ['取色器', 'Picker'], ['模糊', 'Blur'],
 ]
+// 记录 140：实机字体缺 Unicode 符号字形（豆腐块）→工具栏图标改内联 SVG（不依赖字体）
+const selSvg = (inner) => '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">' + inner + '</svg>'
+const SEL_ICONS = [
+  selSvg('<path d="M8 1.5v13M1.5 8h13M8 1.5L6.2 3.3M8 1.5l1.8 1.8M8 14.5l-1.8-1.8M8 14.5l1.8-1.8M1.5 8l1.8-1.8M1.5 8l1.8 1.8M14.5 8l-1.8-1.8M14.5 8l-1.8 1.8"/>'),
+  selSvg('<rect x="2" y="3.5" width="12" height="9" rx="1"/>'),
+  selSvg('<ellipse cx="8" cy="8" rx="6" ry="4.5"/>'),
+  selSvg('<path d="M3 13L13 3M13 3H8.5M13 3v4.5"/>'),
+  selSvg('<path d="M3 13l.8-2.8 7-7 2 2-7 7L3 13zM9.8 4.2l2 2"/>'),
+  selSvg('<path d="M4 3h8M8 3v10M6 13h4"/>'),
+  selSvg('<rect x="2" y="2" width="5" height="5" fill="currentColor" stroke="none"/><rect x="9" y="9" width="5" height="5" fill="currentColor" stroke="none"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/>'),
+  selSvg('<path d="M10.5 1.5l4 4-2 2-4-4 2-2zM8.5 5.5l-5.5 5.5-1 3 3-1 5.5-5.5"/>'),
+  selSvg('<path d="M2 4.5h12"/><path d="M2 8h12" stroke-opacity=".6"/><path d="M2 11.5h12" stroke-opacity=".3"/>'),
+]
+const SEL_ICON_AUX = {
+  width: selSvg('<path d="M2 4h12" stroke-width="1"/><path d="M2 8h12" stroke-width="2"/><path d="M2 12h12" stroke-width="3"/>'),
+  radius: selSvg('<path d="M3 13V8a5 5 0 0 1 5-5h5"/>'),
+  feather: selSvg('<path d="M3 3h10"/><path d="M3 6h10" stroke-opacity=".7"/><path d="M3 9h10" stroke-opacity=".4"/><path d="M3 12h10" stroke-opacity=".15"/>'),
+  undo: selSvg('<path d="M4 6h6a4 4 0 0 1 0 8H7M4 6l3-3M4 6l3 3"/>'),
+}
 const HANDLE_CURSOR = ['nwse-resize', 'ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize', 'ew-resize']
 let tool = 0, colorIdx = 0, widthIdx = 1, radiusIdx = 0, featherIdx = 0
 let annos = [], drawing = null, moveDrag = null, resizeDrag = null
@@ -952,16 +972,16 @@ function togglePop(name) { const p = $('sel-pop-' + name); const wasHidden = p.h
 function refreshToolbar() { const tb = $('sel-toolbar'); tb.querySelectorAll('button[data-tool]').forEach(b => b.classList.toggle('on', Number(b.dataset.tool) === tool)); const sw = tb.querySelector('#sel-tb-color .swatch'); if (sw) sw.style.background = curColor() }
 function layoutToolbar() { const tb = $('sel-toolbar'); if (!selRect || !selImg) { tb.hidden = true; hidePops(); return } tb.hidden = false; const c = selClient(selRect.x + selRect.w, selRect.y); const tw = tb.offsetWidth || 40, th = tb.offsetHeight || 300; let L = c.x + 8, T = c.y; if (L + tw > innerWidth - 8) L = selClient(selRect.x, selRect.y).x - tw - 8; if (L < 8) L = 8; if (T + th > innerHeight - 8) T = Math.max(8, innerHeight - th - 8); tb.style.left = L + 'px'; tb.style.top = T + 'px' }
 function initToolbar() { const tb = $('sel-toolbar'); tb.innerHTML = ''
-  SEL_TOOLS.forEach((t, i) => { const b = document.createElement('button'); b.textContent = t[0]; b.title = tr(t[1], t[2]); b.dataset.tool = i; b.onclick = () => { tool = i; hidePops(); refreshToolbar(); selDraw() }; tb.appendChild(b) })
+  SEL_TOOLS.forEach((t, i) => { const b = document.createElement('button'); b.innerHTML = SEL_ICONS[i]; b.title = tr(t[0], t[1]); b.dataset.tool = i; b.onclick = () => { tool = i; hidePops(); refreshToolbar(); selDraw() }; tb.appendChild(b) })
   const sep = () => { const d = document.createElement('div'); d.className = 'sep'; tb.appendChild(d) }
   sep()
   const mk = (id, title, html, pop) => { const b = document.createElement('button'); b.id = id; b.title = title; if (html) b.innerHTML = html; else b.textContent = title; b.onclick = (e) => { e.stopPropagation(); togglePop(pop) }; tb.appendChild(b) }
   mk('sel-tb-color', tr('颜色', 'Color'), '<span class="swatch"></span>', 'color')
-  mk('sel-tb-width', tr('线宽', 'Width'), '≡', 'width')
-  mk('sel-tb-radius', tr('圆角', 'Radius'), '◜', 'radius')
-  mk('sel-tb-feather', tr('羽化', 'Feather'), '≈', 'feather')
+  mk('sel-tb-width', tr('线宽', 'Width'), SEL_ICON_AUX.width, 'width')
+  mk('sel-tb-radius', tr('圆角', 'Radius'), SEL_ICON_AUX.radius, 'radius')
+  mk('sel-tb-feather', tr('羽化', 'Feather'), SEL_ICON_AUX.feather, 'feather')
   sep()
-  const ub = document.createElement('button'); ub.textContent = '⎌'; ub.title = tr('撤销 Ctrl+Z', 'Undo Ctrl+Z'); ub.onclick = () => { annos.pop(); selDraw() }; tb.appendChild(ub)
+  const ub = document.createElement('button'); ub.innerHTML = SEL_ICON_AUX.undo; ub.title = tr('撤销 Ctrl+Z', 'Undo Ctrl+Z'); ub.onclick = () => { annos.pop(); selDraw() }; tb.appendChild(ub)
   refreshToolbar() }
 function evalAdj(cur, s) { s = (s || '').trim(); if (!s) return cur; const m = s.match(/^([+\-*/])\s*(.+)$/); if (m) { const v = parseFloat(m[2]); if (isNaN(v)) return cur; return m[1] === '+' ? cur + v : m[1] === '-' ? cur - v : m[1] === '*' ? cur * v : (v ? cur / v : cur) } if (!/^[\d+\-*/(). ]+$/.test(s)) return cur; try { const v = Function('return (' + s + ')')(); return typeof v === 'number' && isFinite(v) ? v : cur } catch { return cur } }
 function openF2() { const f = $('sel-f2'); $('sel-f2-x').value = selRect.x; $('sel-f2-y').value = selRect.y; $('sel-f2-w').value = selRect.w; $('sel-f2-h').value = selRect.h; f.hidden = false; const c = selClient(selRect.x, selRect.y); f.style.left = Math.max(8, c.x) + 'px'; f.style.top = Math.max(8, c.y - 40) + 'px'; $('sel-f2-x').focus() }
