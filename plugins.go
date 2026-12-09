@@ -1326,7 +1326,9 @@ func (s *PluginService) DispatchStartup() {
 }
 
 // ReadPanelHTML 返回插件面板页面内容（供沙箱 iframe 的 srcdoc 使用，单文件 HTML）。
-func (s *PluginService) ReadPanelHTML(id string) (string, error) {
+func (s *PluginService) ReadPanelHTML(id string) (html string, err error) {
+	// 记录 136：黑屏取证链——srcdoc 供给环节落 app.log（与窗口 load/ui 日志对照判链断点）
+	defer func() { log.Printf("ReadPanelHTML plugin=%s bytes=%d err=%v", id, len(html), err) }()
 	s.mu.Lock()
 	pl, ok := s.plugins[id]
 	var entry string

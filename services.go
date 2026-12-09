@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -699,6 +700,7 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 	bounds := PluginPageBounds{}
 	// 记录 134：Wayland 判定不能只看 WAYLAND_DISPLAY（SSH/systemd 拉起可能缺它，GDK 仍探 socket）。
 	wayland := os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("XDG_SESSION_TYPE") == "wayland"
+	log.Printf("ShowPluginPage plugin=%s page=%s fullscreen=%v wayland=%v", pluginID, page, fullscreen, wayland)
 	if pluginID == "" || page == "" || s.app == nil {
 		return bounds
 	}
@@ -767,8 +769,24 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 			// 会触发 Wayland swapchain 重建（实机 VK_SUBOPTIMAL 整窗黑）；创建期落位无重建。
 			opts.StartState = application.WindowStateFullscreen
 		}
+		if fullscreen && runtime.GOOS == "linux" {
+			// 记录 136：实锤黑屏根因＝WebKitGTK 透明底＋Wayland 加速合成整窗黑死
+			// （页面 JS 完全不运行：ui 日志零行、Esc 无绑定、busy 卡死）；最小 harness
+			// 全红恰因其 webview 默认不透明底，从未复现透明配置。选区覆盖层整幅铺
+			// 冻结帧本无需透明→Linux 全屏子页改不透明深底；Windows/Mac 保持透明无回归。
+			opts.BackgroundType = application.BackgroundTypeSolid
+			opts.BackgroundColour = application.RGBA{Red: 14, Green: 17, Blue: 26, Alpha: 255}
+		}
 		win = s.app.Window.NewWithOptions(opts)
 		s.pluginPages[key] = win
+		// 记录 136：黑屏取证链——宿主页 load/show 事件落 app.log，与插件 ui 日志
+		// （capture-debug.log）对照判「webview→宿主前端→srcdoc iframe」链断点。
+		win.OnWindowEvent(events.Linux.WindowLoadFinished, func(*application.WindowEvent) {
+			log.Printf("pluginpage load finished key=%s", key)
+		})
+		win.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
+			log.Printf("pluginpage show key=%s", key)
+		})
 	}
 	s.mu.Unlock()
 	win.Show()
