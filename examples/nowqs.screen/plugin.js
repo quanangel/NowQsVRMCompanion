@@ -27,8 +27,9 @@ const REC_DIR = path.join(DATA_DIR, 'recordings')
 const BIN_DIR = path.join(DATA_DIR, 'bin')
 const EXE = path.join(BIN_DIR, 'screencap.exe')
 const CS_SRC = path.join(__dirname, 'cs', 'ScreenCap.cs')
-// 记录 127：Linux 移植——原生 C# 组件仅 Windows；Linux 走 ffmpeg/x11grab、GNOME Shell
-// dbus（Wayland）、grim、tesseract、xclip/wl-copy、xdg-open，选区覆盖层走宿主全屏子页。
+// 记录 127：Linux 移植——原生 C# 组件仅 Windows；Linux X11 走 ffmpeg/x11grab，
+// Wayland 走 xdg-desktop-portal Screenshot（记录 133：GNOME 41+ 旧 dbus AccessDenied），
+// GNOME dbus/grim 兜底，tesseract、xclip/wl-copy、xdg-open，选区覆盖层走宿主全屏子页。
 const IS_WIN = process.platform === 'win32'
 const IS_LINUX = process.platform === 'linux'
 const IS_WAYLAND = IS_LINUX && !!(process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland')
@@ -280,7 +281,54 @@ function linuxCursorMonitor() {
   return mons.find((m) => m.primary) || mons[0]
 }
 
-// 整屏冻结帧：X11=ffmpeg x11grab 单帧；Wayland=GNOME Shell dbus 优先、grim（wlroots）兜底。
+// 记录 133：xdg-desktop-portal Screenshot（非交互静默整屏）。GNOME 41+（实测 50.1）旧
+// org.gnome.Shell.Screenshot 一律 AccessDenied，portal 是唯一通用路径（GNOME/KDE/wlroots）。
+// Request/Response 异步信号须先订阅后调用，用 python3-gi（GNOME 桌面基础组件）一次性助手；
+// portal 原图落 ~/Pictures，复制后删原件防堆积。python3/gi 缺失时回退旧 dbus/grim。
+const PORTAL_SHOT_PY = `
+import sys, os, shutil, urllib.parse
+import gi
+gi.require_version('Gio', '2.0')
+gi.require_version('GLib', '2.0')
+from gi.repository import Gio, GLib
+out = sys.argv[1]
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+loop = GLib.MainLoop()
+result = {'code': -1, 'uri': ''}
+def on_response(conn, sender, path, iface, signal, params, user_data):
+    code, results = params.unpack()
+    result['code'] = code
+    result['uri'] = results.get('uri', '')
+    loop.quit()
+bus.signal_subscribe('org.freedesktop.portal.Desktop', 'org.freedesktop.portal.Request',
+                     'Response', None, None, 0, on_response, None)
+opts = {'handle_token': GLib.Variant('s', 'nqc%d' % os.getpid()),
+        'interactive': GLib.Variant('b', False),
+        'modal': GLib.Variant('b', False)}
+bus.call_sync('org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop',
+              'org.freedesktop.portal.Screenshot', 'Screenshot',
+              GLib.Variant('(sa{sv})', ('', opts)), None, 0, 15000, None)
+def on_timeout():
+    loop.quit()
+    return False
+GLib.timeout_add_seconds(15, on_timeout)
+loop.run()
+if result['code'] != 0 or not result['uri'].startswith('file://'):
+    sys.stderr.write('portal failed code=%s uri=%s\\n' % (result['code'], result['uri']))
+    sys.exit(1)
+src = urllib.parse.unquote(result['uri'][7:])
+shutil.copy(src, out)
+try:
+    os.unlink(src)
+except OSError:
+    pass
+`
+function linuxPortalShot(outPath) {
+  const r = shSync('python3', ['-c', PORTAL_SHOT_PY, outPath], { timeout: 25000 })
+  return r.status === 0 && fs.existsSync(outPath)
+}
+
+// 整屏冻结帧：X11=ffmpeg x11grab 单帧；Wayland=portal 优先、旧 GNOME dbus/grim（wlroots）兜底。
 function linuxGrabFull(outPath, mon) {
   if (!IS_WAYLAND) {
     if (!mon) throw new Error(tr('未检测到 X11 显示器（xrandr 失败；Wayland 会话请确认 WAYLAND_DISPLAY）', 'No X11 monitor detected (xrandr failed; on Wayland check WAYLAND_DISPLAY)'))
@@ -288,6 +336,10 @@ function linuxGrabFull(outPath, mon) {
     const r = shSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'x11grab', '-video_size', mon.w + 'x' + mon.h, '-framerate', '1', '-i', disp + '+' + mon.x + ',' + mon.y, '-frames:v', '1', '-y', outPath], { timeout: 20000 })
     if (r.status !== 0 || !fs.existsSync(outPath)) throw new Error(tr('截屏失败（ffmpeg x11grab，需 ffmpeg 在 PATH）：', 'Capture failed (ffmpeg x11grab; ffmpeg must be in PATH): ') + String(r.stderr || r.error || '').slice(-200))
     return { x: mon.x, y: mon.y, w: mon.w, h: mon.h, scale: 1 }
+  }
+  if (linuxPortalShot(outPath)) {
+    const sz = probeSize(outPath) || { w: 0, h: 0 }
+    return { x: 0, y: 0, w: sz.w, h: sz.h, scale: 1 }
   }
   const g = shSync('gdbus', ['call', '--session', '--dest', 'org.gnome.Shell.Screenshot', '--object-path', '/org/gnome/Shell/Screenshot', '--method', 'org.gnome.Shell.Screenshot.Screenshot', 'false', 'false', outPath], { timeout: 20000 })
   if (g.status === 0 && fs.existsSync(outPath)) {
@@ -299,7 +351,7 @@ function linuxGrabFull(outPath, mon) {
     const sz = probeSize(outPath) || { w: 0, h: 0 }
     return { x: 0, y: 0, w: sz.w, h: sz.h, scale: 1 }
   }
-  throw new Error(tr('Wayland 截屏需要 GNOME（gdbus）或 wlroots（grim）', 'Wayland capture requires GNOME (gdbus) or wlroots (grim)'))
+  throw new Error(tr('Wayland 截屏需要 xdg-desktop-portal（python3-gi）、GNOME（gdbus）或 wlroots（grim）', 'Wayland capture requires xdg-desktop-portal (python3-gi), GNOME (gdbus) or wlroots (grim)'))
 }
 
 function linuxCopyImage(file) {
@@ -465,13 +517,22 @@ function listVideoDevices() {
   return names
 }
 
-// 摄像头实际输出尺寸（登记用）；ffprobe 缺失时保留请求值。
+// 摄像头实际输出尺寸（登记用）；ffprobe 缺失时回退纯 Node 解析 PNG IHDR（记录 133）。
 function probeSize(file) {
   try {
     const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8', timeout: 5000, windowsHide: true })
     const m = String(r.stdout || '').trim().match(/(\d+)[,\s]+(\d+)/)
     if (m) return { w: Number(m[1]), h: Number(m[2]) }
   } catch { /* ffprobe 不可用 */ }
+  try {
+    const fd = fs.openSync(file, 'r')
+    const buf = Buffer.alloc(24)
+    fs.readSync(fd, buf, 0, 24, 0)
+    fs.closeSync(fd)
+    if (buf.readUInt32BE(0) === 0x89504e47 && buf.toString('ascii', 12, 16) === 'IHDR') {
+      return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) }
+    }
+  } catch { /* 非 PNG 或不可读 */ }
   return null
 }
 
@@ -1258,10 +1319,11 @@ function captureFlow(mode, after, verb, annotate, dir) {
 }
 
 // ---------- Linux 选区覆盖层（记录 127：宿主全屏无标题栏子页 + web canvas） ----------
-// 流程：captureFlow(region) → open select 页（fullscreen/chrome=false）→ 页 invoke
-// screen_select_frame 取冻结帧 → 拖拽选区 → 页内 canvas 裁剪 → invoke screen_select_done
-// 回传 base64 落盘登记 → 页自行 close；Esc/右键 → screen_select_cancel。标注编辑待记录 128。
-let pendingSelect = null // {id, outPath, after, framePath}
+// 流程：captureFlow(region) → 先抓冻结帧（记录 133，防覆盖层入镜）→ open select 页
+// （fullscreen/chrome=false）→ 页 invoke screen_select_frame 读回预抓帧 → 拖拽选区 →
+// 页内 canvas 裁剪 → invoke screen_select_done 回传 base64 落盘登记 → 页自行 close；
+// Esc/右键 → screen_select_cancel。标注编辑待移植。
+let pendingSelect = null // {id, outPath, after, frame:{x,y,w,h,scale}}
 const SEL_FRAME = path.join(BIN_DIR, 'select-frame.png')
 
 function linuxCaptureFlow(mode, after, verb, dir) {
@@ -1285,6 +1347,16 @@ function linuxCaptureFlow(mode, after, verb, dir) {
   }
   const pid = 'p' + state.seq
   pendingSelect = { id: pid, outPath, after }
+  // 记录 133：先抓冻结帧再开覆盖层——否则 portal/x11grab 会把覆盖层自身拍进帧里（黑屏）；
+  // 对齐 Windows「先冻结后选区」语义，覆盖层打开即有帧。抓取失败释放 busy 直接报错。
+  try {
+    fs.mkdirSync(BIN_DIR, { recursive: true })
+    pendingSelect.frame = linuxGrabFull(SEL_FRAME, IS_WAYLAND ? null : linuxCursorMonitor())
+  } catch (e) {
+    pendingSelect = null
+    busy = false
+    throw e
+  }
   hostCall('open', { page: 'select', kind: 'cap', id: pid, title: tr('选区截屏', 'Select region'), chrome: false, fullscreen: true }, 15000)
     .catch((e) => {
       if (pendingSelect && pendingSelect.id === pid) {
@@ -1303,11 +1375,12 @@ function clearSelFrame() { try { fs.unlinkSync(SEL_FRAME) } catch { /* 已不存
 const handlers = {
   // Linux 选区页内部协议命令（manifest hidden，不进面板/LLM 工具）
   screen_select_frame() {
-    if (!pendingSelect) throw new Error(tr('没有进行中的选区', 'No selection in progress'))
-    fs.mkdirSync(BIN_DIR, { recursive: true })
-    const m = linuxGrabFull(SEL_FRAME, IS_WAYLAND ? null : linuxCursorMonitor())
+    const p = pendingSelect
+    if (!p) throw new Error(tr('没有进行中的选区', 'No selection in progress'))
+    // 记录 133：冻结帧已在覆盖层打开前抓好（linuxCaptureFlow），此处仅读回，不再现场捕获
+    if (!p.frame || !fs.existsSync(SEL_FRAME)) throw new Error(tr('冻结帧缺失，请取消后重试', 'Frozen frame missing; cancel and retry'))
     const data = fs.readFileSync(SEL_FRAME).toString('base64')
-    return JSON.stringify({ x: m.x, y: m.y, w: m.w, h: m.h, data })
+    return JSON.stringify({ x: p.frame.x, y: p.frame.y, w: p.frame.w, h: p.frame.h, data })
   },
 
   screen_select_done(a) {
