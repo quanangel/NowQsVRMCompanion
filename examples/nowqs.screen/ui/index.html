@@ -85,20 +85,25 @@
     border-radius: 999px; border: 1px solid rgba(255,255,255,.18); pointer-events: none; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
   /* 记录 139：标注编辑器（对齐 Windows ScreenCap）——竖排工具栏/弹层/放大镜/F2/文字输入 */
-  #sel-toolbar { position: absolute; display: flex; flex-direction: column; gap: 4px; padding: 6px;
+  /* 记录 142：全局 button 浅底（light 主题 rgba(255,255,255,.85)）会盖掉工具栏深色底→
+     白图标白底不可见；工具栏/弹层按钮必须显式透明底＋去边框，并放大按钮/图标 */
+  #sel-toolbar { position: absolute; display: flex; flex-direction: column; gap: 5px; padding: 8px;
     background: rgba(24,28,44,.92); border: 1px solid rgba(255,255,255,.16); border-radius: 10px;
     box-shadow: 0 6px 20px rgba(0,0,0,.4); z-index: 5; }
-  #sel-toolbar button { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center;
-    border-radius: 6px; color: #dfe5f2; font-size: 13px; line-height: 1; }
-  #sel-toolbar button:hover { background: rgba(255,255,255,.12); }
+  #sel-toolbar button { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
+    background: transparent; border: none; padding: 0;
+    border-radius: 7px; color: #e8ecf6; font-size: 13px; line-height: 1; }
+  #sel-toolbar button:hover { background: rgba(255,255,255,.14); }
   #sel-toolbar button.on { background: #6a7bff; color: #fff; }
-  #sel-toolbar button svg { display: block; }
+  #sel-toolbar button svg { display: block; width: 20px; height: 20px; }
   #sel-toolbar .swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,.5); }
   #sel-toolbar .sep { height: 1px; background: rgba(255,255,255,.16); margin: 2px 0; }
   .sel-pop { position: absolute; display: flex; gap: 6px; padding: 8px; background: rgba(24,28,44,.95);
     border: 1px solid rgba(255,255,255,.16); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.4); z-index: 6; }
-  .sel-pop button { min-width: 24px; height: 24px; padding: 0 6px; border-radius: 6px; color: #dfe5f2; font-size: 12px;
+  .sel-pop button { min-width: 26px; height: 26px; padding: 0 6px; border-radius: 6px; color: #e8ecf6; font-size: 12px;
+    background: transparent; border: none;
     display: flex; align-items: center; justify-content: center; }
+  .sel-pop button:hover { background: rgba(255,255,255,.14); }
   .sel-pop button.on { outline: 2px solid #6a7bff; }
   .sel-pop .swatch { width: 18px; height: 18px; border-radius: 4px; border: 1px solid rgba(255,255,255,.5); }
   #sel-mag { position: absolute; z-index: 7; pointer-events: none; background: rgba(14,17,26,.9);
