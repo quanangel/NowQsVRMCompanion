@@ -32,6 +32,9 @@ func main() {
 	// 记录 135：曾默认 GSK_RENDERER=gl / WEBKIT_DISABLE_DMABUF_RENDERER=1 绕全屏黑屏，
 	// 实机复测无效（gl 另致 Intel+NVIDIA 双显卡机 MESA DRI2 失败）→回滚随系统默认；
 	// 黑屏改由创建期全屏（services.go StartState）+ 选区 canvas opacity 破 opaque region 治。
+	// 记录 138：远程黑取证闭环＝RustDesk 客户端捕获缺陷（本机 VAAPI/dmabuf 硬件栈坏，
+	// Intel+NVIDIA 无驱动，其 hwcodec 日志实锤）；本地/portal 单发/mutter 持续录屏三路径
+	// 合成均正常（24 变体 harness 全红）。dmabuf 禁用实验无效→回滚，app 无 bug（DEVELOPMENT 138）。
 	// 记录 131：双击启动无终端，崩溃/退出无从取证→落盘 app.log（applog.go）；
 	// linux 另把原生 stdout/stderr 重定向入日志（GTK/WebKit 崩溃输出可取证）。
 	if f := setupAppLog(); f != nil {
