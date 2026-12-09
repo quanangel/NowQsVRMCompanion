@@ -29,6 +29,10 @@ var trayIconICO []byte
 var trayIconPNG []byte
 
 func main() {
+	// mac 真机排障标记：终端运行时可见，确证跑的是含透明修复的构建（记录 126）。
+	if runtime.GOOS == "darwin" {
+		log.Printf("nowqs build-126 mac-transparent-fix (Mac.Backdrop=transparent + private_mac_apis)")
+	}
 	cfg, err := settings.Load()
 	if err != nil {
 		log.Printf("load config failed, using defaults: %v", err)
@@ -147,6 +151,9 @@ func main() {
 	if cfg.UI.ClickThrough {
 		win.SetIgnoreMouseEvents(true)
 	}
+
+	// 记录 126：mac 真机白底排障——运行时诊断+强制透明（其他平台空实现）。
+	hookMacTransparency(win)
 
 	if cfg.Window.X != 0 || cfg.Window.Y != 0 {
 		win.SetPosition(cfg.Window.X, cfg.Window.Y)
