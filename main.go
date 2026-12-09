@@ -24,6 +24,7 @@ var trayIconICO []byte
 
 // Linux StatusNotifier 的 iconToPX 仅解码 PNG（喂 ICO 会转换失败→空白图标），
 // macOS NSImage 同样 PNG 更稳；Windows 保留多尺寸 ICO 保证托盘清晰度。
+//
 //go:embed build/tray.png
 var trayIconPNG []byte
 
@@ -137,6 +138,9 @@ func main() {
 			DisableFramelessWindowDecorations: true,
 			WindowDidMoveDebounceMS:           400,
 		},
+		// macOS：darwin 后端忽略 BackgroundType，透明须显式 Mac.Backdrop；
+		// 构建带 private_mac_apis tag（见 scripts/build-mac-cross.sh）。
+		Mac: application.MacWindow{Backdrop: application.MacBackdropTransparent},
 		URL: "/",
 	})
 	winSvc.win = win

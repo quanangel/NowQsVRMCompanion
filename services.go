@@ -159,6 +159,13 @@ func (s *WindowService) panelDefaults() application.WindowsWindow {
 	}
 }
 
+// macDefaults macOS 透明背景：Wails darwin 后端忽略 BackgroundType，透明与否仅由
+// Mac.Backdrop 决定（默认 Normal 不透明）；且构建须带 private_mac_apis tag——
+// WKWebView 无公开透明 API，默认构建 drawsBackground 设置是 no-op→白底。
+func (s *WindowService) macDefaults() application.MacWindow {
+	return application.MacWindow{Backdrop: application.MacBackdropTransparent}
+}
+
 // ensureWindow 懒创建面板窗口（首次打开时才创建 WebView，降低常驻内存）。
 func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	s.mu.Lock()
@@ -176,6 +183,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 			DisableResize: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
+			Mac:            s.macDefaults(),
 			URL:            "/?window=settings",
 		}
 	case "plugins":
@@ -186,6 +194,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
+			Mac:            s.macDefaults(),
 			URL:            "/?window=plugins",
 		}
 	case "skills":
@@ -196,6 +205,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
+			Mac:            s.macDefaults(),
 			URL:            "/?window=skills",
 		}
 	case "chat":
@@ -215,6 +225,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 			Frameless: true, AlwaysOnTop: s.chatTopmost(), DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
+			Mac:            s.macDefaults(),
 			URL:            "/?window=chat",
 		}
 	case "translate":
@@ -225,6 +236,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
+			Mac:            s.macDefaults(),
 			URL:            "/?window=translate",
 		}
 	case "palette":
@@ -235,6 +247,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 			Frameless: true, AlwaysOnTop: true, DisableResize: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
+			Mac:            s.macDefaults(),
 			URL:            "/?window=palette",
 		}
 	default:
@@ -611,6 +624,7 @@ func (s *WindowService) ShowPluginPanel(p *PluginPanelInfo) {
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
+			Mac:            s.macDefaults(),
 			URL:            "/?window=plugin-panel&plugin=" + url.QueryEscape(p.PluginID),
 		})
 		s.pluginPanels[p.PluginID] = win
@@ -708,6 +722,7 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
+			Mac:            s.macDefaults(),
 			URL: "/?window=plugin-panel&plugin=" + url.QueryEscape(pluginID) +
 				"&page=" + url.QueryEscape(page) + "&kind=" + url.QueryEscape(kind) + "&id=" + url.QueryEscape(id),
 		})
@@ -803,6 +818,7 @@ func (s *WindowService) ShowPluginSettings(id, title string) {
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
+			Mac:            s.macDefaults(),
 			URL:            "/?window=plugin-settings&plugin=" + url.QueryEscape(id),
 		})
 		s.pluginSettings[id] = win

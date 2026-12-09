@@ -115,8 +115,10 @@ fi
 
 for ARCH in arm64 amd64; do
   echo "-- build darwin $ARCH"
+  # private_mac_apis：WKWebView 无公开透明 API，必须此 tag 才编译 drawsBackground=NO
+  # 路径（默认构建为 no-op→主界面白底不透明）；仅影响 darwin，非 App Store 分发可用。
   CC="$MC/zcc-darwin-$ARCH" GOOS=darwin GOARCH=$ARCH \
-    go build -tags production -trimpath -buildvcs=false -ldflags="-w -s" \
+    go build -tags production,private_mac_apis -trimpath -buildvcs=false -ldflags="-w -s" \
     -o "bin/$APP_NAME-darwin-$ARCH" .
   file "bin/$APP_NAME-darwin-$ARCH"
 done
