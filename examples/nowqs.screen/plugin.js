@@ -1422,6 +1422,11 @@ const handlers = {
     clearSelFrame()
     return tr('已取消截屏', 'Capture cancelled')
   },
+  // 记录 135：选区页生命周期落盘（纯黑无提示条＝页面未呈现，需判别窗口层/页面层；SSH 取证入口）
+  screen_ui_log(a) {
+    capDbg('ui ' + String((a && a.text) || '').slice(0, 200))
+    return 'ok'
+  },
   screen_capture(a) {
     const mode = parseMode(a)
     return captureFlow(mode, (m) => {

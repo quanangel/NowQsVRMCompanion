@@ -75,7 +75,9 @@
   /* 选区覆盖层（记录 127 Linux）：整窗 canvas 冻结帧，无内边距 */
   body.select-mode { padding: 0; overflow: hidden; }
   #page-select { position: fixed; inset: 0; }
-  #sel-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+  /* 记录 135：opacity .999 破坏 opaque region——不透明全屏页会满足 mutter 直扫（unredirect）
+     条件，Haswell 核显扫出无效缓冲整屏黑且窗口退出合成场景；微透明强制走合成路径（肉眼无差） */
+  #sel-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; opacity: .999; }
   #sel-info { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); max-width: 92vw;
     background: rgba(14,17,26,.82); color: #e8ecf6; font-size: 12px; line-height: 1.5; padding: 5px 14px;
     border-radius: 999px; border: 1px solid rgba(255,255,255,.18); pointer-events: none; white-space: nowrap;
@@ -714,8 +716,11 @@ async function selConfirm() {
   }
   post({ type: 'close' })
 }
+// 记录 135：页面生命周期落盘插件 capture-debug.log（黑屏取证判别窗口层/页面层）
+function uiLog(t) { try { invoke('screen_ui_log', { text: t }).catch(() => {}) } catch { /* 诊断尽力而为 */ } }
 async function initSelect() {
   document.body.classList.add('select-mode')
+  uiLog('select init')
   selInfo(tr('正在加载冻结帧…', 'Loading frozen frame…'))
   try {
     const m = JSON.parse(await invoke('screen_select_frame'))
@@ -731,7 +736,9 @@ async function initSelect() {
     cv.width = img.naturalWidth; cv.height = img.naturalHeight
     selDraw()
     selInfo(selHint())
+    uiLog('frame ok ' + img.naturalWidth + 'x' + img.naturalHeight)
   } catch (e) {
+    uiLog('frame fail ' + (e && e.message || e))
     showErr(e)
     selInfo(tr('截屏失败，按 Esc 退出', 'Capture failed; press Esc to exit'))
   }

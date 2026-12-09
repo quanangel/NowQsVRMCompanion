@@ -29,16 +29,19 @@ var trayIconICO []byte
 var trayIconPNG []byte
 
 func main() {
+	// 记录 135：曾默认 GSK_RENDERER=gl / WEBKIT_DISABLE_DMABUF_RENDERER=1 绕全屏黑屏，
+	// 实机复测无效（gl 另致 Intel+NVIDIA 双显卡机 MESA DRI2 失败）→回滚随系统默认；
+	// 黑屏改由创建期全屏（services.go StartState）+ 选区 canvas opacity 破 opaque region 治。
 	// 记录 131：双击启动无终端，崩溃/退出无从取证→落盘 app.log（applog.go）；
 	// linux 另把原生 stdout/stderr 重定向入日志（GTK/WebKit 崩溃输出可取证）。
 	if f := setupAppLog(); f != nil {
 		defer f.Close()
 		redirectNativeOutput(f)
 	}
-	log.Printf("nowqs build-132 applog exe=%s args=%v", os.Args[0], os.Args[1:])
-	log.Printf("env DISPLAY=%q WAYLAND_DISPLAY=%q XDG_RUNTIME_DIR=%q XDG_SESSION_TYPE=%q GDK_BACKEND=%q GSK_RENDERER=%q GDK_DEBUG=%q",
+	log.Printf("nowqs build-135 applog exe=%s args=%v", os.Args[0], os.Args[1:])
+	log.Printf("env DISPLAY=%q WAYLAND_DISPLAY=%q XDG_RUNTIME_DIR=%q XDG_SESSION_TYPE=%q GDK_BACKEND=%q GSK_RENDERER=%q GDK_DEBUG=%q WEBKIT_DISABLE_DMABUF_RENDERER=%q",
 		os.Getenv("DISPLAY"), os.Getenv("WAYLAND_DISPLAY"), os.Getenv("XDG_RUNTIME_DIR"),
-		os.Getenv("XDG_SESSION_TYPE"), os.Getenv("GDK_BACKEND"), os.Getenv("GSK_RENDERER"), os.Getenv("GDK_DEBUG"))
+		os.Getenv("XDG_SESSION_TYPE"), os.Getenv("GDK_BACKEND"), os.Getenv("GSK_RENDERER"), os.Getenv("GDK_DEBUG"), os.Getenv("WEBKIT_DISABLE_DMABUF_RENDERER"))
 	// mac 真机排障标记：终端运行时可见，确证跑的是含透明修复的构建（记录 126）。
 	if runtime.GOOS == "darwin" {
 		log.Printf("nowqs build-126 mac-transparent-fix (Mac.Backdrop=transparent + private_mac_apis)")

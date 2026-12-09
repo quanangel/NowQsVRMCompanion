@@ -697,6 +697,8 @@ type monRect struct {
 // 显示器（宿主按平台查询落位，Wayland 无法客户端定位时退全屏），返回落位矩形。
 func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, width, height int, chrome bool, fullscreen bool) PluginPageBounds {
 	bounds := PluginPageBounds{}
+	// 记录 134：Wayland 判定不能只看 WAYLAND_DISPLAY（SSH/systemd 拉起可能缺它，GDK 仍探 socket）。
+	wayland := os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("XDG_SESSION_TYPE") == "wayland"
 	if pluginID == "" || page == "" || s.app == nil {
 		return bounds
 	}
@@ -751,7 +753,7 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 		if !chrome {
 			pageURL += "&chrome=0"
 		}
-		win = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
+		opts := application.WebviewWindowOptions{
 			Name: "pluginpage-" + pluginID + "-" + page + "-" + kind + "-" + id, Title: winTitle,
 			Width: width, Height: height, MinWidth: 260, MinHeight: 260,
 			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
@@ -759,18 +761,23 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 			Windows:        s.panelDefaults(),
 			Mac:            s.macDefaults(),
 			URL:            pageURL,
-		})
+		}
+		if fullscreen && wayland {
+			// 记录 135：创建期即全屏（StartState 在 setURL/show 前应用）——Show 后再切全屏
+			// 会触发 Wayland swapchain 重建（实机 VK_SUBOPTIMAL 整窗黑）；创建期落位无重建。
+			opts.StartState = application.WindowStateFullscreen
+		}
+		win = s.app.Window.NewWithOptions(opts)
 		s.pluginPages[key] = win
 	}
 	s.mu.Unlock()
 	win.Show()
 	win.Focus()
 	if fullscreen && bounds.W > 0 {
-		// 记录 134：Wayland 判定不能只看 WAYLAND_DISPLAY——SSH/systemd 拉起的实例可能缺它
-		// （GDK 仍会探 wayland-0 socket 走 Wayland），误走 SetPosition 会被合成器忽略→
-		// 覆盖层不全屏、偏移缩放露出实时桌面 dock/顶栏（冻结帧内再一份＝"双栏"）。
-		if os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("XDG_SESSION_TYPE") == "wayland" {
-			win.Fullscreen() // Wayland 合成器禁止客户端定位，退而全屏（主显示器）
+		// 记录 134：Wayland 合成器禁止客户端定位，退而全屏（创建期 StartState 已落位，
+		// 此处对复用窗口兜底）；X11/Windows 按光标显示器矩形 SetPosition。
+		if wayland {
+			win.Fullscreen()
 		} else {
 			win.SetPosition(bounds.X, bounds.Y)
 		}
