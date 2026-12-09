@@ -677,29 +677,59 @@ func pluginPageKey(pluginID, page, kind, id string) string {
 	return pluginID + "|" + page + "|" + kind + "|" + id
 }
 
+// PluginPageBounds 全屏子页窗口落位矩形（逻辑像素；open 响应回传插件供截屏坐标换算）。
+type PluginPageBounds struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+// monRect 主线程查询光标所在显示器的结果包装（InvokeSyncWithResult 单返回值约束）。
+type monRect struct {
+	x, y, w, h int
+	ok         bool
+}
+
 // ShowPluginPage 打开插件子页面窗口（与面板同协议沙箱 iframe；同键复用聚焦）。
 // width/height 传 0 时用默认 460x600；标题由调用方（面板桥）给出。
-func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, width, height int) {
+// chrome=false 隐藏标题栏/拖角（选区覆盖层等整窗 UI）；fullscreen=true 铺满光标所在
+// 显示器（宿主按平台查询落位，Wayland 无法客户端定位时退全屏），返回落位矩形。
+func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, width, height int, chrome bool, fullscreen bool) PluginPageBounds {
+	bounds := PluginPageBounds{}
 	if pluginID == "" || page == "" || s.app == nil {
-		return
+		return bounds
 	}
-	if width <= 0 {
-		width = 460
+	if fullscreen {
+		// GDK/Win32 查询须主线程（linux cgo）；调用方均在非主线程 goroutine，InvokeSync 安全。
+		r := application.InvokeSyncWithResult(func() monRect {
+			x, y, w, h, ok := monitorUnderCursor()
+			return monRect{x, y, w, h, ok}
+		})
+		if r.ok && r.w > 0 && r.h > 0 {
+			bounds = PluginPageBounds{r.x, r.y, r.w, r.h}
+			width, height = r.w, r.h
+		}
 	}
-	if height <= 0 {
-		height = 600
-	}
-	if width < 260 {
-		width = 260
-	}
-	if height < 260 {
-		height = 260
-	}
-	if width > 1600 {
-		width = 1600
-	}
-	if height > 1200 {
-		height = 1200
+	if !fullscreen {
+		if width <= 0 {
+			width = 460
+		}
+		if height <= 0 {
+			height = 600
+		}
+		if width < 260 {
+			width = 260
+		}
+		if height < 260 {
+			height = 260
+		}
+		if width > 1600 {
+			width = 1600
+		}
+		if height > 1200 {
+			height = 1200
+		}
 	}
 	key := pluginPageKey(pluginID, page, kind, id)
 	s.mu.Lock()
@@ -716,6 +746,11 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 		if winTitle == "" {
 			winTitle = i18n.T("win.pluginPage")
 		}
+		pageURL := "/?window=plugin-panel&plugin=" + url.QueryEscape(pluginID) +
+			"&page=" + url.QueryEscape(page) + "&kind=" + url.QueryEscape(kind) + "&id=" + url.QueryEscape(id)
+		if !chrome {
+			pageURL += "&chrome=0"
+		}
 		win = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
 			Name: "pluginpage-" + pluginID + "-" + page + "-" + kind + "-" + id, Title: winTitle,
 			Width: width, Height: height, MinWidth: 260, MinHeight: 260,
@@ -723,15 +758,22 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
 			Mac:            s.macDefaults(),
-			URL: "/?window=plugin-panel&plugin=" + url.QueryEscape(pluginID) +
-				"&page=" + url.QueryEscape(page) + "&kind=" + url.QueryEscape(kind) + "&id=" + url.QueryEscape(id),
+			URL:            pageURL,
 		})
 		s.pluginPages[key] = win
 	}
 	s.mu.Unlock()
 	win.Show()
 	win.Focus()
+	if fullscreen && bounds.W > 0 {
+		if os.Getenv("WAYLAND_DISPLAY") != "" {
+			win.Fullscreen() // Wayland 合成器禁止客户端定位，退而全屏（主显示器）
+		} else {
+			win.SetPosition(bounds.X, bounds.Y)
+		}
+	}
 	s.emitPanel("plugin:"+key, true)
+	return bounds
 }
 
 func (s *WindowService) HidePluginPage(pluginID, page, kind, id string) {

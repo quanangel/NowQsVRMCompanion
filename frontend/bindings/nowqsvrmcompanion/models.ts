@@ -76,6 +76,11 @@ export interface PluginCommand {
     "name": string;
     "usage": string;
     "description": string;
+
+    /**
+     * Hidden 命令仅供插件 UI 桥 invoke（内部协议命令），不进命令面板/LLM 工具。
+     */
+    "hidden": boolean;
 }
 
 /**
@@ -117,6 +122,16 @@ export interface PluginInfo {
     "configFields": PluginConfigFieldEntry[] | null;
     "config": { [_ in string]?: string } | null;
     "error": string;
+}
+
+/**
+ * PluginPageBounds 全屏子页窗口落位矩形（逻辑像素；open 响应回传插件供截屏坐标换算）。
+ */
+export interface PluginPageBounds {
+    "x": number;
+    "y": number;
+    "w": number;
+    "h": number;
 }
 
 /**

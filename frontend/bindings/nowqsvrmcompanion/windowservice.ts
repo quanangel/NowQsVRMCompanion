@@ -167,9 +167,11 @@ export function ShowPalette(): $CancellablePromise<void> {
 /**
  * ShowPluginPage 打开插件子页面窗口（与面板同协议沙箱 iframe；同键复用聚焦）。
  * width/height 传 0 时用默认 460x600；标题由调用方（面板桥）给出。
+ * chrome=false 隐藏标题栏/拖角（选区覆盖层等整窗 UI）；fullscreen=true 铺满光标所在
+ * 显示器（宿主按平台查询落位，Wayland 无法客户端定位时退全屏），返回落位矩形。
  */
-export function ShowPluginPage(pluginID: string, page: string, kind: string, id: string, title: string, width: number, height: number): $CancellablePromise<void> {
-    return $Call.ByID(3997186272, pluginID, page, kind, id, title, width, height);
+export function ShowPluginPage(pluginID: string, page: string, kind: string, id: string, title: string, width: number, height: number, chrome: boolean, fullscreen: boolean): $CancellablePromise<$models.PluginPageBounds> {
+    return $Call.ByID(3997186272, pluginID, page, kind, id, title, width, height, chrome, fullscreen);
 }
 
 /**

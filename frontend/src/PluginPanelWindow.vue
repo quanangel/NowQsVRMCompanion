@@ -15,6 +15,8 @@ const pluginId = query.get('plugin') ?? ''
 const page = query.get('page') ?? ''
 const kind = query.get('kind') ?? ''
 const itemId = query.get('id') ?? ''
+// 无标题栏模式（选区覆盖层等整窗 UI）：open 参数 chrome=false 经 URL 下发
+const chrome = query.get('chrome') !== '0'
 const html = ref('')
 const title = ref(page ? t('pp.window') : t('pp.panel'))
 // 置顶按钮渲染在标题栏关闭按钮旁；状态由插件 UI 经 pin 消息声明（面板偏好持久化在插件侧）
@@ -178,6 +180,8 @@ async function onMessage(e: MessageEvent) {
         String(d.title ?? ''),
         Number(d.width) || 0,
         Number(d.height) || 0,
+        d.chrome !== false,
+        !!d.fullscreen,
       )
       break
     case 'invoke': {
@@ -230,8 +234,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="plugin-panel" :class="{ 'theme-dark': theme === 'dark' }" :style="{ opacity }">
-    <div class="plugin-titlebar">
+  <div class="plugin-panel" :class="{ 'theme-dark': theme === 'dark', 'chrome-less': !chrome }" :style="{ opacity }">
+    <div v-if="chrome" class="plugin-titlebar">
       <span class="plugin-title">{{ title }}</span>
       <button
         v-if="pinVisible"
@@ -259,6 +263,6 @@ onBeforeUnmount(() => {
       referrerpolicy="no-referrer"
       @load="onIframeLoad"
     />
-    <div v-if="page" class="plugin-grip" :title="t('pp.resize')" @pointerdown="onGripDown"></div>
+    <div v-if="page && chrome" class="plugin-grip" :title="t('pp.resize')" @pointerdown="onGripDown"></div>
   </div>
 </template>

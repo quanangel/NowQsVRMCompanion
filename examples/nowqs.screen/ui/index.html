@@ -72,6 +72,14 @@
   body[data-theme="dark"] #pin-img { box-shadow: 0 2px 12px rgba(0,0,0,.5); }
   body[data-theme="dark"] #ocr-text { color: #cdd4e6; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); }
   body[data-theme="dark"] #ocr-text:focus { border-color: rgba(124,199,255,.5); }
+  /* 选区覆盖层（记录 127 Linux）：整窗 canvas 冻结帧，无内边距 */
+  body.select-mode { padding: 0; overflow: hidden; }
+  #page-select { position: fixed; inset: 0; }
+  #sel-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+  #sel-info { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); max-width: 92vw;
+    background: rgba(14,17,26,.82); color: #e8ecf6; font-size: 12px; line-height: 1.5; padding: 5px 14px;
+    border-radius: 999px; border: 1px solid rgba(255,255,255,.18); pointer-events: none; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
 </style>
 </head>
 <body>
@@ -191,6 +199,12 @@
       <span class="hint" id="ed-zoom-hint"></span></div>
     <div class="row"><button id="ed-export" class="primary">导出</button><span class="hint" id="ed-prog"></span></div>
     <div class="hint" id="edit-hint">预览走本地回环流（Range _seek）；±1帧逐帧查看、存帧登记为截屏；入/出点=时间裁剪、x/y/w/h=画面裁剪（自动偶数）；「删除段」把入/出区间加入多段删除（点段块移除）、「加速段」按变速值分段加速（点段块移除）；变速 setpts+atempo 链保音画同步；「自动缩放聚焦鼠标」按录屏鼠标轨迹逐帧跟随放大（需轨迹）；动图格式（GIF/WebP/APNG/AVIF）默认 12fps 宽 640 无声；导出异步、进度见此，完成登记录屏列表</div>
+  </section>
+
+  <!-- 选区覆盖层（记录 127 Linux：宿主全屏无标题栏子页；冻结帧上拖拽选区，页内裁剪回传） -->
+  <section id="page-select" hidden>
+    <canvas id="sel-canvas"></canvas>
+    <div id="sel-info"></div>
   </section>
 
 <script>
@@ -342,6 +356,7 @@ window.addEventListener('message', (e) => {
       }
       if (route.page === 'pin' && shot) post({ type: 'title', text: tr('贴图 · ' + shot.id + '（' + shot.w + '×' + shot.h + '）', 'Pin · ' + shot.id + ' (' + shot.w + '×' + shot.h + ')') })
       if (route.page === 'ocr') void loadOcr()
+      if (route.page === 'select' && selImg) selInfo(selHint())
     }
   }
   else if (d.type === 'pin-toggle') { void togglePin() }
@@ -630,6 +645,142 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && (route.page === 'pin' || route.page === 'ocr' || route.page === 'edit')) post({ type: 'close' })
 })
 
+// ---------- 选区覆盖层（记录 127 Linux：冻结帧 canvas 拖拽，页内裁剪回传 base64） ----------
+// 标注编辑/F2 精调/放大镜待记录 128 对齐 Windows；本期仅基础选区。
+let selFrame = null   // 冻结帧显示器原点 {x,y}（物理像素，登记坐标用）
+let selImg = null     // 冻结帧 Image（canvas 背板=帧原始尺寸，CSS 铺满全窗）
+let selRect = null    // 选区 {x,y,w,h}（帧坐标）
+let selDrag = null    // 拖拽起点
+let selDone = false   // 已确认/取消：beforeunload 不再兜底
+
+function selInfo(text) { $('sel-info').textContent = text }
+function selHint() {
+  return selRect
+    ? `${selFrame.x + selRect.x}, ${selFrame.y + selRect.y}  ${selRect.w}×${selRect.h} · ` + tr('回车确认 · Esc/右键取消 · 方向键微调（Shift×10）', 'Enter confirms · Esc/right-click cancels · arrows nudge (Shift×10)')
+    : tr('拖拽选择区域 · Esc/右键取消', 'Drag to select an area · Esc/right-click cancels')
+}
+function selDraw() {
+  const cv = $('sel-canvas'), ctx = cv.getContext('2d')
+  ctx.drawImage(selImg, 0, 0)
+  if (!selRect) return
+  const { x, y, w, h } = selRect
+  ctx.fillStyle = 'rgba(10,12,20,.45)'
+  ctx.fillRect(0, 0, cv.width, y)
+  ctx.fillRect(0, y + h, cv.width, cv.height - y - h)
+  ctx.fillRect(0, y, x, h)
+  ctx.fillRect(x + w, y, cv.width - x - w, h)
+  const lw = Math.max(1, Math.round(cv.width / Math.max(1, cv.clientWidth)))
+  ctx.strokeStyle = '#6a7bff'
+  ctx.lineWidth = lw
+  ctx.strokeRect(x + lw / 2, y + lw / 2, Math.max(1, w - lw), Math.max(1, h - lw))
+}
+function selPoint(e) {
+  const cv = $('sel-canvas'), r = cv.getBoundingClientRect()
+  return {
+    x: Math.round((e.clientX - r.left) / Math.max(1, r.width) * cv.width),
+    y: Math.round((e.clientY - r.top) / Math.max(1, r.height) * cv.height),
+  }
+}
+function selNorm(a, b) {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }
+}
+function selClamp(r) {
+  const cv = $('sel-canvas')
+  r.x = clamp(r.x, 0, cv.width - 1); r.y = clamp(r.y, 0, cv.height - 1)
+  r.w = clamp(r.w, 1, cv.width - r.x); r.h = clamp(r.h, 1, cv.height - r.y)
+  return r
+}
+async function selCancel() {
+  if (selDone) return
+  selDone = true
+  try { await invoke('screen_select_cancel') } catch { /* 插件侧已清理 */ }
+  post({ type: 'close' })
+}
+async function selConfirm() {
+  if (selDone) return
+  if (!selRect || selRect.w < 2 || selRect.h < 2) { selInfo(tr('请先拖拽出选区再回车', 'Drag a selection first, then press Enter')); return }
+  selDone = true
+  try {
+    const c = document.createElement('canvas')
+    c.width = selRect.w; c.height = selRect.h
+    c.getContext('2d').drawImage(selImg, selRect.x, selRect.y, selRect.w, selRect.h, 0, 0, selRect.w, selRect.h)
+    const data = c.toDataURL('image/png').split(',')[1]
+    await invoke('screen_select_done', { data, x: selFrame.x + selRect.x, y: selFrame.y + selRect.y, w: selRect.w, h: selRect.h, scale: 1 })
+  } catch (e) {
+    selDone = false
+    showErr(e)
+    selInfo(tr('保存失败，可重试或 Esc 取消', 'Save failed; retry or press Esc to cancel'))
+    return
+  }
+  post({ type: 'close' })
+}
+async function initSelect() {
+  document.body.classList.add('select-mode')
+  selInfo(tr('正在加载冻结帧…', 'Loading frozen frame…'))
+  try {
+    const m = JSON.parse(await invoke('screen_select_frame'))
+    selFrame = { x: Number(m.x) || 0, y: Number(m.y) || 0 }
+    const img = new Image()
+    await new Promise((res, rej) => {
+      img.onload = res
+      img.onerror = () => rej(new Error(tr('冻结帧加载失败', 'Failed to load the frozen frame')))
+      img.src = 'data:image/png;base64,' + m.data
+    })
+    selImg = img
+    const cv = $('sel-canvas')
+    cv.width = img.naturalWidth; cv.height = img.naturalHeight
+    selDraw()
+    selInfo(selHint())
+  } catch (e) {
+    showErr(e)
+    selInfo(tr('截屏失败，按 Esc 退出', 'Capture failed; press Esc to exit'))
+  }
+}
+$('sel-canvas').addEventListener('pointerdown', (e) => {
+  if (route.page !== 'select' || selDone || !selImg) return
+  if (e.button === 2) { void selCancel(); return }
+  if (e.button !== 0) return
+  selDrag = selPoint(e)
+  selRect = null
+  $('sel-canvas').setPointerCapture(e.pointerId)
+  selDraw(); selInfo(selHint())
+})
+$('sel-canvas').addEventListener('pointermove', (e) => {
+  if (route.page !== 'select' || !selDrag || selDone) return
+  selRect = selClamp(selNorm(selDrag, selPoint(e)))
+  selDraw(); selInfo(selHint())
+})
+$('sel-canvas').addEventListener('pointerup', (e) => {
+  if (route.page !== 'select' || !selDrag) return
+  selRect = selClamp(selNorm(selDrag, selPoint(e)))
+  selDrag = null
+  if (selRect.w < 3 || selRect.h < 3) selRect = null // 视为单击，不保留过小选区
+  selDraw(); selInfo(selHint())
+})
+$('sel-canvas').addEventListener('contextmenu', (e) => {
+  e.preventDefault()
+  if (route.page === 'select') void selCancel()
+})
+window.addEventListener('keydown', (e) => {
+  if (route.page !== 'select' || selDone) return
+  if (e.key === 'Escape') { e.preventDefault(); void selCancel(); return }
+  if (e.key === 'Enter') { e.preventDefault(); void selConfirm(); return }
+  if (!selRect) return
+  const step = e.shiftKey ? 10 : 1
+  if (e.key === 'ArrowLeft') selRect.x -= step
+  else if (e.key === 'ArrowRight') selRect.x += step
+  else if (e.key === 'ArrowUp') selRect.y -= step
+  else if (e.key === 'ArrowDown') selRect.y += step
+  else return
+  e.preventDefault()
+  selClamp(selRect)
+  selDraw(); selInfo(selHint())
+})
+// 兜底：窗口被直接关闭（宿主/用户）时通知插件释放 busy；正常确认/取消已置 selDone 不重复
+window.addEventListener('beforeunload', () => {
+  if (route.page === 'select' && !selDone) { invoke('screen_select_cancel').catch(() => {}) }
+})
+
 // ---------- 编辑器（预览/逐帧/裁剪/变速/导出） ----------
 let edInfo = null
 let edSeeking = false
@@ -772,6 +923,8 @@ async function boot(d) {
   $('page-pin').hidden = route.page !== 'pin'
   $('page-ocr').hidden = route.page !== 'ocr'
   $('page-edit').hidden = route.page !== 'edit'
+  $('page-select').hidden = route.page !== 'select'
+  if (route.page === 'select') { void initSelect(); return }
   if (route.page === 'edit') {
     postPin(pinned)
     try {
@@ -810,6 +963,10 @@ async function boot(d) {
     return
   }
   await refresh()
+  // Linux 一期（记录 127）：滚动截屏/录屏/摄像头待移植，面板隐藏对应入口
+  if (board.platform === 'linux') {
+    for (const id of ['cap-scroll', 'scroll-dir', 'rec-region', 'rec-camera']) $(id).hidden = true
+  }
   post({ type: 'topmost', on: !!board.prefs.panelTopmost })
   post({ type: 'help', visible: true, on: helpOn })
   void loadDevices()

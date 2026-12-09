@@ -38,6 +38,7 @@ export type {
     PluginCommandEntry,
     PluginConfigFieldEntry,
     PluginInfo,
+    PluginPageBounds,
     PluginPanelInfo,
     PluginResult,
     PluginShortcutAction,

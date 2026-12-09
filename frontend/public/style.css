@@ -1529,6 +1529,16 @@ select option {
   background: transparent;
 }
 
+/* 无标题栏整窗模式（选区覆盖层等）：去内边距/玻璃，iframe 铺满全窗 */
+.plugin-panel.chrome-less {
+  inset: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
 /* 子页面窗口右下拖角：调整大小（frameless 无原生边 resize） */
 .plugin-grip {
   position: absolute;
@@ -1589,6 +1599,11 @@ select option {
 .plugin-panel.theme-dark .plugin-grip {
   background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, 0.28) 50%);
   border-bottom-right-radius: 0;
+}
+
+/* 深色 + 无标题栏：仍须全透明（覆盖 theme-dark 实色底） */
+.plugin-panel.theme-dark.chrome-less {
+  background: transparent;
 }
 
 /* ---------- 命令面板 ---------- */

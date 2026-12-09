@@ -129,8 +129,18 @@ rl.on('line', (line) => {
 
 - 取值 `windows` / `linux` / `darwin`（匹配 `runtime.GOOS`，忽略大小写）；**缺省=全平台**
 - 不匹配当前系统时：插件在管理窗可见但标记「此插件仅支持 …」，**不启动进程**，命令/工具栏/快捷键/事件钩子/LLM 工具全部不生效
-- 内置 `nowqs.screen`（截屏/录屏/离线 OCR）声明 `["windows"]`；`nowqs.notes`、`demo.echo` 为纯 Node 实现，全平台可用
+- 内置 `nowqs.screen`（截屏/录屏/离线 OCR）声明 `["windows","linux"]`（v0.107 记录 127 起 Linux 截屏核心链，见下）；`nowqs.notes`、`demo.echo` 为纯 Node 实现，全平台可用
 - 跨平台插件注意宿主能力差异：Linux 系统语音需 `espeak-ng`、剪贴板需 `wl-clipboard`/`xclip`/`xsel`；macOS 用系统 `say`/`pbpaste`；本地语音识别（SAPI）仅 Windows，其余平台走云端 Whisper；视线跟随/空闲打盹在非 Windows 降级关闭
+
+### nowqs.screen 的 Linux 边界（v0.107 记录 127 一期）
+
+Linux 截屏核心链已可用，捕获后端按会话类型三级梯自动选择：
+
+- **X11**：`ffmpeg x11grab` 单帧抓屏（需 `ffmpeg` 在 PATH）；显示器/光标定位经 `xrandr`/`xdotool`。选区覆盖层＝宿主全屏无标题栏子页（`open` 传 `fullscreen:true, chrome:false`）承载 web canvas 冻结帧，拖拽选区→页内裁剪→回传 base64 落盘登记
+- **Wayland GNOME**：`gdbus` 调 `org.gnome.Shell.Screenshot`（合成器授权，无需额外权限）；**wlroots** 兜底 `grim`。Wayland 合成器禁止客户端定位窗口，全屏子页退化为合成器全屏（主显示器）
+- **OCR**＝`tesseract`（`sudo apt install tesseract-ocr tesseract-ocr-chi-sim`，自动选 `chi_sim+eng`）；**剪贴板**＝`xclip`(X11)/`wl-copy`(Wayland)；**另存**＝`zenity` 对话框，缺省自动存 `~/Pictures`；**打开**＝`xdg-open`
+- **一期不含**：选区标注编辑器（记录 128 对齐 Windows）、录屏/摄像头（记录 129，X11 `x11grab`+`parec`）、滚动截屏、光标/击键提示——面板在 Linux 自动隐藏对应入口，命令调用返回明确的「待移植」提示
+- 依赖工具缺失时返回可读错误（提示安装命令），不静默失败
 
 ### 命令声明
 
@@ -141,6 +151,7 @@ rl.on('line', (line) => {
 - `name`：全局唯一（不同插件不能有同名命令）
 - `usage`：显示在命令面板和帮助中；纯语法（无中文）可写纯字符串
 - `description`：简短说明；`usage`/`description` 均支持双语（见上）
+- `hidden`（bool，v0.107）：`true` 时命令**不进命令面板、不作 LLM 工具**，仅供插件 UI 桥 `invoke` 调用（内部协议命令，如 `nowqs.screen` 的 Linux 选区页 `screen_select_frame/done/cancel`）。桥 `invoke` 的 allowlist 仍按 manifest 声明校验，故 hidden 命令须在清单中声明才能被页面调用
 
 ### 工具栏按钮
 
@@ -291,16 +302,20 @@ manifest 可用 `contributes.shortcuts` 声明多个动作，各自独立绑定�
 {"id":2,"error":"城市不存在"}
 ```
 
-**主动请求**（带 `method`、`id` 自增；宿主回包会被插件侧忽略，可 fire-and-forget）
+**主动请求**（带 `method`、`id` 自增；宿主回包 `{id,result/error}` 可按 `id` 关联——`nowqs.screen` 的 `hostCall` 即据此取 `open` 落位矩形；无需回包时可 fire-and-forget）
 ```json
 {"id":10,"method":"notify","params":{"text":"提醒内容","speak":false,"chat":true}}
 {"id":11,"method":"ping","params":{}}
 {"id":12,"method":"open","params":{"page":"pin","kind":"shot","id":"s1","title":"贴图 · s1","width":500,"height":400}}
 {"id":13,"method":"translate","params":{"text":"要翻译的文本"}}
+{"id":14,"method":"open","params":{"page":"select","kind":"cap","id":"p1","chrome":false,"fullscreen":true}}
 ```
 
 - `notify`：需 manifest `permissions` 声明 `notify`；`chat:false` 时仅气泡不进对话
 - `open`：主动打开**本插件**的子页面窗口（与面板桥 `open` 同协议，同键复用）；需 manifest 声明 `ui.panel`；用于截屏完成后自动贴图等场景
+  - `chrome`（bool，v0.107，缺省 `true`）：`false` 隐藏子页标题栏/拖角，iframe 铺满全窗（选区覆盖层等整窗 UI）
+  - `fullscreen`（bool，v0.107，缺省 `false`）：`true` 铺满**光标所在显示器**（宿主按平台查询落位：Windows `MonitorFromPoint`、Linux GDK/X11；Wayland 无法客户端定位时退合成器全屏），跳过常规尺寸夹取
+  - 响应 `result` 回传落位矩形 `{ok:true,x,y,w,h}`（逻辑像素；非 fullscreen 时 `w/h=0`），供插件做屏幕坐标换算
 - `translate`：需 manifest `permissions` 声明 `translate`；打开宿主翻译窗口并送入文本（与剪贴板翻译/命令面板同链路，走 LLM 双通道、遵循「仅本地」隐私锁）；用于屏幕翻译等场景
 - 单行 JSON 上限 **16MB**（v0.72 起，原 1MB；供整屏图片 base64 回传）
 

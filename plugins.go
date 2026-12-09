@@ -32,6 +32,8 @@ type PluginCommand struct {
 	Name        string `json:"name"`
 	Usage       string `json:"usage"`
 	Description string `json:"description"`
+	// Hidden 命令仅供插件 UI 桥 invoke（内部协议命令），不进命令面板/LLM 工具。
+	Hidden bool `json:"hidden"`
 }
 
 type PluginInfo struct {
@@ -170,6 +172,7 @@ type pluginCommandDecl struct {
 	Name        string    `json:"name"`
 	Usage       localText `json:"usage"`
 	Description localText `json:"description"`
+	Hidden      bool      `json:"hidden"`
 }
 
 type pluginConfigField struct {
@@ -242,7 +245,7 @@ func fillDisplay(info *PluginInfo, m *pluginManifest, lang string) {
 
 	cmds := make([]PluginCommand, 0, len(m.Contributes.Commands))
 	for _, c := range m.Contributes.Commands {
-		cmds = append(cmds, PluginCommand{Name: c.Name, Usage: c.Usage.Get(lang), Description: c.Description.Get(lang)})
+		cmds = append(cmds, PluginCommand{Name: c.Name, Usage: c.Usage.Get(lang), Description: c.Description.Get(lang), Hidden: c.Hidden})
 	}
 	info.Commands = cmds
 
@@ -841,6 +844,9 @@ func (s *PluginService) GetCommands() []PluginCommandEntry {
 			continue
 		}
 		for _, cmd := range pl.info.Commands {
+			if cmd.Hidden {
+				continue
+			}
 			out = append(out, PluginCommandEntry{
 				PluginID:    id,
 				PluginName:  pl.info.Name,
@@ -1053,6 +1059,9 @@ func (s *PluginService) ToolBridge() ([]llm.ToolDef, llm.ToolExecutor) {
 			continue
 		}
 		for _, cmd := range pl.info.Commands {
+			if cmd.Hidden {
+				continue
+			}
 			desc := cmd.Description
 			if desc == "" {
 				desc = cmd.Usage
@@ -1136,12 +1145,14 @@ func (s *PluginService) handlePluginRequest(r *pluginRuntime, method string, par
 			return nil, i18n.E("err.openNoPanel")
 		}
 		var p struct {
-			Page   string `json:"page"`
-			Kind   string `json:"kind"`
-			ID     string `json:"id"`
-			Title  string `json:"title"`
-			Width  int    `json:"width"`
-			Height int    `json:"height"`
+			Page       string `json:"page"`
+			Kind       string `json:"kind"`
+			ID         string `json:"id"`
+			Title      string `json:"title"`
+			Width      int    `json:"width"`
+			Height     int    `json:"height"`
+			Chrome     *bool  `json:"chrome"`
+			Fullscreen bool   `json:"fullscreen"`
 		}
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, i18n.E("err.openParams", err)
@@ -1152,8 +1163,8 @@ func (s *PluginService) handlePluginRequest(r *pluginRuntime, method string, par
 		if s.win == nil {
 			return nil, i18n.E("err.winSvc")
 		}
-		s.win.ShowPluginPage(r.manifest.ID, p.Page, p.Kind, p.ID, p.Title, p.Width, p.Height)
-		return map[string]any{"ok": true}, nil
+		b := s.win.ShowPluginPage(r.manifest.ID, p.Page, p.Kind, p.ID, p.Title, p.Width, p.Height, p.Chrome == nil || *p.Chrome, p.Fullscreen)
+		return map[string]any{"ok": true, "x": b.X, "y": b.Y, "w": b.W, "h": b.H}, nil
 	case "translate":
 		// 插件把文本送入翻译窗口（屏幕翻译：OCR 识别后经现有 LLM 翻译链）。
 		if !hasPermission(r.manifest, "translate") {

@@ -1,6 +1,6 @@
 // nowqs.screen — 截屏 / 屏幕贴图 / 识字 / 屏幕翻译 / 录屏 / 以图搜图 sidecar（NDJSON RPC，apiVersion 1）
 // 数据：<用户配置目录>/NowQsVRMCompanion/plugin-data/nowqs.screen/{data.json, shots/, recordings/, bin/}
-// （配置目录随宿主 os.UserConfigDir()：Win %APPDATA% / mac ~/Library/Application Support / Linux XDG_CONFIG_HOME||~/.config；本插件仅 Windows 生效）
+// （配置目录随宿主 os.UserConfigDir()：Win %APPDATA% / mac ~/Library/Application Support / Linux XDG_CONFIG_HOME||~/.config；本插件 Windows/Linux 生效，记录 127 起 Linux 截屏核心链）
 // 截屏组件：cs\ScreenCap.cs 首次使用时经系统自带 csc.exe 编译为 bin\screencap.exe
 // （WinForms 选区覆盖层 + GDI+ 捕获 + Windows 离线 OCR；物理像素坐标，DPI 感知；大图自动转 JPEG）。
 // 截屏完成经宿主 open 主动贴窗口（autoPin），notify 仅气泡不进对话。
@@ -27,6 +27,11 @@ const REC_DIR = path.join(DATA_DIR, 'recordings')
 const BIN_DIR = path.join(DATA_DIR, 'bin')
 const EXE = path.join(BIN_DIR, 'screencap.exe')
 const CS_SRC = path.join(__dirname, 'cs', 'ScreenCap.cs')
+// 记录 127：Linux 移植——原生 C# 组件仅 Windows；Linux 走 ffmpeg/x11grab、GNOME Shell
+// dbus（Wayland）、grim、tesseract、xclip/wl-copy、xdg-open，选区覆盖层走宿主全屏子页。
+const IS_WIN = process.platform === 'win32'
+const IS_LINUX = process.platform === 'linux'
+const IS_WAYLAND = IS_LINUX && !!(process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland')
 const DATA_FILE = path.join(DATA_DIR, 'data.json')
 
 // 贴图窗口边框/标题栏/工具条/内边距的估算高度宽度（与 ui/index.html 保持一致）
@@ -186,6 +191,20 @@ function toast(text) {
   send({ id: outSeq++, method: 'notify', params: { text, speak: false, chat: false } })
 }
 
+// 宿主主动请求带响应关联（open 全屏落位矩形等）；宿主对插件请求回 {id,result/error}。
+const hostPending = new Map()
+function hostCall(method, params, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const id = outSeq++
+    const timer = setTimeout(() => {
+      hostPending.delete(id)
+      reject(new Error(tr('宿主请求超时：', 'Host request timed out: ') + method))
+    }, timeoutMs || 10000)
+    hostPending.set(id, { resolve, reject, timer })
+    send({ id, method, params })
+  })
+}
+
 function pinSize(s) {
   const saved = (state.prefs.size || {})[s.id]
   if (Array.isArray(saved) && saved.length === 2) return { width: saved[0], height: saved[1] }
@@ -218,9 +237,126 @@ function sendTranslate(text) {
 }
 
 function openUrl(url) {
+  if (IS_LINUX) {
+    const child = spawn('xdg-open', [url], { detached: true, stdio: 'ignore' })
+    child.unref()
+    return
+  }
   // explorer 开 URL/文件夹不能带 windowsHide（CREATE_NO_WINDOW 会吞掉窗口，实测打不开）
   const child = spawn('explorer.exe', [url], { detached: true, stdio: 'ignore' })
   child.unref()
+}
+
+// ---------- Linux 原生能力助手（记录 127） ----------
+function shSync(cmd, args, opts) {
+  return spawnSync(cmd, args, Object.assign({ encoding: 'utf8', timeout: 15000 }, opts || {}))
+}
+
+// X11 显示器列表（xrandr）；Wayland 不用（捕获走 dbus/grim 整屏）。
+function linuxMonitors() {
+  const r = shSync('xrandr', ['--current'])
+  if (r.status !== 0) return []
+  const mons = []
+  for (const line of String(r.stdout || '').split('\n')) {
+    const m = /^(\S+) connected (primary )?(\d+)x(\d+)\+(\d+)\+(\d+)/.exec(line)
+    if (m) mons.push({ name: m[1], primary: !!m[2], w: +m[3], h: +m[4], x: +m[5], y: +m[6] })
+  }
+  return mons
+}
+
+function linuxCursorMonitor() {
+  const mons = linuxMonitors()
+  if (!mons.length) return null
+  const xd = shSync('xdotool', ['getmouselocation', '--shell'], { timeout: 3000 })
+  if (xd.status === 0) {
+    const mx = /X=(\d+)/.exec(String(xd.stdout || ''))
+    const my = /Y=(\d+)/.exec(String(xd.stdout || ''))
+    if (mx && my) {
+      const cx = +mx[1], cy = +my[1]
+      const hit = mons.find((m) => cx >= m.x && cy >= m.y && cx < m.x + m.w && cy < m.y + m.h)
+      if (hit) return hit
+    }
+  }
+  return mons.find((m) => m.primary) || mons[0]
+}
+
+// 整屏冻结帧：X11=ffmpeg x11grab 单帧；Wayland=GNOME Shell dbus 优先、grim（wlroots）兜底。
+function linuxGrabFull(outPath, mon) {
+  if (!IS_WAYLAND) {
+    if (!mon) throw new Error(tr('未检测到 X11 显示器（xrandr 失败；Wayland 会话请确认 WAYLAND_DISPLAY）', 'No X11 monitor detected (xrandr failed; on Wayland check WAYLAND_DISPLAY)'))
+    const disp = process.env.DISPLAY || ':0'
+    const r = shSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'x11grab', '-video_size', mon.w + 'x' + mon.h, '-framerate', '1', '-i', disp + '+' + mon.x + ',' + mon.y, '-frames:v', '1', '-y', outPath], { timeout: 20000 })
+    if (r.status !== 0 || !fs.existsSync(outPath)) throw new Error(tr('截屏失败（ffmpeg x11grab，需 ffmpeg 在 PATH）：', 'Capture failed (ffmpeg x11grab; ffmpeg must be in PATH): ') + String(r.stderr || r.error || '').slice(-200))
+    return { x: mon.x, y: mon.y, w: mon.w, h: mon.h, scale: 1 }
+  }
+  const g = shSync('gdbus', ['call', '--session', '--dest', 'org.gnome.Shell.Screenshot', '--object-path', '/org/gnome/Shell/Screenshot', '--method', 'org.gnome.Shell.Screenshot.Screenshot', 'false', 'false', outPath], { timeout: 20000 })
+  if (g.status === 0 && fs.existsSync(outPath)) {
+    const sz = probeSize(outPath) || { w: 0, h: 0 }
+    return { x: 0, y: 0, w: sz.w, h: sz.h, scale: 1 }
+  }
+  const gr = shSync('grim', [outPath], { timeout: 20000 })
+  if (gr.status === 0 && fs.existsSync(outPath)) {
+    const sz = probeSize(outPath) || { w: 0, h: 0 }
+    return { x: 0, y: 0, w: sz.w, h: sz.h, scale: 1 }
+  }
+  throw new Error(tr('Wayland 截屏需要 GNOME（gdbus）或 wlroots（grim）', 'Wayland capture requires GNOME (gdbus) or wlroots (grim)'))
+}
+
+function linuxCopyImage(file) {
+  const buf = fs.readFileSync(file)
+  const xclip = ['xclip', ['-selection', 'clipboard', '-t', 'image/png', '-i', file]]
+  const wl = ['wl-copy', ['--type', 'image/png']]
+  for (const [cmd, args] of (IS_WAYLAND ? [wl, xclip] : [xclip, wl])) {
+    const r = spawnSync(cmd, args, { input: buf, timeout: 8000 })
+    if (r.status === 0) return { ok: true }
+  }
+  throw new Error(tr('复制失败：需要 xclip（X11）或 wl-copy（Wayland）', 'Copy failed: needs xclip (X11) or wl-copy (Wayland)'))
+}
+
+function linuxCopyText(text) {
+  const xclip = ['xclip', ['-selection', 'clipboard', '-i']]
+  const wl = ['wl-copy', []]
+  for (const [cmd, args] of (IS_WAYLAND ? [wl, xclip] : [xclip, wl])) {
+    const r = spawnSync(cmd, args, { input: text, timeout: 8000 })
+    if (r.status === 0) return { ok: true }
+  }
+  throw new Error(tr('复制失败：需要 xclip（X11）或 wl-copy（Wayland）', 'Copy failed: needs xclip (X11) or wl-copy (Wayland)'))
+}
+
+function linuxSaveAs(src, name) {
+  const z = shSync('zenity', ['--file-save', '--filename=' + name], { timeout: 120000 })
+  if (!z.error && z.status === 0 && String(z.stdout || '').trim()) {
+    const dst = String(z.stdout).trim()
+    fs.copyFileSync(src, dst)
+    return { ok: true, path: dst }
+  }
+  if (!z.error && z.status !== 0) return { cancel: true } // zenity 存在但用户取消
+  const pics = path.join(os.homedir(), 'Pictures')
+  fs.mkdirSync(pics, { recursive: true })
+  const dst = path.join(pics, name)
+  fs.copyFileSync(src, dst)
+  return { ok: true, path: dst, fallback: true }
+}
+
+function linuxOcr(file) {
+  const list = shSync('tesseract', ['--list-langs'], { timeout: 8000 })
+  if (list.error || list.status !== 0) throw new Error(tr('离线识字需要 tesseract（sudo apt install tesseract-ocr tesseract-ocr-chi-sim）', 'Offline OCR needs tesseract (sudo apt install tesseract-ocr tesseract-ocr-chi-sim)'))
+  const langs = String(list.stdout || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+  const lang = langs.includes('chi_sim') ? (langs.includes('eng') ? 'chi_sim+eng' : 'chi_sim') : (langs.includes('eng') ? 'eng' : (langs.filter((l) => l !== 'osd')[0] || 'eng'))
+  const r = shSync('tesseract', [file, 'stdout', '-l', lang], { timeout: 25000 })
+  if (r.status !== 0) throw new Error(tr('识字失败：', 'OCR failed: ') + String(r.stderr || '').slice(-200))
+  return { text: String(r.stdout || '').trim(), lang }
+}
+
+// 统一剪贴板/另存/OCR 入口：Windows 走 C# 组件，Linux 走上述助手。
+function copyImage(file) {
+  return IS_LINUX ? Promise.resolve().then(() => linuxCopyImage(file)) : runExe(['copy', file], 10000)
+}
+function copyTextFile(tmp) {
+  return IS_LINUX ? Promise.resolve().then(() => linuxCopyText(fs.readFileSync(tmp, 'utf8'))) : runExe(['copytext', tmp], 10000)
+}
+function ocrFile(file) {
+  return IS_LINUX ? Promise.resolve().then(() => linuxOcr(file)) : runExe(['ocr', file], 25000)
 }
 
 // ---------- 录屏（ffmpeg gdigrab 画面 + 声音来源 system/mic/both/none；camera 模式录摄像头） ----------
@@ -917,6 +1053,7 @@ function finishRec(mine) {
 // 工具栏事件回写偏好（source/cursor/key/camdev/vb*）；提示开关录屏中实时重启覆盖层；stop→stopRec；cancel/Esc→busy 释放。
 let barChild = null
 function recordFlow(mode) {
+  if (IS_LINUX) throw new Error(tr('Linux 录屏待移植（计划记录 129：X11 x11grab + 音频 parec）', 'Linux screen recording is not yet ported (planned: X11 x11grab + parec audio)'))
   if (rec) throw new Error(tr('已有录屏正在进行，请先「停止」', 'A recording is already in progress; stop it first'))
   if (busy) throw new Error(tr('已有截屏/选区正在进行，请先完成或取消（Esc）', 'A capture/selection is already in progress; finish or cancel it (Esc) first'))
   busy = true
@@ -1008,7 +1145,7 @@ async function searchShot(s) {
     // 兜底：图片进剪贴板 + 打开引擎页，用户可手动粘贴/上传
     let copied = false
     try {
-      const m = await runExe(['copy', shotPath(s)], 10000)
+      const m = await copyImage(shotPath(s))
       copied = !!m.ok
     } catch { /* 剪贴板失败仍开引擎页 */ }
     openUrl('https://graph.baidu.com')
@@ -1053,7 +1190,7 @@ function runAutoAction(s) {
       toast(tr(`🌐 ${s.id} 已识别 ${r.text.length} 字并送入翻译窗口`, `🌐 ${s.id}: recognized ${r.text.length} characters and sent to the translate window`))
     }).catch((e) => { log('auto translate failed: ' + e.message); toast(tr('自动翻译失败：', 'Auto translate failed: ') + e.message) })
   } else if (act === 'copy') {
-    runExe(['copy', shotPath(s)], 10000).then((m) => {
+    copyImage(shotPath(s)).then((m) => {
       if (m.ok) toast(tr(`📋 已复制截屏 ${s.id} 到剪贴板`, `📋 Copied screenshot ${s.id} to the clipboard`))
     }).catch(() => { /* 剪贴板占用忽略 */ })
   } else if (act === 'pin') {
@@ -1064,7 +1201,7 @@ function runAutoAction(s) {
 // OCR 识别（4K 整屏实测约 1s，25s 超时留足余量）；结果存 shot.ocr，默认开识字子页。
 function ocrShot(s, opts) {
   const open = !opts || opts.open !== false
-  return runExe(['ocr', shotPath(s)], 25000).then((m) => {
+  return ocrFile(shotPath(s)).then((m) => {
     const text = String(m.text || '').trim()
     if (!text) throw new Error(tr('未识别到文字（试试更清晰、文字更大的区域）', 'No text recognized (try a clearer area with larger text)'))
     s.ocr = { text, lang: m.lang || '', at: now() }
@@ -1090,6 +1227,7 @@ function parseRecMode(a) {
 // 捕获流程（busy 防并发）：full 同步等结果；region 覆盖层由用户操作，立即返回，
 // 完成后调 after(m)（可返回 Promise）。after 里自行决定贴图/识字/翻译。
 function captureFlow(mode, after, verb, annotate, dir) {
+  if (IS_LINUX) return linuxCaptureFlow(mode, after, verb, dir)
   if (busy) throw new Error(tr('已有截屏正在进行，请先完成或取消（Esc）', 'A capture is already in progress; finish or cancel it (Esc) first'))
   fs.mkdirSync(SHOTS_DIR, { recursive: true })
   const outPath = path.join(SHOTS_DIR, 's' + state.seq + '.png')
@@ -1119,9 +1257,82 @@ function captureFlow(mode, after, verb, annotate, dir) {
   return tr(`选区覆盖层已启动：拖拽选择要${vz}的区域，Esc 或右键取消`, `Selection overlay started: drag to select the area for ${ve}; Esc or right-click cancels`)
 }
 
+// ---------- Linux 选区覆盖层（记录 127：宿主全屏无标题栏子页 + web canvas） ----------
+// 流程：captureFlow(region) → open select 页（fullscreen/chrome=false）→ 页 invoke
+// screen_select_frame 取冻结帧 → 拖拽选区 → 页内 canvas 裁剪 → invoke screen_select_done
+// 回传 base64 落盘登记 → 页自行 close；Esc/右键 → screen_select_cancel。标注编辑待记录 128。
+let pendingSelect = null // {id, outPath, after, framePath}
+const SEL_FRAME = path.join(BIN_DIR, 'select-frame.png')
+
+function linuxCaptureFlow(mode, after, verb, dir) {
+  if (busy) throw new Error(tr('已有截屏正在进行，请先完成或取消（Esc）', 'A capture is already in progress; finish or cancel it (Esc) first'))
+  if (mode === 'scroll') throw new Error(tr('Linux 暂不支持滚动截屏（待移植）', 'Scroll capture is not yet supported on Linux'))
+  fs.mkdirSync(SHOTS_DIR, { recursive: true })
+  const outPath = path.join(SHOTS_DIR, 's' + state.seq + '.png')
+  busy = true
+  if (mode === 'full') {
+    try {
+      const m = linuxGrabFull(outPath, IS_WAYLAND ? null : linuxCursorMonitor())
+      busy = false
+      m.fmt = 'png'
+      m.path = outPath
+      m.bytes = fs.statSync(outPath).size
+      return Promise.resolve(after(m))
+    } catch (e) {
+      busy = false
+      throw e
+    }
+  }
+  const pid = 'p' + state.seq
+  pendingSelect = { id: pid, outPath, after }
+  hostCall('open', { page: 'select', kind: 'cap', id: pid, title: tr('选区截屏', 'Select region'), chrome: false, fullscreen: true }, 15000)
+    .catch((e) => {
+      if (pendingSelect && pendingSelect.id === pid) {
+        pendingSelect = null
+        busy = false
+        toast(tr('选区窗口打开失败：', 'Failed to open the selection window: ') + e.message)
+      }
+    })
+  return tr('选区覆盖层已启动：拖拽选择区域，回车确认、Esc/右键取消、方向键微调（Linux 标注编辑待移植）', 'Selection overlay started: drag to select, Enter confirms, Esc/right-click cancels, arrows nudge (annotation editor coming to Linux)')
+}
+
+function clearSelFrame() { try { fs.unlinkSync(SEL_FRAME) } catch { /* 已不存在 */ } }
+
 // ---------- 命令 ----------
 
 const handlers = {
+  // Linux 选区页内部协议命令（manifest hidden，不进面板/LLM 工具）
+  screen_select_frame() {
+    if (!pendingSelect) throw new Error(tr('没有进行中的选区', 'No selection in progress'))
+    fs.mkdirSync(BIN_DIR, { recursive: true })
+    const m = linuxGrabFull(SEL_FRAME, IS_WAYLAND ? null : linuxCursorMonitor())
+    const data = fs.readFileSync(SEL_FRAME).toString('base64')
+    return JSON.stringify({ x: m.x, y: m.y, w: m.w, h: m.h, data })
+  },
+
+  screen_select_done(a) {
+    const p = pendingSelect
+    if (!p) throw new Error(tr('没有进行中的选区', 'No selection in progress'))
+    pendingSelect = null
+    busy = false
+    clearSelFrame()
+    const buf = Buffer.from(String(a.data || ''), 'base64')
+    if (!buf.length) throw new Error(tr('选区数据为空', 'Empty selection data'))
+    fs.writeFileSync(p.outPath, buf)
+    const m = {
+      x: Math.round(Number(a.x) || 0), y: Math.round(Number(a.y) || 0),
+      w: Math.round(Number(a.w) || 0), h: Math.round(Number(a.h) || 0),
+      scale: Number(a.scale) || 1, fmt: 'png', path: p.outPath, bytes: buf.length,
+    }
+    return p.after(m)
+  },
+
+  screen_select_cancel() {
+    pendingSelect = null
+    busy = false
+    clearSelFrame()
+    return tr('已取消截屏', 'Capture cancelled')
+  },
   screen_capture(a) {
     const mode = parseMode(a)
     return captureFlow(mode, (m) => {
@@ -1196,7 +1407,7 @@ const handlers = {
     const tmp = path.join(DATA_DIR, `copytext.${process.pid}.${Date.now()}.tmp`) // 唯一名免并发互覆；失败也清理
     fs.writeFileSync(tmp, text, 'utf8')
     const drop = () => { try { fs.unlinkSync(tmp) } catch { /* 已不存在 */ } }
-    return runExe(['copytext', tmp], 10000).then((m) => {
+    return copyTextFile(tmp).then((m) => {
       drop()
       if (m.ok) return tr(`已复制 ${text.length} 字到剪贴板`, `Copied ${text.length} characters to the clipboard`)
       throw new Error(tr('复制失败', 'Copy failed'))
@@ -1228,7 +1439,7 @@ const handlers = {
   screen_copy(a) {
     const s = findShot(String(a.id || a._raw || ''))
     if (!s) throw new Error(tr(`截屏不存在：${a.id || a._raw}`, `Screenshot not found: ${a.id || a._raw}`))
-    return runExe(['copy', shotPath(s)], 10000).then((m) => {
+    return copyImage(shotPath(s)).then((m) => {
       if (m.ok) return tr(`已复制截屏 ${s.id} 到剪贴板`, `Copied screenshot ${s.id} to the clipboard`)
       throw new Error(tr('复制失败', 'Copy failed'))
     })
@@ -1237,8 +1448,10 @@ const handlers = {
   screen_saveas(a) {
     const s = findShot(String(a.id || a._raw || ''))
     if (!s) throw new Error(tr(`截屏不存在：${a.id || a._raw}`, `Screenshot not found: ${a.id || a._raw}`))
-    return runExe(['saveas', shotPath(s)], 0).then((m) => {
+    const p = IS_LINUX ? Promise.resolve().then(() => linuxSaveAs(shotPath(s), s.file)) : runExe(['saveas', shotPath(s)], 0)
+    return p.then((m) => {
       if (m.cancel) return tr('已取消另存', 'Save-as cancelled')
+      if (m.fallback) toast(tr('未找到 zenity，已存到 Pictures：', 'zenity not found; saved to Pictures: ') + m.path)
       return tr(`已另存为 ${m.path}`, `Saved as ${m.path}`)
     })
   },
@@ -1256,6 +1469,15 @@ const handlers = {
 
   screen_folder(a) {
     const id = String(a.id || a._raw || '').trim()
+    if (IS_LINUX) {
+      // Linux 文件管理器无统一「定位文件」协议，退化为打开所在目录
+      const dir = id.startsWith('v') ? REC_DIR : SHOTS_DIR
+      fs.mkdirSync(dir, { recursive: true })
+      if (id.startsWith('v') && !findRec(id)) throw new Error(tr(`录屏不存在：${id}`, `Recording not found: ${id}`))
+      if (!id.startsWith('v') && id && !findShot(id)) throw new Error(tr(`截屏不存在：${id}`, `Screenshot not found: ${id}`))
+      openUrl(dir)
+      return tr('已打开所在文件夹', 'Opened the containing folder')
+    }
     if (id.startsWith('v')) {
       fs.mkdirSync(REC_DIR, { recursive: true })
       const r = findRec(id)
@@ -1374,6 +1596,7 @@ const handlers = {
   // 面板偏好（置顶、自动贴图、贴图窗可见度/尺寸/缩放），面板 UI 使用；随 screen_board 下发
   // 采集设备枚举（面板摄像头/声音下拉用）：dshow 音频=麦克风、视频=摄像头。
   screen_devices() {
+    if (IS_LINUX) return JSON.stringify({ mics: [], cameras: [] }) // Linux 采集设备枚举待录屏移植（记录 129）
     return JSON.stringify({ mics: listMicDevices(), cameras: listVideoDevices() })
   },
 
@@ -1433,6 +1656,7 @@ const handlers = {
       ...state,
       recording: rec ? { id: rec.id, w: rec.w, h: rec.h, mode: rec.mode, source: rec.source, startedAt: rec.startedAt, stopping: rec.stopping } : null,
       mediaPort,
+      platform: process.platform,
       exporting: exportJob ? { id: exportJob.id, srcId: exportJob.srcId, format: exportJob.format, pct: exportJob.pct } : null,
     })
   },
@@ -1443,6 +1667,15 @@ const handlers = {
 rl.on('line', (line) => {
   let msg
   try { msg = JSON.parse(line) } catch { return }
+  if (msg && typeof msg.id === 'number' && !msg.method) {
+    const p = hostPending.get(msg.id)
+    if (p) {
+      hostPending.delete(msg.id)
+      clearTimeout(p.timer)
+      if (msg.error) p.reject(new Error(msg.error)); else p.resolve(msg.result || {})
+    }
+    return
+  }
   if (!msg || typeof msg.id !== 'number' || !msg.method) return
 
   if (msg.method === 'initialize') {
