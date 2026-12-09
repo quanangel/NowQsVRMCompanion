@@ -766,7 +766,10 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 	win.Show()
 	win.Focus()
 	if fullscreen && bounds.W > 0 {
-		if os.Getenv("WAYLAND_DISPLAY") != "" {
+		// 记录 134：Wayland 判定不能只看 WAYLAND_DISPLAY——SSH/systemd 拉起的实例可能缺它
+		// （GDK 仍会探 wayland-0 socket 走 Wayland），误走 SetPosition 会被合成器忽略→
+		// 覆盖层不全屏、偏移缩放露出实时桌面 dock/顶栏（冻结帧内再一份＝"双栏"）。
+		if os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("XDG_SESSION_TYPE") == "wayland" {
 			win.Fullscreen() // Wayland 合成器禁止客户端定位，退而全屏（主显示器）
 		} else {
 			win.SetPosition(bounds.X, bounds.Y)

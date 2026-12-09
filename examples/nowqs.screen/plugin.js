@@ -323,8 +323,22 @@ try:
 except OSError:
     pass
 `
+// 记录 133：捕获链诊断落盘（live sidecar stderr 被宿主缓冲不入 app.log，另写文件便于 SSH 取证）
+function capDbg(m) {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true })
+    fs.appendFileSync(path.join(DATA_DIR, 'capture-debug.log'), new Date().toISOString() + ' ' + m + '\n')
+  } catch { /* 诊断尽力而为 */ }
+}
+
 function linuxPortalShot(outPath) {
   const r = shSync('python3', ['-c', PORTAL_SHOT_PY, outPath], { timeout: 25000 })
+  if (r.status !== 0 || !fs.existsSync(outPath)) {
+    log('portal shot failed status=' + r.status + ' err=' + (r.error && r.error.message || '') + ' stderr=' + String(r.stderr || '').slice(-300))
+    capDbg('portal failed status=' + r.status + ' err=' + (r.error && r.error.message || '') + ' stderr=' + String(r.stderr || '').slice(-400))
+  } else {
+    capDbg('portal ok bytes=' + (fs.existsSync(outPath) ? fs.statSync(outPath).size : 0))
+  }
   return r.status === 0 && fs.existsSync(outPath)
 }
 
@@ -346,11 +360,13 @@ function linuxGrabFull(outPath, mon) {
     const sz = probeSize(outPath) || { w: 0, h: 0 }
     return { x: 0, y: 0, w: sz.w, h: sz.h, scale: 1 }
   }
+  log('legacy gnome dbus failed status=' + g.status + ' stderr=' + String(g.stderr || '').slice(-200))
   const gr = shSync('grim', [outPath], { timeout: 20000 })
   if (gr.status === 0 && fs.existsSync(outPath)) {
     const sz = probeSize(outPath) || { w: 0, h: 0 }
     return { x: 0, y: 0, w: sz.w, h: sz.h, scale: 1 }
   }
+  log('grim failed status=' + gr.status + ' err=' + (gr.error && gr.error.message || ''))
   throw new Error(tr('Wayland 截屏需要 xdg-desktop-portal（python3-gi）、GNOME（gdbus）或 wlroots（grim）', 'Wayland capture requires xdg-desktop-portal (python3-gi), GNOME (gdbus) or wlroots (grim)'))
 }
 
