@@ -75,9 +75,11 @@
   /* 选区覆盖层（记录 127 Linux）：整窗 canvas 冻结帧，无内边距 */
   body.select-mode { padding: 0; overflow: hidden; }
   #page-select { position: fixed; inset: 0; }
-  /* 记录 135：opacity .999 破坏 opaque region——不透明全屏页会满足 mutter 直扫（unredirect）
-     条件，Haswell 核显扫出无效缓冲整屏黑且窗口退出合成场景；微透明强制走合成路径（肉眼无差） */
-  #sel-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; opacity: .999; }
+  /* 记录 137：opacity .99 破坏 surface opaque region——不透明全屏页触发 mutter 全屏直扫
+     （unredirect）：本地显示器直扫 WebKit 缓冲正常，但合成场景侧为黑占位→所有远程/
+     portal/pipewire 捕获整屏黑（实机本地好/远程黑的根因）。.999 会被 WebKit 舍入为
+     不透明（255×.999≈255）无效；.99 可靠破区强制合成路径（1% 透显肉眼无差） */
+  #sel-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; opacity: .99; }
   #sel-info { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); max-width: 92vw;
     background: rgba(14,17,26,.82); color: #e8ecf6; font-size: 12px; line-height: 1.5; padding: 5px 14px;
     border-radius: 999px; border: 1px solid rgba(255,255,255,.18); pointer-events: none; white-space: nowrap;
@@ -770,7 +772,7 @@ $('sel-canvas').addEventListener('contextmenu', (e) => {
 })
 window.addEventListener('keydown', (e) => {
   if (route.page !== 'select' || selDone) return
-  if (e.key === 'Escape') { e.preventDefault(); void selCancel(); return }
+  if (e.key === 'Escape') { e.preventDefault(); uiLog('esc'); void selCancel(); return }
   if (e.key === 'Enter') { e.preventDefault(); void selConfirm(); return }
   if (!selRect) return
   const step = e.shiftKey ? 10 : 1

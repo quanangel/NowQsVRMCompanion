@@ -673,6 +673,12 @@ func (s *WindowService) SetPluginPanelTopmost(id string, on bool) {
 	}
 }
 
+// DebugLog 记录 136：前端链取证入口——宿主 vue→srcdoc iframe 桥各环节落 app.log，
+// 与插件 ui 日志（capture-debug.log）对照指认黑屏链断点（白名单曾吞 uiLog 致假阴性）。
+func (s *WindowService) DebugLog(msg string) {
+	log.Printf("ui-chain %s", msg)
+}
+
 // pluginPageKey 插件子页面窗口（编辑/单便签视图等）的唯一键。
 func pluginPageKey(pluginID, page, kind, id string) string {
 	return pluginID + "|" + page + "|" + kind + "|" + id

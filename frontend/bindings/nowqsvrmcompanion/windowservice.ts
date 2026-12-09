@@ -40,6 +40,14 @@ export function ConsumePendingTranslate(): $CancellablePromise<string> {
     return $Call.ByID(1191623946);
 }
 
+/**
+ * DebugLog 记录 136：前端链取证入口——宿主 vue→srcdoc iframe 桥各环节落 app.log，
+ * 与插件 ui 日志（capture-debug.log）对照指认黑屏链断点（白名单曾吞 uiLog 致假阴性）。
+ */
+export function DebugLog(msg: string): $CancellablePromise<void> {
+    return $Call.ByID(2232203598, msg);
+}
+
 export function GetPosition(): $CancellablePromise<[number, number]> {
     return $Call.ByID(201079168);
 }

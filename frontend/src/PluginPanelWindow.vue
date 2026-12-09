@@ -102,7 +102,9 @@ async function init() {
   void Window.SetTitle(title.value)
   try {
     html.value = await PluginService.ReadPanelHTML(pluginId)
+    WindowService.DebugLog('html bytes=' + html.value.length + ' page=' + page)
   } catch (err) {
+    WindowService.DebugLog('html err=' + String(err) + ' page=' + page)
     html.value = `<body style="color:#ffb4b4;font-family:sans-serif;padding:16px">${t('pp.loadFailed', { err: String(err) })}</body>`
   }
 }
@@ -127,6 +129,7 @@ async function refreshMeta() {
 }
 
 function onIframeLoad() {
+  WindowService.DebugLog('iframe load page=' + page + ' chrome=' + chrome)
   post({ vrc: true, type: 'init', pluginId, page, kind, id: itemId, theme: theme.value, language: language.value })
 }
 
@@ -134,6 +137,7 @@ async function onMessage(e: MessageEvent) {
   if (!iframeEl.value || e.source !== iframeEl.value.contentWindow) return
   const d = e.data as Record<string, unknown> | null
   if (!d || d.vrc !== true) return
+  WindowService.DebugLog('msg ' + String(d.type) + ' page=' + page)
 
   switch (d.type) {
     case 'ready':
@@ -189,6 +193,7 @@ async function onMessage(e: MessageEvent) {
       const args = String(d.args ?? '')
       const allowed = (plugin?.commands ?? []).some((c) => c.name === name)
       if (!allowed) {
+        WindowService.DebugLog('invoke undeclared ' + name + ' page=' + page)
         post({ vrc: true, type: 'result', id: d.id, error: t('pp.undeclared', { name }) })
         return
       }
@@ -196,6 +201,7 @@ async function onMessage(e: MessageEvent) {
         const res = await PluginService.InvokeCommand(name, args)
         post({ vrc: true, type: 'result', id: d.id, text: res?.text ?? '', speak: !!res?.speak })
       } catch (err) {
+        WindowService.DebugLog('invoke err ' + name + ' ' + String(err) + ' page=' + page)
         post({ vrc: true, type: 'result', id: d.id, error: err instanceof Error ? err.message : String(err) })
       }
       break
@@ -220,6 +226,7 @@ async function onMessage(e: MessageEvent) {
 }
 
 onMounted(() => {
+  WindowService.DebugLog('mounted page=' + page + ' chrome=' + chrome + ' plugin=' + pluginId)
   window.addEventListener('message', onMessage)
   unsubs.push(Events.On('config:changed', () => void loadTheme()))
   unsubs.push(Events.On('plugins:changed', () => void refreshMeta()))
