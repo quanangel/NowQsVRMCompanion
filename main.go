@@ -29,6 +29,16 @@ var trayIconICO []byte
 var trayIconPNG []byte
 
 func main() {
+	// 记录 131：双击启动无终端，崩溃/退出无从取证→落盘 app.log（applog.go）；
+	// linux 另把原生 stdout/stderr 重定向入日志（GTK/WebKit 崩溃输出可取证）。
+	if f := setupAppLog(); f != nil {
+		defer f.Close()
+		redirectNativeOutput(f)
+	}
+	log.Printf("nowqs build-131 applog exe=%s args=%v", os.Args[0], os.Args[1:])
+	log.Printf("env DISPLAY=%q WAYLAND_DISPLAY=%q XDG_RUNTIME_DIR=%q XDG_SESSION_TYPE=%q GDK_BACKEND=%q GSK_RENDERER=%q GDK_DEBUG=%q",
+		os.Getenv("DISPLAY"), os.Getenv("WAYLAND_DISPLAY"), os.Getenv("XDG_RUNTIME_DIR"),
+		os.Getenv("XDG_SESSION_TYPE"), os.Getenv("GDK_BACKEND"), os.Getenv("GSK_RENDERER"), os.Getenv("GDK_DEBUG"))
 	// mac 真机排障标记：终端运行时可见，确证跑的是含透明修复的构建（记录 126）。
 	if runtime.GOOS == "darwin" {
 		log.Printf("nowqs build-126 mac-transparent-fix (Mac.Backdrop=transparent + private_mac_apis)")
@@ -168,13 +178,18 @@ func main() {
 		saveCfg()
 	})
 
-	// Linux GTK4：Wails setTransparent() 为空实现，window 节点保留主题背景色→整窗不透明。
-	// 窗口显示后在主线程注入 display 级 CSS 清背景（transparent_linux.go；其他平台空实现）。
-	if runtime.GOOS == "linux" {
-		win.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
+	// 记录 131：主窗 show/hide 落日志——排查「主界面退出但子界面还在」（区分隐藏/崩溃/残留）。
+	win.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
+		log.Printf("main window show")
+		// Linux GTK4：Wails setTransparent() 为空实现，window 节点保留主题背景色→整窗不透明。
+		// 窗口显示后在主线程注入 display 级 CSS 清背景（transparent_linux.go；其他平台空实现）。
+		if runtime.GOOS == "linux" {
 			application.InvokeSync(applyLinuxTransparentCSS)
-		})
-	}
+		}
+	})
+	win.OnWindowEvent(events.Common.WindowHide, func(*application.WindowEvent) {
+		log.Printf("main window hide")
+	})
 
 	// 托盘菜单按当前语言构建；语言切换时经 SetMenu 重建（Wails 支持重设）。
 	buildTrayMenu := func() *application.Menu {
@@ -219,6 +234,7 @@ func main() {
 		})
 		m.AddSeparator()
 		m.Add(i18n.T("tray.quit")).OnClick(func(ctx *application.Context) {
+			log.Printf("quit requested via tray")
 			app.Quit()
 		})
 		return m
@@ -250,8 +266,11 @@ func main() {
 	startIdleLoop(app, cfg)
 	shortcutSvc.ApplyShortcuts()
 
-	if err := app.Run(); err != nil {
-		log.Fatal(err)
-	}
+	runErr := app.Run()
+	// 记录 131：退出原因落日志（正常退出/错误），双击场景事后可查。
+	log.Printf("==== app exit pid=%d err=%v ====", os.Getpid(), runErr)
 	pluginSvc.StopAll()
+	if runErr != nil {
+		os.Exit(1)
+	}
 }
