@@ -35,7 +35,7 @@ func main() {
 		defer f.Close()
 		redirectNativeOutput(f)
 	}
-	log.Printf("nowqs build-131 applog exe=%s args=%v", os.Args[0], os.Args[1:])
+	log.Printf("nowqs build-132 applog exe=%s args=%v", os.Args[0], os.Args[1:])
 	log.Printf("env DISPLAY=%q WAYLAND_DISPLAY=%q XDG_RUNTIME_DIR=%q XDG_SESSION_TYPE=%q GDK_BACKEND=%q GSK_RENDERER=%q GDK_DEBUG=%q",
 		os.Getenv("DISPLAY"), os.Getenv("WAYLAND_DISPLAY"), os.Getenv("XDG_RUNTIME_DIR"),
 		os.Getenv("XDG_SESSION_TYPE"), os.Getenv("GDK_BACKEND"), os.Getenv("GSK_RENDERER"), os.Getenv("GDK_DEBUG"))

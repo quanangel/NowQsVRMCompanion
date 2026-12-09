@@ -28,7 +28,7 @@ static gboolean monitorRect(int* x, int* y, int* w, int* h) {
 	}
 	GListModel* mons = gdk_display_get_monitors(d);
 	guint n = g_list_model_get_n_items(mons);
-	if (n == 0) { g_object_unref(mons); return FALSE; }
+	if (n == 0) return FALSE;
 	GdkMonitor* pick = NULL;
 	for (guint i = 0; i < n; i++) {
 		GdkMonitor* m = GDK_MONITOR(g_list_model_get_item(mons, i));
@@ -43,7 +43,9 @@ static gboolean monitorRect(int* x, int* y, int* w, int* h) {
 		g_object_unref(m);
 	}
 	if (!pick) pick = GDK_MONITOR(g_list_model_get_item(mons, 0));
-	g_object_unref(mons);
+	// mons 为 transfer-none（display 持有，见 Gdk-4.0.gir），不可 unref；
+	// 131 及以前误 unref 致悬垂，下次查询 G_IS_LIST_MODEL 断言刷屏后 SIGABRT/SIGSEGV（记录 132）。
+	// g_list_model_get_item 为 transfer-full，取出的 GdkMonitor 须各自 unref。
 	if (!pick) return FALSE;
 	GdkRectangle r;
 	gdk_monitor_get_geometry(pick, &r);
