@@ -1338,7 +1338,7 @@ function captureFlow(mode, after, verb, annotate, dir) {
 // 流程：captureFlow(region) → 先抓冻结帧（记录 133，防覆盖层入镜）→ open select 页
 // （fullscreen/chrome=false）→ 页 invoke screen_select_frame 读回预抓帧 → 拖拽选区 →
 // 页内 canvas 裁剪 → invoke screen_select_done 回传 base64 落盘登记 → 页自行 close；
-// Esc/右键 → screen_select_cancel。标注编辑待移植。
+// Esc/右键 → screen_select_cancel。记录 139：页内标注编辑器对齐 Windows（9 工具/8 色 3 线宽/圆角羽化/撤销/F2/放大镜）。
 let pendingSelect = null // {id, outPath, after, frame:{x,y,w,h,scale}}
 const SEL_FRAME = path.join(BIN_DIR, 'select-frame.png')
 
@@ -1381,7 +1381,7 @@ function linuxCaptureFlow(mode, after, verb, dir) {
         toast(tr('选区窗口打开失败：', 'Failed to open the selection window: ') + e.message)
       }
     })
-  return tr('选区覆盖层已启动：拖拽选择区域，回车确认、Esc/右键取消、方向键微调（Linux 标注编辑待移植）', 'Selection overlay started: drag to select, Enter confirms, Esc/right-click cancels, arrows nudge (annotation editor coming to Linux)')
+  return tr('选区覆盖层已启动：拖拽选区后标注（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊，8 色 3 线宽、圆角/羽化；Ctrl+Z 撤销、方向键微调、F2 四则精调；放大镜看色/坐标、单击复制色值），回车确认、Esc/右键取消', 'Selection overlay started: drag a selection to annotate (move/rectangle/ellipse/arrow/pen/text/mosaic/picker/blur, 8 colors 3 widths, radius/feather; Ctrl+Z undo, arrows nudge, F2 arithmetic fine-tune; magnifier shows color/coords, click copies color); Enter confirms, Esc/right-click cancels')
 }
 
 function clearSelFrame() { try { fs.unlinkSync(SEL_FRAME) } catch { /* 已不存在 */ } }

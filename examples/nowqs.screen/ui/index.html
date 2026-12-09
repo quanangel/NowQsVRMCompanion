@@ -84,6 +84,32 @@
     background: rgba(14,17,26,.82); color: #e8ecf6; font-size: 12px; line-height: 1.5; padding: 5px 14px;
     border-radius: 999px; border: 1px solid rgba(255,255,255,.18); pointer-events: none; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+  /* 记录 139：标注编辑器（对齐 Windows ScreenCap）——竖排工具栏/弹层/放大镜/F2/文字输入 */
+  #sel-toolbar { position: absolute; display: flex; flex-direction: column; gap: 4px; padding: 6px;
+    background: rgba(24,28,44,.92); border: 1px solid rgba(255,255,255,.16); border-radius: 10px;
+    box-shadow: 0 6px 20px rgba(0,0,0,.4); z-index: 5; }
+  #sel-toolbar button { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center;
+    border-radius: 6px; color: #dfe5f2; font-size: 13px; line-height: 1; }
+  #sel-toolbar button:hover { background: rgba(255,255,255,.12); }
+  #sel-toolbar button.on { background: #6a7bff; color: #fff; }
+  #sel-toolbar .swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,.5); }
+  #sel-toolbar .sep { height: 1px; background: rgba(255,255,255,.16); margin: 2px 0; }
+  .sel-pop { position: absolute; display: flex; gap: 6px; padding: 8px; background: rgba(24,28,44,.95);
+    border: 1px solid rgba(255,255,255,.16); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.4); z-index: 6; }
+  .sel-pop button { min-width: 24px; height: 24px; padding: 0 6px; border-radius: 6px; color: #dfe5f2; font-size: 12px;
+    display: flex; align-items: center; justify-content: center; }
+  .sel-pop button.on { outline: 2px solid #6a7bff; }
+  .sel-pop .swatch { width: 18px; height: 18px; border-radius: 4px; border: 1px solid rgba(255,255,255,.5); }
+  #sel-mag { position: absolute; z-index: 7; pointer-events: none; background: rgba(14,17,26,.9);
+    border: 1px solid rgba(255,255,255,.25); border-radius: 8px; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+  #sel-mag canvas { display: block; border-radius: 4px; image-rendering: pixelated; }
+  #sel-mag .mag-label { color: #e8ecf6; font-size: 11px; margin-top: 3px; white-space: nowrap; }
+  #sel-f2, #sel-text { position: absolute; z-index: 8; display: flex; gap: 6px; align-items: center;
+    background: rgba(24,28,44,.95); border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 6px; }
+  #sel-f2 label { color: #9aa3b8; font-size: 11px; }
+  #sel-f2 input, #sel-text input { width: 64px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.2);
+    border-radius: 5px; color: #e8ecf6; font-size: 12px; padding: 3px 5px; }
+  #sel-text input { width: 180px; }
 </style>
 </head>
 <body>
@@ -209,6 +235,17 @@
   <section id="page-select" hidden>
     <canvas id="sel-canvas"></canvas>
     <div id="sel-info"></div>
+    <div id="sel-toolbar" hidden></div>
+    <div id="sel-pop-color" class="sel-pop" hidden></div>
+    <div id="sel-pop-width" class="sel-pop" hidden></div>
+    <div id="sel-pop-radius" class="sel-pop" hidden></div>
+    <div id="sel-pop-feather" class="sel-pop" hidden></div>
+    <div id="sel-mag" hidden><canvas id="sel-mag-cv" width="121" height="121"></canvas><div class="mag-label" id="sel-mag-label"></div></div>
+    <div id="sel-f2" hidden>
+      <label>X</label><input id="sel-f2-x"><label>Y</label><input id="sel-f2-y">
+      <label>W</label><input id="sel-f2-w"><label>H</label><input id="sel-f2-h">
+    </div>
+    <div id="sel-text" hidden><input id="sel-text-input" placeholder="文字 / text"></div>
   </section>
 
 <script>
@@ -650,7 +687,7 @@ window.addEventListener('keydown', (e) => {
 })
 
 // ---------- 选区覆盖层（记录 127 Linux：冻结帧 canvas 拖拽，页内裁剪回传 base64） ----------
-// 标注编辑/F2 精调/放大镜待记录 128 对齐 Windows；本期仅基础选区。
+// 记录 139：标注编辑器/F2 精调/放大镜已对齐 Windows ScreenCap（见下方 helper 块）。
 let selFrame = null   // 冻结帧显示器原点 {x,y}（物理像素，登记坐标用）
 let selImg = null     // 冻结帧 Image（canvas 背板=帧原始尺寸，CSS 铺满全窗）
 let selRect = null    // 选区 {x,y,w,h}（帧坐标）
@@ -660,23 +697,31 @@ let selDone = false   // 已确认/取消：beforeunload 不再兜底
 function selInfo(text) { $('sel-info').textContent = text }
 function selHint() {
   return selRect
-    ? `${selFrame.x + selRect.x}, ${selFrame.y + selRect.y}  ${selRect.w}×${selRect.h} · ` + tr('回车确认 · Esc/右键取消 · 方向键微调（Shift×10）', 'Enter confirms · Esc/right-click cancels · arrows nudge (Shift×10)')
-    : tr('拖拽选择区域 · Esc/右键取消', 'Drag to select an area · Esc/right-click cancels')
+    ? `${selFrame.x + selRect.x}, ${selFrame.y + selRect.y}  ${selRect.w}×${selRect.h} · ` + tr('回车确认 · Esc/右键取消 · 方向键微调（Shift×10）· Ctrl+Z 撤销 · F2 精调', 'Enter confirms · Esc/right-click cancels · arrows nudge (Shift×10) · Ctrl+Z undo · F2 fine-tune')
+    : tr('拖拽选择区域 · Esc/右键取消 · 单击复制色值', 'Drag to select an area · Esc/right-click cancels · click copies color')
 }
 function selDraw() {
   const cv = $('sel-canvas'), ctx = cv.getContext('2d')
   ctx.drawImage(selImg, 0, 0)
-  if (!selRect) return
+  if (!selRect) { layoutToolbar(); return }
   const { x, y, w, h } = selRect
   ctx.fillStyle = 'rgba(10,12,20,.45)'
   ctx.fillRect(0, 0, cv.width, y)
   ctx.fillRect(0, y + h, cv.width, cv.height - y - h)
   ctx.fillRect(0, y, x, h)
   ctx.fillRect(x + w, y, cv.width - x - w, h)
+  // 标注裁剪进选区
+  ctx.save()
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip()
+  for (const a of annos) renderAnno(ctx, a)
+  if (drawing) renderAnno(ctx, drawing)
+  ctx.restore()
   const lw = Math.max(1, Math.round(cv.width / Math.max(1, cv.clientWidth)))
   ctx.strokeStyle = '#6a7bff'
   ctx.lineWidth = lw
   ctx.strokeRect(x + lw / 2, y + lw / 2, Math.max(1, w - lw), Math.max(1, h - lw))
+  if (tool === 0) drawHandles(ctx, lw)
+  layoutToolbar()
 }
 function selPoint(e) {
   const cv = $('sel-canvas'), r = cv.getBoundingClientRect()
@@ -707,7 +752,11 @@ async function selConfirm() {
   try {
     const c = document.createElement('canvas')
     c.width = selRect.w; c.height = selRect.h
-    c.getContext('2d').drawImage(selImg, selRect.x, selRect.y, selRect.w, selRect.h, 0, 0, selRect.w, selRect.h)
+    const cc = c.getContext('2d')
+    cc.drawImage(selImg, selRect.x, selRect.y, selRect.w, selRect.h, 0, 0, selRect.w, selRect.h)
+    cc.save(); cc.translate(-selRect.x, -selRect.y)
+    for (const a of annos) renderAnno(cc, a)
+    cc.restore()
     const data = c.toDataURL('image/png').split(',')[1]
     await invoke('screen_select_done', { data, x: selFrame.x + selRect.x, y: selFrame.y + selRect.y, w: selRect.w, h: selRect.h, scale: 1 })
   } catch (e) {
@@ -739,6 +788,10 @@ async function initSelect() {
     selDraw()
     selInfo(selHint())
     uiLog('frame ok ' + img.naturalWidth + 'x' + img.naturalHeight)
+    buildPix()
+    annos = []; drawing = null; moveDrag = null; resizeDrag = null
+    if (!annoUIReady) { annoUIReady = true; initAnnoUI() }
+    refreshToolbar()
   } catch (e) {
     uiLog('frame fail ' + (e && e.message || e))
     showErr(e)
@@ -749,22 +802,47 @@ $('sel-canvas').addEventListener('pointerdown', (e) => {
   if (route.page !== 'select' || selDone || !selImg) return
   if (e.button === 2) { void selCancel(); return }
   if (e.button !== 0) return
-  selDrag = selPoint(e)
-  selRect = null
-  $('sel-canvas').setPointerCapture(e.pointerId)
-  selDraw(); selInfo(selHint())
+  hidePops()
+  const pt = selPoint(e)
+  if (tool === 7) { copyColor(pt); return }
+  if (!selRect) { selDrag = pt; $('sel-canvas').setPointerCapture(e.pointerId); selDraw(); selInfo(selHint()); return }
+  if (tool === 0) {
+    const h = hitHandle(pt)
+    if (h >= 0) resizeDrag = { h, start: pt, orig: { ...selRect } }
+    else if (inRect(pt, selRect)) moveDrag = { start: pt, orig: { ...selRect } }
+    else { selDrag = pt; selRect = null; annos = [] }
+    $('sel-canvas').setPointerCapture(e.pointerId); selDraw(); selInfo(selHint()); return
+  }
+  if (tool === 5) { openText(pt, e); return }
+  drawing = newAnno(tool, pt)
+  $('sel-canvas').setPointerCapture(e.pointerId); selDraw()
 })
 $('sel-canvas').addEventListener('pointermove', (e) => {
-  if (route.page !== 'select' || !selDrag || selDone) return
-  selRect = selClamp(selNorm(selDrag, selPoint(e)))
-  selDraw(); selInfo(selHint())
+  if (route.page !== 'select' || selDone || !selImg) return
+  const pt = selPoint(e)
+  updateMag(pt, e)
+  if (selDrag) { selRect = selClamp(selNorm(selDrag, pt)); selDraw(); selInfo(selHint()); return }
+  if (moveDrag) { selRect = selClamp({ ...moveDrag.orig, x: moveDrag.orig.x + pt.x - moveDrag.start.x, y: moveDrag.orig.y + pt.y - moveDrag.start.y }); selDraw(); selInfo(selHint()); return }
+  if (resizeDrag) { selRect = selClamp(applyResize(resizeDrag, pt)); selDraw(); selInfo(selHint()); return }
+  if (drawing) { updateAnno(drawing, pt); selDraw(); return }
+  const cv = $('sel-canvas')
+  if (tool === 0 && selRect) { const h = hitHandle(pt); cv.style.cursor = h >= 0 ? HANDLE_CURSOR[h] : (inRect(pt, selRect) ? 'move' : 'crosshair') }
+  else cv.style.cursor = tool === 7 ? 'copy' : 'crosshair'
 })
 $('sel-canvas').addEventListener('pointerup', (e) => {
-  if (route.page !== 'select' || !selDrag) return
-  selRect = selClamp(selNorm(selDrag, selPoint(e)))
-  selDrag = null
-  if (selRect.w < 3 || selRect.h < 3) selRect = null // 视为单击，不保留过小选区
-  selDraw(); selInfo(selHint())
+  if (route.page !== 'select' || selDone) return
+  const pt = selPoint(e)
+  if (selDrag) {
+    selRect = selClamp(selNorm(selDrag, pt)); selDrag = null
+    if (selRect.w < 3 || selRect.h < 3) { selRect = null; if (tool !== 7) copyColor(pt) }
+    selDraw(); selInfo(selHint()); return
+  }
+  if (moveDrag || resizeDrag) { moveDrag = null; resizeDrag = null; selDraw(); selInfo(selHint()); return }
+  if (drawing) { if (annoValid(drawing)) annos.push(drawing); drawing = null; selDraw(); return }
+})
+$('sel-canvas').addEventListener('dblclick', (e) => {
+  if (route.page !== 'select' || selDone) return
+  if (tool === 0 && selRect) { e.preventDefault(); void selConfirm() }
 })
 $('sel-canvas').addEventListener('contextmenu', (e) => {
   e.preventDefault()
@@ -772,8 +850,11 @@ $('sel-canvas').addEventListener('contextmenu', (e) => {
 })
 window.addEventListener('keydown', (e) => {
   if (route.page !== 'select' || selDone) return
+  if (e.target && e.target.tagName === 'INPUT') return
   if (e.key === 'Escape') { e.preventDefault(); uiLog('esc'); void selCancel(); return }
   if (e.key === 'Enter') { e.preventDefault(); void selConfirm(); return }
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); annos.pop(); selDraw(); return }
+  if (e.key === 'F2') { e.preventDefault(); if (selRect) openF2(); return }
   if (!selRect) return
   const step = e.shiftKey ? 10 : 1
   if (e.key === 'ArrowLeft') selRect.x -= step
@@ -785,6 +866,114 @@ window.addEventListener('keydown', (e) => {
   selClamp(selRect)
   selDraw(); selInfo(selHint())
 })
+// ---------- 记录 139：标注编辑器（对齐 Windows ScreenCap 语义：8 色 3 线宽/圆角/羽化/9 工具/撤销/F2/放大镜） ----------
+const SEL_COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#007aff', '#af52de', '#141414', '#ffffff']
+const SEL_WIDTHS = [2, 4, 8]
+const SEL_RADIUS = [0, 6, 12, 24]
+const SEL_FEATHER = [0, 4, 8, 16]
+const SEL_TOOLS = [
+  ['✥', '移动', 'Move'], ['▭', '矩形', 'Rectangle'], ['◯', '椭圆', 'Ellipse'], ['↗', '箭头', 'Arrow'],
+  ['✎', '画笔', 'Pen'], ['T', '文字', 'Text'], ['▦', '马赛克', 'Mosaic'], ['⌖', '取色器', 'Picker'], ['≋', '模糊', 'Blur'],
+]
+const HANDLE_CURSOR = ['nwse-resize', 'ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize', 'ew-resize']
+let tool = 0, colorIdx = 0, widthIdx = 1, radiusIdx = 0, featherIdx = 0
+let annos = [], drawing = null, moveDrag = null, resizeDrag = null
+let selPix = null, annoUIReady = false, textPt = null
+function curColor() { return SEL_COLORS[colorIdx] }
+function curWidth() { return SEL_WIDTHS[widthIdx] }
+function curRadius() { return SEL_RADIUS[radiusIdx] }
+function curFeather() { return SEL_FEATHER[featherIdx] }
+function inRect(p, r) { return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h }
+function selClient(fx, fy) { const cv = $('sel-canvas'), r = cv.getBoundingClientRect(); return { x: r.left + fx * r.width / cv.width, y: r.top + fy * r.height / cv.height } }
+function handlePoints(r) { const { x, y, w, h } = r; return [{ x, y }, { x: x + w / 2, y }, { x: x + w, y }, { x: x + w, y: y + h / 2 }, { x: x + w, y: y + h }, { x: x + w / 2, y: y + h }, { x, y: y + h }, { x, y: y + h / 2 }] }
+function hitHandle(p) { if (!selRect) return -1; const hs = handlePoints(selRect); const cv = $('sel-canvas'); const tol = Math.max(6, Math.round(cv.width / Math.max(1, cv.clientWidth)) * 6); for (let i = 0; i < 8; i++) { if (Math.abs(p.x - hs[i].x) <= tol && Math.abs(p.y - hs[i].y) <= tol) return i } return -1 }
+function drawHandles(ctx, lw) { const hs = handlePoints(selRect); const s = Math.max(4, lw * 4); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#6a7bff'; ctx.lineWidth = lw; for (const p of hs) { ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s); ctx.strokeRect(p.x - s / 2, p.y - s / 2, s, s) } }
+function applyResize(d, pt) { const o = d.orig; let x = o.x, y = o.y, w = o.w, h = o.h; const dx = pt.x - d.start.x, dy = pt.y - d.start.y; const H = d.h
+  if (H === 0 || H === 6 || H === 7) { x = o.x + dx; w = o.w - dx }
+  if (H === 2 || H === 3 || H === 4) { w = o.w + dx }
+  if (H === 0 || H === 1 || H === 2) { y = o.y + dy; h = o.h - dy }
+  if (H === 4 || H === 5 || H === 6) { h = o.h + dy }
+  return { x, y, w: Math.max(1, w), h: Math.max(1, h) } }
+function newAnno(t, pt) {
+  if (t === 4) return { type: 4, pts: [pt], c: curColor(), w: curWidth() }
+  if (t === 3) return { type: 3, a: pt, b: pt, c: curColor(), w: curWidth() }
+  if (t === 1) return { type: 1, s: pt, r: { x: pt.x, y: pt.y, w: 0, h: 0 }, c: curColor(), w: curWidth(), rad: curRadius() }
+  if (t === 2) return { type: 2, s: pt, r: { x: pt.x, y: pt.y, w: 0, h: 0 }, c: curColor(), w: curWidth() }
+  if (t === 6) return { type: 6, s: pt, r: { x: pt.x, y: pt.y, w: 0, h: 0 }, feather: curFeather(), rad: curRadius() }
+  if (t === 8) return { type: 8, s: pt, r: { x: pt.x, y: pt.y, w: 0, h: 0 }, feather: curFeather(), rad: curRadius() }
+  return null
+}
+function updateAnno(a, pt) { if (a.type === 4) a.pts.push(pt); else if (a.type === 3) a.b = pt; else a.r = selNorm(a.s, pt) }
+function annoValid(a) { if (a.type === 4) return a.pts.length >= 2; if (a.type === 3) return Math.hypot(a.b.x - a.a.x, a.b.y - a.a.y) >= 4; if (a.type === 6) return a.r.w >= 6 && a.r.h >= 6; if (a.type === 8) return a.r.w >= 3 && a.r.h >= 3; return a.r.w >= 2 && a.r.h >= 2 }
+function roundRectPath(ctx, x, y, w, h, r) { r = Math.max(0, Math.min(r, w / 2, h / 2)); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath() }
+function drawPixelRegion(ctx, r, rad, feather, mode) {
+  if (r.w < 1 || r.h < 1) return
+  const t = document.createElement('canvas'); t.width = Math.max(1, Math.round(r.w)); t.height = Math.max(1, Math.round(r.h)); const tc = t.getContext('2d')
+  if (mode === 'mosaic') { const b = Math.max(4, Math.round(Math.min(r.w, r.h) / 12)); const s = document.createElement('canvas'); s.width = Math.max(1, Math.round(r.w / b)); s.height = Math.max(1, Math.round(r.h / b)); const sc = s.getContext('2d'); sc.drawImage(selImg, r.x, r.y, r.w, r.h, 0, 0, s.width, s.height); tc.imageSmoothingEnabled = false; tc.drawImage(s, 0, 0, s.width, s.height, 0, 0, t.width, t.height) }
+  else { tc.filter = 'blur(' + Math.max(2, Math.round(Math.min(r.w, r.h) / 14)) + 'px)'; tc.drawImage(selImg, r.x, r.y, r.w, r.h, 0, 0, t.width, t.height); tc.filter = 'none' }
+  if (feather > 0) { tc.globalCompositeOperation = 'destination-out'; const w = t.width, h = t.height, f = Math.min(feather, Math.floor(Math.min(w, h) / 2))
+    if (f > 0) { let g = tc.createLinearGradient(0, 0, 0, f); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)'); tc.fillStyle = g; tc.fillRect(0, 0, w, f)
+      g = tc.createLinearGradient(0, h, 0, h - f); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)'); tc.fillStyle = g; tc.fillRect(0, h - f, w, f)
+      g = tc.createLinearGradient(0, 0, f, 0); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)'); tc.fillStyle = g; tc.fillRect(0, 0, f, h)
+      g = tc.createLinearGradient(w, 0, w - f, 0); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)'); tc.fillStyle = g; tc.fillRect(w - f, 0, f, h) }
+    tc.globalCompositeOperation = 'source-over' }
+  ctx.save(); roundRectPath(ctx, r.x, r.y, r.w, r.h, rad || 0); ctx.clip(); ctx.drawImage(t, r.x, r.y); ctx.restore()
+}
+function renderAnno(ctx, a) {
+  ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round'
+  if (a.type === 1) { ctx.strokeStyle = a.c; ctx.lineWidth = a.w; roundRectPath(ctx, a.r.x, a.r.y, a.r.w, a.r.h, a.rad); ctx.stroke() }
+  else if (a.type === 2) { ctx.strokeStyle = a.c; ctx.lineWidth = a.w; ctx.beginPath(); ctx.ellipse(a.r.x + a.r.w / 2, a.r.y + a.r.h / 2, Math.max(0.5, a.r.w / 2), Math.max(0.5, a.r.h / 2), 0, 0, Math.PI * 2); ctx.stroke() }
+  else if (a.type === 3) { ctx.strokeStyle = a.c; ctx.lineWidth = a.w; ctx.beginPath(); ctx.moveTo(a.a.x, a.a.y); ctx.lineTo(a.b.x, a.b.y); ctx.stroke(); const ang = Math.atan2(a.b.y - a.a.y, a.b.x - a.a.x); const hl = Math.max(8, a.w * 4); ctx.beginPath(); ctx.moveTo(a.b.x, a.b.y); ctx.lineTo(a.b.x - hl * Math.cos(ang - 0.5), a.b.y - hl * Math.sin(ang - 0.5)); ctx.moveTo(a.b.x, a.b.y); ctx.lineTo(a.b.x - hl * Math.cos(ang + 0.5), a.b.y - hl * Math.sin(ang + 0.5)); ctx.stroke() }
+  else if (a.type === 4) { ctx.strokeStyle = a.c; ctx.lineWidth = a.w; ctx.beginPath(); a.pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke() }
+  else if (a.type === 5) { ctx.fillStyle = a.c; ctx.font = (16 + SEL_WIDTHS.indexOf(a.w) * 8) + 'px sans-serif'; ctx.textBaseline = 'top'; ctx.fillText(a.text, a.x, a.y) }
+  else if (a.type === 6 || a.type === 8) drawPixelRegion(ctx, a.r, a.rad, a.feather, a.type === 6 ? 'mosaic' : 'blur')
+  ctx.restore()
+}
+function buildPix() { const c = document.createElement('canvas'); c.width = selImg.naturalWidth; c.height = selImg.naturalHeight; const x = c.getContext('2d'); x.drawImage(selImg, 0, 0); selPix = x.getImageData(0, 0, c.width, c.height) }
+function hexAt(p) { if (!selPix) return '#000000'; const x = clamp(p.x, 0, selPix.width - 1), y = clamp(p.y, 0, selPix.height - 1); const i = (y * selPix.width + x) * 4; const d = selPix.data; return '#' + [d[i], d[i + 1], d[i + 2]].map(v => v.toString(16).padStart(2, '0')).join('') }
+function updateMag(pt, e) { const mag = $('sel-mag'); if (!selImg || !selPix) { mag.hidden = true; return } mag.hidden = false
+  const mc = $('sel-mag-cv'), mx = mc.getContext('2d'); const N = 11, half = 5
+  const t = document.createElement('canvas'); t.width = N; t.height = N; const tx = t.getContext('2d'); const id = tx.createImageData(N, N)
+  for (let dy = 0; dy < N; dy++) for (let dx = 0; dx < N; dx++) { const sx = clamp(pt.x - half + dx, 0, selPix.width - 1), sy = clamp(pt.y - half + dy, 0, selPix.height - 1); const si = (sy * selPix.width + sx) * 4, di = (dy * N + dx) * 4; id.data[di] = selPix.data[si]; id.data[di + 1] = selPix.data[si + 1]; id.data[di + 2] = selPix.data[si + 2]; id.data[di + 3] = 255 }
+  tx.putImageData(id, 0, 0); mx.imageSmoothingEnabled = false; mx.clearRect(0, 0, 121, 121); mx.drawImage(t, 0, 0, N, N, 0, 0, 121, 121)
+  mx.strokeStyle = 'rgba(255,255,255,.8)'; mx.lineWidth = 1; mx.strokeRect(60.5, 60.5, 11, 11)
+  $('sel-mag-label').textContent = `${selFrame.x + pt.x}, ${selFrame.y + pt.y}  ${hexAt(pt)}`
+  const mw = mag.offsetWidth || 140, mh = mag.offsetHeight || 160; let L = e.clientX + 18, T = e.clientY + 18; if (L + mw > innerWidth - 8) L = e.clientX - mw - 18; if (T + mh > innerHeight - 8) T = e.clientY - mh - 18; mag.style.left = L + 'px'; mag.style.top = T + 'px' }
+function copyColor(pt) { const hex = hexAt(pt); invoke('screen_copytext', { text: hex }).then(() => selInfo(tr('已复制色值 ', 'Copied color ') + hex)).catch(() => selInfo(hex + ' · ' + tr('复制需 wl-copy/xclip', 'copy needs wl-copy/xclip'))) }
+const POP_OPTS = {
+  color: () => SEL_COLORS.map((c, i) => ({ swatch: c, on: () => colorIdx === i, set: () => { colorIdx = i } })),
+  width: () => SEL_WIDTHS.map((w, i) => ({ label: String(w), on: () => widthIdx === i, set: () => { widthIdx = i } })),
+  radius: () => SEL_RADIUS.map((r, i) => ({ label: String(r), on: () => radiusIdx === i, set: () => { radiusIdx = i } })),
+  feather: () => SEL_FEATHER.map((f, i) => ({ label: String(f), on: () => featherIdx === i, set: () => { featherIdx = i } })),
+}
+function hidePops() { ['color', 'width', 'radius', 'feather'].forEach(n => $('sel-pop-' + n).hidden = true) }
+function buildPop(name) { const p = $('sel-pop-' + name); p.innerHTML = ''; POP_OPTS[name]().forEach(o => { const b = document.createElement('button'); if (o.swatch) b.innerHTML = '<span class="swatch" style="background:' + o.swatch + '"></span>'; else b.textContent = o.label; b.classList.toggle('on', o.on()); b.onclick = (e) => { e.stopPropagation(); o.set(); hidePops(); refreshToolbar(); selDraw() }; p.appendChild(b) }) }
+function togglePop(name) { const p = $('sel-pop-' + name); const wasHidden = p.hidden; hidePops(); if (wasHidden) { buildPop(name); p.hidden = false; const r = $('sel-toolbar').getBoundingClientRect(); let L = r.right + 6, T = r.top; if (L + 160 > innerWidth) L = r.left - 160 - 6; p.style.left = L + 'px'; p.style.top = T + 'px' } }
+function refreshToolbar() { const tb = $('sel-toolbar'); tb.querySelectorAll('button[data-tool]').forEach(b => b.classList.toggle('on', Number(b.dataset.tool) === tool)); const sw = tb.querySelector('#sel-tb-color .swatch'); if (sw) sw.style.background = curColor() }
+function layoutToolbar() { const tb = $('sel-toolbar'); if (!selRect || !selImg) { tb.hidden = true; hidePops(); return } tb.hidden = false; const c = selClient(selRect.x + selRect.w, selRect.y); const tw = tb.offsetWidth || 40, th = tb.offsetHeight || 300; let L = c.x + 8, T = c.y; if (L + tw > innerWidth - 8) L = selClient(selRect.x, selRect.y).x - tw - 8; if (L < 8) L = 8; if (T + th > innerHeight - 8) T = Math.max(8, innerHeight - th - 8); tb.style.left = L + 'px'; tb.style.top = T + 'px' }
+function initToolbar() { const tb = $('sel-toolbar'); tb.innerHTML = ''
+  SEL_TOOLS.forEach((t, i) => { const b = document.createElement('button'); b.textContent = t[0]; b.title = tr(t[1], t[2]); b.dataset.tool = i; b.onclick = () => { tool = i; hidePops(); refreshToolbar(); selDraw() }; tb.appendChild(b) })
+  const sep = () => { const d = document.createElement('div'); d.className = 'sep'; tb.appendChild(d) }
+  sep()
+  const mk = (id, title, html, pop) => { const b = document.createElement('button'); b.id = id; b.title = title; if (html) b.innerHTML = html; else b.textContent = title; b.onclick = (e) => { e.stopPropagation(); togglePop(pop) }; tb.appendChild(b) }
+  mk('sel-tb-color', tr('颜色', 'Color'), '<span class="swatch"></span>', 'color')
+  mk('sel-tb-width', tr('线宽', 'Width'), '≡', 'width')
+  mk('sel-tb-radius', tr('圆角', 'Radius'), '◜', 'radius')
+  mk('sel-tb-feather', tr('羽化', 'Feather'), '≈', 'feather')
+  sep()
+  const ub = document.createElement('button'); ub.textContent = '⎌'; ub.title = tr('撤销 Ctrl+Z', 'Undo Ctrl+Z'); ub.onclick = () => { annos.pop(); selDraw() }; tb.appendChild(ub)
+  refreshToolbar() }
+function evalAdj(cur, s) { s = (s || '').trim(); if (!s) return cur; const m = s.match(/^([+\-*/])\s*(.+)$/); if (m) { const v = parseFloat(m[2]); if (isNaN(v)) return cur; return m[1] === '+' ? cur + v : m[1] === '-' ? cur - v : m[1] === '*' ? cur * v : (v ? cur / v : cur) } if (!/^[\d+\-*/(). ]+$/.test(s)) return cur; try { const v = Function('return (' + s + ')')(); return typeof v === 'number' && isFinite(v) ? v : cur } catch { return cur } }
+function openF2() { const f = $('sel-f2'); $('sel-f2-x').value = selRect.x; $('sel-f2-y').value = selRect.y; $('sel-f2-w').value = selRect.w; $('sel-f2-h').value = selRect.h; f.hidden = false; const c = selClient(selRect.x, selRect.y); f.style.left = Math.max(8, c.x) + 'px'; f.style.top = Math.max(8, c.y - 40) + 'px'; $('sel-f2-x').focus() }
+function closeF2() { $('sel-f2').hidden = true }
+function applyF2() { selRect = selClamp({ x: Math.round(evalAdj(selRect.x, $('sel-f2-x').value)), y: Math.round(evalAdj(selRect.y, $('sel-f2-y').value)), w: Math.round(evalAdj(selRect.w, $('sel-f2-w').value)), h: Math.round(evalAdj(selRect.h, $('sel-f2-h').value)) }); closeF2(); selDraw(); selInfo(selHint()) }
+function openText(pt) { textPt = pt; const t = $('sel-text'); t.hidden = false; const c = selClient(pt.x, pt.y); t.style.left = Math.max(8, c.x) + 'px'; t.style.top = Math.max(8, c.y) + 'px'; const inp = $('sel-text-input'); inp.value = ''; inp.focus() }
+function closeText() { $('sel-text').hidden = true; textPt = null }
+function commitText() { const v = $('sel-text-input').value; if (v && textPt) annos.push({ type: 5, x: textPt.x, y: textPt.y, text: v, c: curColor(), w: curWidth() }); closeText(); selDraw() }
+function initAnnoUI() { initToolbar()
+  $('sel-f2').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyF2() } else if (e.key === 'Escape') { e.preventDefault(); closeF2() } e.stopPropagation() })
+  $('sel-text-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commitText() } else if (e.key === 'Escape') { e.preventDefault(); closeText() } e.stopPropagation() })
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#sel-toolbar') && !e.target.closest('.sel-pop')) hidePops() }, true) }
 // 兜底：窗口被直接关闭（宿主/用户）时通知插件释放 busy；正常确认/取消已置 selDone 不重复
 window.addEventListener('beforeunload', () => {
   if (route.page === 'select' && !selDone) { invoke('screen_select_cancel').catch(() => {}) }
