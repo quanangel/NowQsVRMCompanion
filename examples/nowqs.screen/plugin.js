@@ -237,9 +237,28 @@ function sendTranslate(text) {
   send({ id: outSeq++, method: 'translate', params: { text } })
 }
 
+// 记录 147：Linux GUI 子进程（VLC 等 Qt 播放器走 xcb/XWayland）需 XAUTHORITY，否则
+// "Authorization required, but no authorization protocol specified" 建不了窗→播放器一开就关。
+// SSH/systemd 拉起 app 常漏 XAUTHORITY（gnome-shell environ 无它，仅在 systemctl --user 会话环境）
+// →主动发现 mutter Xwayland auth 文件补上，免依赖 app 启动环境（正常桌面/SSH 拉起都稳）。
+function linuxXauthority() {
+  if (process.env.XAUTHORITY) return process.env.XAUTHORITY
+  try {
+    const uid = typeof process.getuid === 'function' ? process.getuid() : null
+    const dir = uid != null ? `/run/user/${uid}` : (process.env.XDG_RUNTIME_DIR || '')
+    if (dir) {
+      const f = fs.readdirSync(dir).find((n) => n.startsWith('.mutter-Xwaylandauth.'))
+      if (f) return path.join(dir, f)
+    }
+  } catch { /* 无 Xwayland auth 目录 */ }
+  return process.env.HOME ? path.join(process.env.HOME, '.Xauthority') : ''
+}
 function openUrl(url) {
   if (IS_LINUX) {
-    const child = spawn('xdg-open', [url], { detached: true, stdio: 'ignore' })
+    const env = Object.assign({}, process.env)
+    const xa = linuxXauthority()
+    if (xa) env.XAUTHORITY = xa
+    const child = spawn('xdg-open', [url], { detached: true, stdio: 'ignore', env })
     child.unref()
     return
   }
