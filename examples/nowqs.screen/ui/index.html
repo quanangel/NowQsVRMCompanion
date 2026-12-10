@@ -275,6 +275,7 @@
             <option value="both">系统+麦克风</option>
             <option value="none">无声</option>
           </select></label>
+        <label class="rb-row"><input type="checkbox" id="rb-full"><span id="rb-full-label">全屏（光标所在屏幕）</span></label>
         <label class="rb-row"><input type="checkbox" id="rb-hide" checked><span id="rb-hide-label">倒计时 3 秒后自隐工具栏（推荐，避免录进画面）</span></label>
         <div class="rb-btns"><button id="rb-start" class="primary">开始</button><button id="rb-cancel">取消</button></div>
         <div id="rb-count" class="rb-count" hidden></div>
@@ -1056,6 +1057,7 @@ function selRecPoll() {
 }
 // ---------- 记录 144：recbar 页（声音来源/开始/倒计时自隐/停止/计时轮询） ----------
 let rbStarted = false
+let rbFullSynced = false // 全屏勾选只随会话初始化一次，免 tick 重置丢用户选择
 async function initRecbar() {
   $('rb-src-label').textContent = tr('声音来源', 'Audio source')
   const opts = $('rb-source').options
@@ -1063,6 +1065,7 @@ async function initRecbar() {
   opts[1].textContent = tr('麦克风', 'Microphone')
   opts[2].textContent = tr('系统+麦克风', 'System + mic')
   opts[3].textContent = tr('无声', 'No audio')
+  $('rb-full-label').textContent = tr('全屏（光标所在屏幕）', 'Fullscreen (monitor under cursor)')
   $('rb-hide-label').textContent = tr('倒计时 3 秒后自隐工具栏（推荐，避免录进画面）', 'Auto-hide the toolbar after a 3s countdown (recommended; keeps it out of the video)')
   $('rb-start').textContent = tr('开始', 'Start')
   $('rb-cancel').textContent = tr('取消', 'Cancel')
@@ -1082,7 +1085,10 @@ async function initRecbar() {
     } else if (!rbStarted) {
       $('rb-pre').hidden = false
       $('rb-live').hidden = true
-      $('rb-info').textContent = j.full ? tr('全屏（光标所在屏幕）', 'Fullscreen (monitor under cursor)') : (j.rect ? `${j.rect.x}, ${j.rect.y}  ${j.rect.w}×${j.rect.h}` : '')
+      // 全屏选项：会话本身整屏（j.full，无矩形可退）→勾选并禁用；区域会话→用户可勾切换全屏（只初始化一次）
+      if (!rbFullSynced) { $('rb-full').checked = j.full; $('rb-full').disabled = j.full; rbFullSynced = true }
+      const useFull = j.full || $('rb-full').checked
+      $('rb-info').textContent = useFull ? tr('全屏（光标所在屏幕）', 'Fullscreen (monitor under cursor)') : (j.rect ? `${j.rect.x}, ${j.rect.y}  ${j.rect.w}×${j.rect.h}` : '')
       if (document.activeElement !== $('rb-source')) $('rb-source').value = j.source
     }
   }
@@ -1096,7 +1102,7 @@ async function initRecbar() {
     let st = null
     try { st = JSON.parse(await invoke('screen_rec_status')) } catch (e) { showErr(e); return }
     if (!st.barOpen) { showErr(tr('录屏会话已取消', 'Recording session cancelled')); return }
-    const args = st.full ? { full: true } : { x: st.rect.x, y: st.rect.y, w: st.rect.w, h: st.rect.h }
+    const args = (st.full || $('rb-full').checked) ? { full: true } : { x: st.rect.x, y: st.rect.y, w: st.rect.w, h: st.rect.h }
     const begin = async () => {
       try { await invoke('screen_rec_start', args); rbStarted = true } catch (e) { showErr(e); $('rb-start').disabled = false }
     }
