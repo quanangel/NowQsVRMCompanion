@@ -323,6 +323,54 @@ try:
 except OSError:
     pass
 `
+// 记录 144：Linux 录屏画面后端——Wayland GNOME=org.gnome.Shell.Screencast（138 取证同后端，
+// 实机 GNOME 50.1 默认 pipeline 即 h264/mp4，探针实锤；自定义 pipeline 反而 AllPipelinesFailed）。
+// 常驻 python 保持 D-Bus 连接（gdbus call 退出即断→shell 自动停录，138 坑）；stdin q→StopScreencast。
+// 文件名 shell 自动追加 .mp4→传无扩展名基名；w=0 走整屏 Screencast。X11 走 ffmpeg x11grab（另分支）。
+const REC_PY = `
+import sys, os
+import gi
+gi.require_version('Gio', '2.0')
+from gi.repository import Gio, GLib
+base, x, y, w, h = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+loop = GLib.MainLoop()
+opts = {'draw-cursor': GLib.Variant('b', True)}
+try:
+    if w > 0:
+        r = bus.call_sync('org.gnome.Shell.Screencast', '/org/gnome/Shell/Screencast',
+                          'org.gnome.Shell.Screencast', 'ScreencastArea',
+                          GLib.Variant('(iiiisa{sv})', (x, y, w, h, base, opts)), None, 0, 10000, None)
+    else:
+        r = bus.call_sync('org.gnome.Shell.Screencast', '/org/gnome/Shell/Screencast',
+                          'org.gnome.Shell.Screencast', 'Screencast',
+                          GLib.Variant('(sa{sv})', (base, opts)), None, 0, 10000, None)
+    ok, used = r.unpack()
+    if not ok:
+        print('{"error":"screencast refused"}', flush=True)
+        sys.exit(1)
+    print('{"ok":true,"used":%s}' % __import__('json').dumps(used), flush=True)
+except Exception as e:
+    print('{"error":%s}' % __import__('json').dumps(str(e)), flush=True)
+    sys.exit(1)
+def do_stop():
+    try:
+        bus.call_sync('org.gnome.Shell.Screencast', '/org/gnome/Shell/Screencast',
+                      'org.gnome.Shell.Screencast', 'StopScreencast', None, None, 0, 8000, None)
+    except Exception:
+        pass
+    loop.quit()
+    return False
+import threading
+def stdin_watch():
+    for line in sys.stdin:
+        if line.strip() == 'q':
+            GLib.idle_add(do_stop)
+            return
+threading.Thread(target=stdin_watch, daemon=True).start()
+GLib.timeout_add_seconds(600, do_stop)  # 兜底上限（插件 10 分钟帽先触发）
+loop.run()
+`
 // 记录 133：捕获链诊断落盘（live sidecar stderr 被宿主缓冲不入 app.log，另写文件便于 SSH 取证）
 function capDbg(m) {
   try {
@@ -468,6 +516,7 @@ function stopBar(mine) {
 // 录屏覆盖层（光标高亮/击键浮显，偏好默认关）：透明穿透置顶窗，gdigrab 原样录进画面；
 // 钩子只读不拦截、击键仅浮显不写盘；stdin q 优雅退出。启动失败不阻断录屏。
 function startOverlay(mine) {
+  if (IS_LINUX) return // 记录 144：光标/击键覆盖层为 C# 组件，Linux 待移植（偏好开关在 Linux 工具栏不显示）
   if (!state.prefs.cursorHint && !state.prefs.keyHint) return
   try {
     const exe = ensureExe()
@@ -484,6 +533,7 @@ function stopOverlay(mine) {
 // 鼠标轨迹（导出自动缩放聚焦用）：mousetrack 轮询写 id.mouse.csv；camera 无屏幕光标不记。
 // 启动失败不阻断录屏；停止全路径同 overlay。轨迹随录屏登记/删除，崩溃孤儿启动时清。
 function startMouseTrack(mine, rect) {
+  if (IS_LINUX) return // 记录 144：鼠标轨迹为 C# 组件，Linux 待移植（导出自动缩放不可用）
   mine.ox = rect.x
   mine.oy = rect.y
   mine.mouseFile = path.join(REC_DIR, mine.id + '.mouse.csv')
@@ -854,6 +904,10 @@ function exportRec(r, a) {
 // 孤儿临时文件（崩溃/强杀残留）：启动时无进行中录屏，*.video.mp4 / *.pcm 可安全清；
 // *.mouse.csv 仅清未登记的（已登记录屏的轨迹是导出自动缩放的数据）。
 function cleanRecTemps() {
+  // 记录 144：崩溃孤儿兜底——Wayland shell 侧录屏不随 sidecar 死而停，启动时无条件 StopScreencast 一次
+  if (IS_LINUX && IS_WAYLAND) {
+    try { shSync('gdbus', ['call', '--session', '--dest', 'org.gnome.Shell.Screencast', '--object-path', '/org/gnome/Shell/Screencast', '--method', 'org.gnome.Shell.Screencast.StopScreencast'], { timeout: 5000 }) } catch { /* 无录屏/非 GNOME */ }
+  }
   try {
     const used = {}
     for (const r of state.recordings) if (r.mouse) used[r.mouse] = true
@@ -869,15 +923,16 @@ function cleanRecTemps() {
 // system/both 画面先写临时 mp4：system 音频并行抓 PCM，both 再并行麦克风 PCM，全部结束后混流登记；mic/none 单进程直写。
 function startRec(rect, mode, barChild) {
   const camera = mode === 'camera'
-  const w = camera ? 1280 : Math.max(2, rect.w & ~1) // yuv420p 要求偶数宽高
-  const h = camera ? 720 : Math.max(2, rect.h & ~1)
+  const linuxFull = IS_LINUX && !camera && !rect // Wayland 整屏 Screencast 无需矩形，尺寸收尾探针补
+  const w = camera ? 1280 : linuxFull ? 0 : Math.max(2, rect.w & ~1) // yuv420p 要求偶数宽高
+  const h = camera ? 720 : linuxFull ? 0 : Math.max(2, rect.h & ~1)
   const id = 'v' + state.vseq++
   const file = id + '.mp4'
   fs.mkdirSync(REC_DIR, { recursive: true })
   const outPath = path.join(REC_DIR, file)
   let source = recSource()
   let micDevice = ''
-  if (source === 'mic' || source === 'both') {
+  if (!IS_LINUX && (source === 'mic' || source === 'both')) {
     const devs = listMicDevices()
     if (!devs.length) {
       source = 'system'
@@ -885,17 +940,19 @@ function startRec(rect, mode, barChild) {
     } else micDevice = devs[0]
   }
   const needSys = source === 'system' || source === 'both'
+  // 记录 144：Linux 音频走 pulse PCM（system=sink monitor / mic=default source），mic 也走混流路径
+  const linuxMux = IS_LINUX && source !== 'none'
   const mine = {
     id, file, w, h, mode, source, startedAt: now(), stopping: false, err: '',
     child: null, audioChild: null, audioInfo: null, audioErr: '', audioStartedAt: 0,
     micChild: null, micErr: '', micStartedAt: 0,
-    tempVideo: needSys ? path.join(REC_DIR, id + '.video.mp4') : null,
+    tempVideo: (needSys || linuxMux) ? path.join(REC_DIR, id + '.video.mp4') : null,
     tempPcm: needSys ? path.join(REC_DIR, id + '.pcm') : null,
-    tempMicPcm: source === 'both' ? path.join(REC_DIR, id + '.mic.pcm') : null,
-    videoDone: false, audioDone: !needSys, micDone: source !== 'both', muxing: false,
-    barChild: barChild || null, barTimer: null,
+    tempMicPcm: (source === 'both' || (IS_LINUX && source === 'mic')) ? path.join(REC_DIR, id + '.mic.pcm') : null,
+    videoDone: false, audioDone: !needSys, micDone: source !== 'both' && !(IS_LINUX && source === 'mic'), muxing: false,
+    barChild: barChild || null, barTimer: null, linuxFull,
   }
-  const videoArgs = camera ? cameraVideoArgs() : [
+  const videoArgs = camera ? cameraVideoArgs() : (IS_LINUX && !rect) ? [] : [
     '-hide_banner', '-loglevel', 'error', '-y',
     '-f', 'gdigrab', '-framerate', '30',
     '-offset_x', String(rect.x), '-offset_y', String(rect.y),
@@ -905,7 +962,7 @@ function startRec(rect, mode, barChild) {
   const args = source === 'mic'
     ? videoArgs.concat(['-f', 'dshow', '-i', 'audio=' + micDevice], encArgs, ['-c:a', 'aac', '-b:a', '192k', outPath])
     : videoArgs.concat(encArgs, [mine.tempVideo || outPath])
-  const child = spawn('ffmpeg', args, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
+  const child = IS_LINUX ? linuxStartVideo(mine, rect) : spawn('ffmpeg', args, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
   mine.child = child
   rec = mine
   startOverlay(mine)
@@ -932,17 +989,87 @@ function startRec(rect, mode, barChild) {
     finishRec(mine)
   })
   if (needSys) {
-    startAudioCapture(mine)
-    runExe(['audiostate'], 5000).then((m) => {
-      if (rec === mine && m.mute) toast(tr('系统输出当前静音，本次录屏系统声音将为无声', 'System output is muted; system audio will be silent in this recording'))
-    }).catch(() => { /* 检测失败不阻断录屏 */ })
+    if (IS_LINUX) startAudioCaptureLinux(mine)
+    else {
+      startAudioCapture(mine)
+      runExe(['audiostate'], 5000).then((m) => {
+        if (rec === mine && m.mute) toast(tr('系统输出当前静音，本次录屏系统声音将为无声', 'System output is muted; system audio will be silent in this recording'))
+      }).catch(() => { /* 检测失败不阻断录屏 */ })
+    }
   }
-  if (source === 'both') startMicCapture(mine, micDevice)
+  if (source === 'both') { if (IS_LINUX) startMicCaptureLinux(mine); else startMicCapture(mine, micDevice) }
+  else if (IS_LINUX && source === 'mic') startMicCaptureLinux(mine)
   mine.timer = setTimeout(() => {
     log('recording hit the 10-minute cap, auto-stopping')
     stopRec()
   }, MAX_REC_MS)
   return { id, source }
+}
+
+// 记录 144：Linux 画面子进程——Wayland=REC_PY 常驻 Screencast（h264/mp4 默认 pipeline）；
+// X11=ffmpeg x11grab 直写（WSLg 根窗黑为已知遗留，真 X11 会话正常）。错误经 mine.err/child close 走 finishRec 降级。
+function linuxStartVideo(mine, rect) {
+  const target = mine.tempVideo || path.join(REC_DIR, mine.file)
+  if (IS_WAYLAND) {
+    const base = target.replace(/\.mp4$/, '') // shell 自动追加 .mp4（138 坑）
+    const c = spawn('python3', ['-c', REC_PY, base, String(rect ? rect.x : 0), String(rect ? rect.y : 0), String(rect ? rect.w : 0), String(rect ? rect.h : 0)], { stdio: ['pipe', 'pipe', 'pipe'] })
+    const rl = readline.createInterface({ input: c.stdout, terminal: false })
+    rl.on('line', (line) => {
+      let j = null
+      try { j = JSON.parse(line) } catch { return }
+      if (j && j.ok) capDbg('rec screencast ok ' + j.used)
+      if (j && j.error) { mine.err += String(j.error); log('screencast failed: ' + j.error); capDbg('rec screencast fail ' + j.error) }
+    })
+    c.stderr.on('data', (d) => { mine.err += String(d) })
+    return c
+  }
+  const disp = process.env.DISPLAY || ':0'
+  const args = ['-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'x11grab', '-framerate', '30', '-video_size', `${mine.w}x${mine.h}`,
+    '-i', disp + '+' + rect.x + ',' + rect.y,
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', target]
+  return spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] })
+}
+
+// 记录 144：Linux 系统声音=PulseAudio/PipeWire(pipewire-pulse) 默认输出监听。`default.monitor` 为内建别名，
+// 免 pactl（实机 GNOME50 无 pactl/parec，ffmpeg -f pulse -i default.monitor 实测 exit=0 出真实 PCM）。
+// 与 Windows WASAPI PCM 同形状（s16le 48k 立体声）→finishRec 混流零改动；无 pulse/ffmpeg 缺 pulse→PCM 空→降级仅画面。
+function startAudioCaptureLinux(mine) {
+  const a = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'pulse', '-i', 'default.monitor', '-f', 's16le', '-ar', '48000', '-ac', '2', mine.tempPcm], { stdio: ['pipe', 'ignore', 'pipe'] })
+  mine.audioChild = a
+  mine.audioInfo = { rate: 48000, channels: 2 }
+  mine.audioStartedAt = now()
+  a.stderr.on('data', (d) => { mine.audioErr += String(d) })
+  a.on('error', (e) => {
+    mine.audioErr = e.message
+    mine.audioInfo = null
+    mine.audioDone = true
+    log('pulse system audio failed: ' + e.message)
+    toast(tr('系统声音捕获不可用，仅录画面', 'System audio capture unavailable; video only'))
+    finishRec(mine)
+  })
+  a.on('close', () => {
+    mine.audioDone = true
+    // ffmpeg 退出但无 PCM（无 pulse 服务/ffmpeg 缺 pulse 输入）→提示仅画面；正常停止有数据则不扰
+    let n = 0; try { n = fs.statSync(mine.tempPcm).size } catch { /* 未生成 */ }
+    if (n <= 0) { mine.audioInfo = null; log('pulse system audio no data: ' + mine.audioErr.trim().slice(-160)); toast(tr('系统声音捕获不可用，仅录画面', 'System audio capture unavailable; video only')) }
+    finishRec(mine)
+  })
+}
+// Linux 麦克风=pulse default source → PCM（both 的第二路 / mic 单路混流）。
+function startMicCaptureLinux(mine) {
+  const m = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'pulse', '-i', 'default', '-f', 's16le', '-ar', '48000', '-ac', '2', mine.tempMicPcm], { stdio: ['pipe', 'ignore', 'pipe'] })
+  mine.micChild = m
+  mine.micStartedAt = now()
+  m.stderr.on('data', (d) => { mine.micErr += String(d) })
+  m.on('error', (e) => {
+    mine.micErr = e.message
+    mine.micDone = true
+    log('pulse mic failed: ' + e.message)
+    toast(tr('麦克风捕获不可用', 'Microphone capture unavailable'))
+    finishRec(mine)
+  })
+  m.on('close', () => { mine.micDone = true; finishRec(mine) })
 }
 
 // 摄像头视频输入：dshow 设备（偏好 camDevice 优先，否则首个）；虚拟背景=colorkey 抠像叠背景色/图。
@@ -1048,7 +1175,7 @@ function finishRec(mine) {
     for (const p of [mine.tempVideo, mine.tempPcm, mine.tempMicPcm]) { if (p) { try { fs.unlinkSync(p) } catch { /* 已不存在 */ } } }
   }
   const register = (audio, size) => {
-    if (mine.mode === 'camera') { const sz = probeSize(outPath); if (sz) { mine.w = sz.w; mine.h = sz.h } }
+    if (mine.mode === 'camera' || mine.linuxFull) { const sz = probeSize(outPath); if (sz) { mine.w = sz.w; mine.h = sz.h } }
     let mouse = null
     if (mine.mouseFile) {
       try {
@@ -1129,8 +1256,52 @@ function finishRec(mine) {
 // region 复用 Overlay 选区（工具栏同屏可见），Enter/全屏 确认后工具栏发 start 自动开录；full 直接开录；camera 工具栏「开始」。
 // 工具栏事件回写偏好（source/cursor/key/camdev/vb*）；提示开关录屏中实时重启覆盖层；stop→stopRec；cancel/Esc→busy 释放。
 let barChild = null
+// ---------- 记录 144：Linux 录屏流程（web recbar 工具栏＋选区页 kind=rec） ----------
+// Wayland 无逐窗捕获排除、合成器禁止客户端定位（services.go 134 注释）→recbar 默认开始前三秒
+// 倒计时后自隐（停止/计时走面板 rec-live＋快捷键 Ctrl+Alt+R）；勾「保留工具栏」则可见（可能录进画面，用户自选）。
+let recBarRect = null // recbar 待开始区域矩形（null 且 full=整屏）
+let recBarFull = false
+function linuxRecordFlow(mode) {
+  if (mode === 'camera') throw new Error(tr('Linux 摄像头录屏待移植', 'Camera recording is not yet ported on Linux'))
+  if (rec) throw new Error(tr('已有录屏正在进行，请先「停止」', 'A recording is already in progress; stop it first'))
+  if (busy) throw new Error(tr('已有截屏/选区正在进行，请先完成或取消（Esc）', 'A capture/selection is already in progress; finish or cancel it (Esc) first'))
+  busy = true
+  const openBar = (rect, full) => {
+    recBarRect = rect
+    recBarFull = !!full
+    busy = false
+    hostCall('open', { page: 'recbar', kind: 'rec', id: 'bar', title: tr('录屏工具栏', 'Recording toolbar'), chrome: true, width: 340, height: 300 }, 15000)
+      .catch((e) => { recBarRect = null; recBarFull = false; toast(tr('录屏工具栏打开失败：', 'Failed to open the recording toolbar: ') + e.message) })
+    return tr('录屏工具栏已打开：选声音来源后「开始」（默认倒计时 3 秒后工具栏自隐，停止用面板/快捷键）', 'Recording toolbar opened: pick an audio source and Start (the toolbar auto-hides after a 3s countdown by default; stop via the panel/shortcut)')
+  }
+  if (mode === 'full') {
+    if (IS_WAYLAND) return openBar(null, true)
+    try {
+      return openBar(linuxCursorMonitor(), false)
+    } catch (e) { busy = false; throw e }
+  }
+  const pid = 'p' + state.seq
+  pendingSelect = { id: pid, kind: 'rec', after: (r) => openBar(r, false) }
+  try {
+    fs.mkdirSync(BIN_DIR, { recursive: true })
+    pendingSelect.frame = linuxGrabFull(SEL_FRAME, IS_WAYLAND ? null : linuxCursorMonitor())
+  } catch (e) {
+    pendingSelect = null
+    busy = false
+    throw e
+  }
+  hostCall('open', { page: 'select', kind: 'rec', id: pid, title: tr('选区录屏', 'Select recording area'), chrome: false, fullscreen: true }, 15000)
+    .catch((e) => {
+      if (pendingSelect && pendingSelect.id === pid) {
+        pendingSelect = null
+        busy = false
+        toast(tr('选区窗口打开失败：', 'Failed to open the selection window: ') + e.message)
+      }
+    })
+  return tr('选区覆盖层已启动：拖拽选择录屏区域，回车确认开录屏工具栏，Esc/右键取消', 'Selection overlay started: drag to select the recording area; Enter confirms and opens the recording toolbar; Esc/right-click cancels')
+}
 function recordFlow(mode) {
-  if (IS_LINUX) throw new Error(tr('Linux 录屏待移植（计划记录 129：X11 x11grab + 音频 parec）', 'Linux screen recording is not yet ported (planned: X11 x11grab + parec audio)'))
+  if (IS_LINUX) return linuxRecordFlow(mode)
   if (rec) throw new Error(tr('已有录屏正在进行，请先「停止」', 'A recording is already in progress; stop it first'))
   if (busy) throw new Error(tr('已有截屏/选区正在进行，请先完成或取消（Esc）', 'A capture/selection is already in progress; finish or cancel it (Esc) first'))
   busy = true
@@ -1405,6 +1576,15 @@ const handlers = {
     pendingSelect = null
     busy = false
     clearSelFrame()
+    // 记录 144：录屏选区只回传矩形（不裁剪图），after 开 recbar 工具栏
+    if (p.kind === 'rec') {
+      const r = {
+        x: Math.round(Number(a.x) || 0), y: Math.round(Number(a.y) || 0),
+        w: Math.round(Number(a.w) || 0), h: Math.round(Number(a.h) || 0),
+      }
+      if (r.w < 2 || r.h < 2) throw new Error(tr('选区过小', 'Selection too small'))
+      return p.after(r)
+    }
     const buf = Buffer.from(String(a.data || ''), 'base64')
     if (!buf.length) throw new Error(tr('选区数据为空', 'Empty selection data'))
     fs.writeFileSync(p.outPath, buf)
@@ -1421,6 +1601,46 @@ const handlers = {
     busy = false
     clearSelFrame()
     return tr('已取消截屏', 'Capture cancelled')
+  },
+  // 记录 144：recbar 页内部协议（manifest hidden，不进面板/LLM 工具）
+  screen_rec_status() {
+    // Wayland 整屏尺寸回填：临时文件有内容后探针一次（面板/recbar 显示真实分辨率）
+    if (rec && !rec.w) {
+      const vp = rec.tempVideo || path.join(REC_DIR, rec.file)
+      try { if (fs.statSync(vp).size > 1000) { const sz = probeSize(vp); if (sz) { rec.w = sz.w; rec.h = sz.h } } } catch { /* 未生成 */ }
+    }
+    return JSON.stringify({
+      rect: recBarRect, full: recBarFull,
+      barOpen: recBarRect !== null || recBarFull, selecting: !!pendingSelect,
+      rec: rec ? { id: rec.id, sec: (now() - rec.startedAt) / 1000, source: rec.source, stopping: rec.stopping, w: rec.w, h: rec.h } : null,
+      source: recSource(), wayland: IS_WAYLAND,
+    })
+  },
+  screen_rec_start(a) {
+    if (rec) throw new Error(tr('已有录屏正在进行，请先「停止」', 'A recording is already in progress; stop it first'))
+    const full = !!(a && a.full)
+    let rect = null
+    if (!full) {
+      rect = {
+        x: Math.round(Number(a && a.x) || 0), y: Math.round(Number(a && a.y) || 0),
+        w: Math.round(Number(a && a.w) || 0), h: Math.round(Number(a && a.h) || 0),
+      }
+      if (rect.w < 2 || rect.h < 2) throw new Error(tr('录屏区域无效', 'Invalid recording area'))
+    } else if (!IS_WAYLAND) {
+      rect = linuxCursorMonitor()
+    }
+    recBarRect = null
+    recBarFull = false // Wayland 整屏会话也须清，否则停止后 toggle 误入「取消工具栏」分支（144 实机 harness 暴露）
+    busy = false
+    const r = startRec(rect, full ? 'full' : 'region', null)
+    toast(tr(`🎬 录屏已开始 ${r.id}（${full ? tr('全屏', 'fullscreen') : rect.w + '×' + rect.h}，${sourceLabel(r.source)}），面板「停止」或快捷键结束`, `🎬 Recording started ${r.id} (${full ? 'fullscreen' : rect.w + '×' + rect.h}, ${sourceLabel(r.source)}); stop via the panel or the shortcut`))
+    return JSON.stringify({ id: r.id })
+  },
+  screen_rec_cancel() {
+    recBarRect = null
+    recBarFull = false
+    busy = false
+    return tr('已取消录屏', 'Recording cancelled')
   },
   // 记录 135：选区页生命周期落盘（纯黑无提示条＝页面未呈现，需判别窗口层/页面层；SSH 取证入口）
   screen_ui_log(a) {
@@ -1608,6 +1828,20 @@ const handlers = {
     if (barChild) {
       try { barChild.stdin.write('q\n') } catch { /* 已退出 */ }
       return tr('已取消录屏选区', 'Recording selection cancelled')
+    }
+    // 记录 144：Linux 选区相/recbar 相再按=取消（页轮询 status 自关）
+    if (IS_LINUX) {
+      if (pendingSelect && pendingSelect.kind === 'rec') {
+        pendingSelect = null
+        busy = false
+        clearSelFrame()
+        return tr('已取消录屏选区', 'Recording selection cancelled')
+      }
+      if (recBarRect || recBarFull) {
+        recBarRect = null
+        recBarFull = false
+        return tr('已取消录屏工具栏', 'Recording toolbar cancelled')
+      }
     }
     return recordFlow('region')
   },

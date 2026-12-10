@@ -116,6 +116,15 @@
   #sel-f2 input, #sel-text input { width: 64px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.2);
     border-radius: 5px; color: #e8ecf6; font-size: 12px; padding: 3px 5px; }
   #sel-text input { width: 180px; }
+  /* 记录 144：录屏 web 工具栏（recbar 小窗） */
+  .rb-box { display: flex; flex-direction: column; gap: 10px; }
+  .rb-info { font-size: 12px; color: #6b7280; }
+  body[data-theme="dark"] .rb-info { color: #9aa3b8; }
+  .rb-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .rb-row select { flex: 1; }
+  .rb-btns { display: flex; gap: 8px; }
+  .rb-count { font-size: 40px; font-weight: 700; text-align: center; color: #6a7bff; line-height: 1.2; }
+  .rb-time { font-size: 13px; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -252,6 +261,30 @@
       <label>W</label><input id="sel-f2-w"><label>H</label><input id="sel-f2-h">
     </div>
     <div id="sel-text" hidden><input id="sel-text-input" placeholder="文字 / text"></div>
+  </section>
+
+  <!-- 记录 144：Linux 录屏 web 工具栏（小窗 chrome=true；开始前三秒倒计时自隐防录进画面） -->
+  <section id="page-recbar" hidden>
+    <div class="rb-box">
+      <div id="rb-info" class="rb-info"></div>
+      <div id="rb-pre">
+        <label class="rb-row"><span id="rb-src-label">声音来源</span>
+          <select id="rb-source">
+            <option value="system">系统声音</option>
+            <option value="mic">麦克风</option>
+            <option value="both">系统+麦克风</option>
+            <option value="none">无声</option>
+          </select></label>
+        <label class="rb-row"><input type="checkbox" id="rb-hide" checked><span id="rb-hide-label">倒计时 3 秒后自隐工具栏（推荐，避免录进画面）</span></label>
+        <div class="rb-btns"><button id="rb-start" class="primary">开始</button><button id="rb-cancel">取消</button></div>
+        <div id="rb-count" class="rb-count" hidden></div>
+      </div>
+      <div id="rb-live" hidden>
+        <div id="rb-time" class="rb-time"></div>
+        <div class="rb-btns"><button id="rb-stop" class="danger">停止</button><button id="rb-hidenow">隐藏工具栏</button></div>
+      </div>
+      <div class="hint" id="rb-hint"></div>
+    </div>
   </section>
 
 <script>
@@ -702,6 +735,9 @@ let selDone = false   // 已确认/取消：beforeunload 不再兜底
 
 function selInfo(text) { $('sel-info').textContent = text }
 function selHint() {
+  if (selRec) return selRect
+    ? `${selFrame.x + selRect.x}, ${selFrame.y + selRect.y}  ${selRect.w}×${selRect.h} · ` + tr('回车确认开录屏工具栏 · Esc/右键取消 · 方向键微调（Shift×10）· F2 精调', 'Enter confirms and opens the recording toolbar · Esc/right-click cancels · arrows nudge (Shift×10) · F2 fine-tune')
+    : tr('拖拽选择录屏区域 · Esc/右键取消', 'Drag to select the recording area · Esc/right-click cancels')
   return selRect
     ? `${selFrame.x + selRect.x}, ${selFrame.y + selRect.y}  ${selRect.w}×${selRect.h} · ` + tr('回车确认 · Esc/右键取消 · 方向键微调（Shift×10）· Ctrl+Z 撤销 · F2 精调', 'Enter confirms · Esc/right-click cancels · arrows nudge (Shift×10) · Ctrl+Z undo · F2 fine-tune')
     : tr('拖拽选择区域 · Esc/右键取消 · 单击复制色值', 'Drag to select an area · Esc/right-click cancels · click copies color')
@@ -756,6 +792,12 @@ async function selConfirm() {
   if (!selRect || selRect.w < 2 || selRect.h < 2) { selInfo(tr('请先拖拽出选区再回车', 'Drag a selection first, then press Enter')); return }
   selDone = true
   try {
+    // 记录 144：录屏选区只回传矩形（不裁剪/不合成标注），插件开 recbar 工具栏
+    if (selRec) {
+      await invoke('screen_select_done', { x: selFrame.x + selRect.x, y: selFrame.y + selRect.y, w: selRect.w, h: selRect.h })
+      post({ type: 'close' })
+      return
+    }
     const c = document.createElement('canvas')
     c.width = selRect.w; c.height = selRect.h
     const cc = c.getContext('2d')
@@ -777,7 +819,9 @@ async function selConfirm() {
 function uiLog(t) { try { invoke('screen_ui_log', { text: t }).catch(() => {}) } catch { /* 诊断尽力而为 */ } }
 async function initSelect() {
   document.body.classList.add('select-mode')
-  uiLog('select init')
+  selRec = route.kind === 'rec'
+  if (selRec) selRecPoll()
+  uiLog('select init' + (selRec ? ' rec' : ''))
   selInfo(tr('正在加载冻结帧…', 'Loading frozen frame…'))
   try {
     const m = JSON.parse(await invoke('screen_select_frame'))
@@ -840,7 +884,7 @@ $('sel-canvas').addEventListener('pointerup', (e) => {
   const pt = selPoint(e)
   if (selDrag) {
     selRect = selClamp(selNorm(selDrag, pt)); selDrag = null
-    if (selRect.w < 3 || selRect.h < 3) { selRect = null; if (tool !== 7) copyColor(pt) }
+    if (selRect.w < 3 || selRect.h < 3) { selRect = null; if (tool !== 7 && !selRec) copyColor(pt) }
     selDraw(); selInfo(selHint()); return
   }
   if (moveDrag || resizeDrag) { moveDrag = null; resizeDrag = null; selDraw(); selInfo(selHint()); return }
@@ -975,7 +1019,7 @@ function hidePops() { ['color', 'width', 'radius', 'feather'].forEach(n => $('se
 function buildPop(name) { const p = $('sel-pop-' + name); p.innerHTML = ''; POP_OPTS[name]().forEach(o => { const b = document.createElement('button'); if (o.swatch) b.innerHTML = '<span class="swatch" style="background:' + o.swatch + '"></span>'; else b.textContent = o.label; b.classList.toggle('on', o.on()); b.onclick = (e) => { e.stopPropagation(); o.set(); hidePops(); refreshToolbar(); selDraw() }; p.appendChild(b) }) }
 function togglePop(name) { const p = $('sel-pop-' + name); const wasHidden = p.hidden; hidePops(); if (wasHidden) { buildPop(name); p.hidden = false; const r = $('sel-toolbar').getBoundingClientRect(); let L = r.right + 6, T = r.top; if (L + 160 > innerWidth) L = r.left - 160 - 6; p.style.left = L + 'px'; p.style.top = T + 'px' } }
 function refreshToolbar() { const tb = $('sel-toolbar'); tb.querySelectorAll('button[data-tool]').forEach(b => b.classList.toggle('on', Number(b.dataset.tool) === tool)); const sw = tb.querySelector('#sel-tb-color .swatch'); if (sw) sw.style.background = curColor() }
-function layoutToolbar() { const tb = $('sel-toolbar'); if (!selRect || !selImg) { tb.hidden = true; hidePops(); return } tb.hidden = false; const c = selClient(selRect.x + selRect.w, selRect.y); const tw = tb.offsetWidth || 40, th = tb.offsetHeight || 300; let L = c.x + 8, T = c.y; if (L + tw > innerWidth - 8) L = selClient(selRect.x, selRect.y).x - tw - 8; if (L < 8) L = 8; if (T + th > innerHeight - 8) T = Math.max(8, innerHeight - th - 8); tb.style.left = L + 'px'; tb.style.top = T + 'px' }
+function layoutToolbar() { const tb = $('sel-toolbar'); if (!selRect || !selImg || selRec) { tb.hidden = true; hidePops(); return } tb.hidden = false; const c = selClient(selRect.x + selRect.w, selRect.y); const tw = tb.offsetWidth || 40, th = tb.offsetHeight || 300; let L = c.x + 8, T = c.y; if (L + tw > innerWidth - 8) L = selClient(selRect.x, selRect.y).x - tw - 8; if (L < 8) L = 8; if (T + th > innerHeight - 8) T = Math.max(8, innerHeight - th - 8); tb.style.left = L + 'px'; tb.style.top = T + 'px' }
 function initToolbar() { const tb = $('sel-toolbar'); tb.innerHTML = ''
   SEL_TOOLS.forEach((t, i) => { const b = document.createElement('button'); b.innerHTML = SEL_ICONS[i]; b.title = tr(t[0], t[1]); b.dataset.tool = i; b.onclick = () => { tool = i; hidePops(); refreshToolbar(); selDraw() }; tb.appendChild(b) })
   const sep = () => { const d = document.createElement('div'); d.className = 'sep'; tb.appendChild(d) }
@@ -999,6 +1043,79 @@ function initAnnoUI() { initToolbar()
   $('sel-f2').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyF2() } else if (e.key === 'Escape') { e.preventDefault(); closeF2() } e.stopPropagation() })
   $('sel-text-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commitText() } else if (e.key === 'Escape') { e.preventDefault(); closeText() } e.stopPropagation() })
   document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#sel-toolbar') && !e.target.closest('.sel-pop')) hidePops() }, true) }
+// ---------- 记录 144：选区页录屏模式（kind=rec：无标注工具栏，确认回传矩形开 recbar） ----------
+let selRec = false
+function selRecPoll() {
+  setInterval(async () => {
+    if (selDone || route.page !== 'select') return
+    try {
+      const j = JSON.parse(await invoke('screen_rec_status'))
+      if (!j.selecting && !j.barOpen && !j.rec) post({ type: 'close' }) // 快捷键取消→页自关
+    } catch { /* 轮询失败忽略 */ }
+  }, 1000)
+}
+// ---------- 记录 144：recbar 页（声音来源/开始/倒计时自隐/停止/计时轮询） ----------
+let rbStarted = false
+async function initRecbar() {
+  $('rb-src-label').textContent = tr('声音来源', 'Audio source')
+  const opts = $('rb-source').options
+  opts[0].textContent = tr('系统声音', 'System audio')
+  opts[1].textContent = tr('麦克风', 'Microphone')
+  opts[2].textContent = tr('系统+麦克风', 'System + mic')
+  opts[3].textContent = tr('无声', 'No audio')
+  $('rb-hide-label').textContent = tr('倒计时 3 秒后自隐工具栏（推荐，避免录进画面）', 'Auto-hide the toolbar after a 3s countdown (recommended; keeps it out of the video)')
+  $('rb-start').textContent = tr('开始', 'Start')
+  $('rb-cancel').textContent = tr('取消', 'Cancel')
+  $('rb-stop').textContent = tr('停止', 'Stop')
+  $('rb-hidenow').textContent = tr('隐藏工具栏', 'Hide toolbar')
+  $('rb-hint').textContent = tr('Wayland 无逐窗捕获排除：保留工具栏可能录进画面；停止也可用面板「停止」或 Ctrl+Alt+R', 'Wayland has no per-window capture exclusion: keeping the toolbar may record it; stop also via the panel Stop or Ctrl+Alt+R')
+  const tick = async () => {
+    let j = null
+    try { j = JSON.parse(await invoke('screen_rec_status')) } catch { return }
+    if (!j.barOpen && !j.rec && !j.selecting) { post({ type: 'close' }); return }
+    if (j.rec) {
+      rbStarted = true
+      $('rb-pre').hidden = true
+      $('rb-live').hidden = false
+      $('rb-info').textContent = ''
+      $('rb-time').textContent = `${j.rec.id} · ${j.rec.w || '…'}×${j.rec.h || '…'} · ${Math.floor(j.rec.sec)}s · ${srcLabel(j.rec.source)}${j.rec.stopping ? tr('（停止中）', ' (stopping)') : ''}`
+    } else if (!rbStarted) {
+      $('rb-pre').hidden = false
+      $('rb-live').hidden = true
+      $('rb-info').textContent = j.full ? tr('全屏（光标所在屏幕）', 'Fullscreen (monitor under cursor)') : (j.rect ? `${j.rect.x}, ${j.rect.y}  ${j.rect.w}×${j.rect.h}` : '')
+      if (document.activeElement !== $('rb-source')) $('rb-source').value = j.source
+    }
+  }
+  await tick()
+  setInterval(() => { void tick() }, 500)
+  $('rb-source').addEventListener('change', () => { invoke('screen_prefs', { recSource: $('rb-source').value }).catch(() => {}) })
+  $('rb-cancel').addEventListener('click', () => { invoke('screen_rec_cancel').catch(() => {}); post({ type: 'close' }) })
+  $('rb-hidenow').addEventListener('click', () => post({ type: 'close' }))
+  $('rb-stop').addEventListener('click', () => { invoke('screen_record_stop').catch((e) => showErr(e)) })
+  $('rb-start').addEventListener('click', async () => {
+    let st = null
+    try { st = JSON.parse(await invoke('screen_rec_status')) } catch (e) { showErr(e); return }
+    if (!st.barOpen) { showErr(tr('录屏会话已取消', 'Recording session cancelled')); return }
+    const args = st.full ? { full: true } : { x: st.rect.x, y: st.rect.y, w: st.rect.w, h: st.rect.h }
+    const begin = async () => {
+      try { await invoke('screen_rec_start', args); rbStarted = true } catch (e) { showErr(e); $('rb-start').disabled = false }
+    }
+    if ($('rb-hide').checked) {
+      $('rb-start').disabled = true
+      let n = 3
+      $('rb-count').hidden = false
+      $('rb-count').textContent = String(n)
+      const ct = setInterval(() => {
+        n--
+        if (n > 0) { $('rb-count').textContent = String(n); return }
+        clearInterval(ct)
+        $('rb-count').hidden = true
+        post({ type: 'close' })
+        setTimeout(() => { void begin() }, 350) // 等窗口隐藏落定再开录，首帧不含工具栏
+      }, 1000)
+    } else await begin()
+  })
+}
 // 兜底：窗口被直接关闭（宿主/用户）时通知插件释放 busy；正常确认/取消已置 selDone 不重复
 window.addEventListener('beforeunload', () => {
   if (route.page === 'select' && !selDone) { invoke('screen_select_cancel').catch(() => {}) }
@@ -1147,7 +1264,9 @@ async function boot(d) {
   $('page-ocr').hidden = route.page !== 'ocr'
   $('page-edit').hidden = route.page !== 'edit'
   $('page-select').hidden = route.page !== 'select'
+  $('page-recbar').hidden = route.page !== 'recbar'
   if (route.page === 'select') { void initSelect(); return }
+  if (route.page === 'recbar') { void initRecbar(); return }
   if (route.page === 'edit') {
     postPin(pinned)
     try {
@@ -1186,9 +1305,9 @@ async function boot(d) {
     return
   }
   await refresh()
-  // Linux 一期（记录 127）：滚动截屏/录屏/摄像头待移植，面板隐藏对应入口
+  // Linux（记录 127 一期→144）：滚动截屏/摄像头待移植隐藏；录屏已移植（144）保留入口
   if (board.platform === 'linux') {
-    for (const id of ['cap-scroll', 'scroll-dir', 'rec-region', 'rec-camera']) $(id).hidden = true
+    for (const id of ['cap-scroll', 'scroll-dir', 'rec-camera']) $(id).hidden = true
   }
   post({ type: 'topmost', on: !!board.prefs.panelTopmost })
   post({ type: 'help', visible: true, on: helpOn })
