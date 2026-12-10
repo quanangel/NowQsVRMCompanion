@@ -399,7 +399,14 @@ function capDbg(m) {
 }
 
 function linuxPortalShot(outPath) {
-  const r = shSync('python3', ['-c', PORTAL_SHOT_PY, outPath], { timeout: 25000 })
+  // 记录 149：桌面双击拉起 app 时 sidecar 子进程落 app-gnome-<id>-<pid>.scope cgroup→portal
+  // 据此解析 app id 走截屏权限弹窗→gnome-shell 以「Only the focused app is allowed to show a
+  // system access dialog」拒弹（WebKit 窗焦点映射不匹配）→Response code=2 全链失败（实机
+  // journal 实锤；SSH 拉起无 app id 则静默成功）。systemd-run --user --scope 把 helper 放入
+  // user manager scope（无 app id，等同终端/SSH 静默路径，探针实证 code=0）；--scope 继承
+  // 调用者 env 并同步等待。systemd-run 缺失（非 systemd 发行版）回退直跑。
+  let r = shSync('systemd-run', ['--user', '--scope', '--quiet', 'python3', '-c', PORTAL_SHOT_PY, outPath], { timeout: 25000 })
+  if (r.error || r.status === 127) r = shSync('python3', ['-c', PORTAL_SHOT_PY, outPath], { timeout: 25000 })
   if (r.status !== 0 || !fs.existsSync(outPath)) {
     log('portal shot failed status=' + r.status + ' err=' + (r.error && r.error.message || '') + ' stderr=' + String(r.stderr || '').slice(-300))
     capDbg('portal failed status=' + r.status + ' err=' + (r.error && r.error.message || '') + ' stderr=' + String(r.stderr || '').slice(-400))
