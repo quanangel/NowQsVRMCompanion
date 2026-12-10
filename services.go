@@ -149,6 +149,7 @@ type WindowService struct {
 	pluginSettingsBase map[string]string // 插件设置窗标题基底（插件名，数据不译）
 	pluginPageDefault  map[string]bool   // 子页面窗使用宿主默认标题的键（语言切换时重写）
 	chatGeomTimer      *time.Timer
+	paletteHideTimer   *time.Timer // 记录 151：失焦宽限自隐定时器（Wayland 焦点异步）
 	pendingTranslate   string
 }
 
@@ -264,9 +265,14 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	win := s.app.Window.NewWithOptions(opts)
 	*target = win
 	if name == "palette" {
+		// 记录 151：Wayland 焦点异步授予——Show/Focus 后 WebKit 可能先报 focus-out，
+		// 旧逻辑立即 Hide→「命令面板闪退」。改 800ms 宽限：期间重新获焦即取消；
+		// 宽限到期仍失焦才自隐（X11 焦点即时，行为不变仅多 800ms 延迟）。
 		win.OnWindowEvent(events.Common.WindowLostFocus, func(*application.WindowEvent) {
-			win.Hide()
-			s.emitPanel("palette", false)
+			s.schedulePaletteAutoHide(win)
+		})
+		win.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) {
+			s.cancelPaletteAutoHide()
 		})
 	}
 	if name == "chat" {
@@ -942,17 +948,61 @@ func (s *WindowService) ShowPalette() {
 	if w == nil {
 		return
 	}
+	s.cancelPaletteAutoHide()
 	s.centerOnCursorScreen(w)
 	w.Show()
 	w.Focus()
+	// 记录 151：Wayland 下 Show 后立即 Focus 可能早于窗口映射完成而被忽略，
+	// 250ms 后补一次（仍可见才补，避免抢回用户已移走的焦点）。
+	if runtime.GOOS == "linux" {
+		time.AfterFunc(250*time.Millisecond, func() {
+			if w.IsVisible() {
+				w.Focus()
+			}
+		})
+	}
 	s.emitPanel("palette", true)
 }
 
 func (s *WindowService) HidePalette() {
+	s.cancelPaletteAutoHide()
 	if w := s.panelWin("palette"); w != nil {
 		w.Hide()
 	}
 	s.emitPanel("palette", false)
+}
+
+// schedulePaletteAutoHide 失焦宽限自隐（记录 151）：800ms 内重新获焦则取消。
+// 窗口已隐藏时不再武装（Hide 自身可能触发 focus-out，避免空转）。
+func (s *WindowService) schedulePaletteAutoHide(w *application.WebviewWindow) {
+	if !w.IsVisible() {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.paletteHideTimer != nil {
+		s.paletteHideTimer.Stop()
+	}
+	log.Printf("palette lost focus, auto-hide armed (800ms grace)")
+	s.paletteHideTimer = time.AfterFunc(800*time.Millisecond, func() {
+		s.mu.Lock()
+		s.paletteHideTimer = nil
+		s.mu.Unlock()
+		if w.IsVisible() {
+			log.Printf("palette auto-hide (grace expired)")
+			w.Hide()
+			s.emitPanel("palette", false)
+		}
+	})
+}
+
+func (s *WindowService) cancelPaletteAutoHide() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.paletteHideTimer != nil {
+		s.paletteHideTimer.Stop()
+		s.paletteHideTimer = nil
+	}
 }
 
 func (s *WindowService) TogglePalette() {

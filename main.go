@@ -105,6 +105,13 @@ func main() {
 	app := application.New(application.Options{
 		Name:        "NowQsVRMCompanion",
 		Description: "VRM desktop companion agent",
+		// 记录 151：Wails 默认 Logger 是 io.Discard——portal 快捷键绑定失败等内部
+		// 错误被静默吞掉（实机 app.log 零痕迹）。统一落 app.log，并通知快捷键
+		// 服务标记「主窗获焦时补偿重试」（Wayland 授权弹窗仅焦点 app 可弹）。
+		ErrorHandler: func(err error) {
+			log.Printf("wails error: %v", err)
+			shortcutSvc.notePortalError(err)
+		},
 		Services: []application.Service{
 			application.NewService(llmSvc),
 			application.NewService(winSvc),
@@ -195,6 +202,11 @@ func main() {
 	})
 	win.OnWindowEvent(events.Common.WindowHide, func(*application.WindowEvent) {
 		log.Printf("main window hide")
+	})
+	// 记录 151：主窗获焦→补偿重试 Wayland portal 快捷键绑定（授权弹窗仅焦点 app 可弹，
+	// 启动即注册必被拒；失败经 ErrorHandler→notePortalError 标记后在此重试）。
+	win.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) {
+		shortcutSvc.onMainFocus()
 	})
 
 	// 托盘菜单按当前语言构建；语言切换时经 SetMenu 重建（Wails 支持重设）。

@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"log"
+	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +33,9 @@ type ShortcutService struct {
 	fireMu     sync.Mutex
 	lastFire   map[string]time.Time
 	lastStatus []ShortcutStatus
+	// 记录 151：Wayland portal 绑定失败待重试（ErrorHandler 标记，主窗获焦补偿）。
+	portalRetry   bool
+	portalRetryAt time.Time
 }
 
 // LastShortcutStatuses 返回最近一次注册的结果（只读，用于启动时提示冲突）。
@@ -103,8 +108,23 @@ func (s *ShortcutService) apply() []ShortcutStatus {
 	}
 
 	var out []ShortcutStatus
+	// 记录 151：Wayland portal 后端两大约束——
+	// ①CreateSession 需 app id（进程 cgroup 须 app-*.scope，仅桌面双击启动才有）；
+	//   SSH/终端启动无 app id→NotAllowed，且 Wails worker 一次性（sync.Once）死亡后
+	//   永不恢复→此时干脆不 Register，保住 worker 并落明确状态。
+	// ②BindShortcuts 走系统授权弹窗，仅焦点 app 可弹→启动即注册必被拒；
+	//   失败经 ErrorHandler→notePortalError 标记，主窗获焦时 onMainFocus 重试。
+	portalBlocked := waylandSession() && !portalAppIDPresent()
+	if portalBlocked {
+		log.Printf("[shortcut] wayland portal: no app-id cgroup (desktop launch required); registration skipped")
+	}
 	register := func(action, accel string, fn func()) {
 		if accel == "" {
+			return
+		}
+		if portalBlocked {
+			out = append(out, ShortcutStatus{Action: action, Accelerator: accel, OK: false,
+				Error: "Wayland 全局快捷键需桌面双击启动（portal 需 app id）；SSH/终端启动不支持"})
 			return
 		}
 		err := s.app.GlobalShortcut.Register(accel, fn)
@@ -169,6 +189,9 @@ func (s *ShortcutService) apply() []ShortcutStatus {
 		}
 	}
 
+	if waylandSession() && !portalBlocked && len(out) > 0 {
+		log.Printf("[shortcut] wayland portal: app-id present, %d shortcuts requested (bind dialog may need focus retry)", len(out))
+	}
 	if len(out) > 0 {
 		failures := make([]string, 0)
 		for _, st := range out {
@@ -183,4 +206,66 @@ func (s *ShortcutService) apply() []ShortcutStatus {
 	}
 	s.lastStatus = out
 	return out
+}
+
+// notePortalError 由宿主 ErrorHandler 钩子调用（记录 151）：Wails portal 后端的
+// register() 恒返回 nil（异步绑定），真实失败只走 app.handleError（默认 Logger 为
+// io.Discard，静默吞掉）。这里标记待重试；用户主动取消（response 1）不自动重试
+// （设置页可手动重注册），其余失败（弹窗被拒 response 2 / 会话失败）等主窗获焦补偿。
+func (s *ShortcutService) notePortalError(err error) {
+	msg := err.Error()
+	if !strings.Contains(msg, "global shortcuts:") {
+		return
+	}
+	s.mu.Lock()
+	s.portalRetry = !strings.Contains(msg, "response 1")
+	s.mu.Unlock()
+}
+
+// onMainFocus 主窗获焦钩子（记录 151）：portal 授权弹窗仅焦点 app 可弹，
+// 启动时绑定被拒后在此补偿重试（3s 冷却防抖，避免焦点抖动连环弹窗）。
+func (s *ShortcutService) onMainFocus() {
+	s.mu.Lock()
+	retry := s.portalRetry && time.Since(s.portalRetryAt) >= 3*time.Second
+	if retry {
+		s.portalRetry = false
+		s.portalRetryAt = time.Now()
+	}
+	s.mu.Unlock()
+	if retry {
+		log.Printf("[shortcut] main window focused; retrying portal bind")
+		s.ApplyShortcuts()
+	}
+}
+
+// waylandSession 与 Wails isWaylandSession 同口径（XDG_SESSION_TYPE 优先，
+// 否则 WAYLAND_DISPLAY），保证门控与后端选择一致（X11 走 XGrabKey 不受影响）。
+func waylandSession() bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	switch strings.ToLower(os.Getenv("XDG_SESSION_TYPE")) {
+	case "wayland":
+		return true
+	case "x11":
+		return false
+	}
+	return os.Getenv("WAYLAND_DISPLAY") != ""
+}
+
+// portalAppIDPresent 检查进程 cgroup 是否 app-*.scope（GNOME 桌面双击启动）或
+// snap.*.scope——xdg-desktop-portal 据此解析 app id；GlobalShortcuts CreateSession
+// 无 app id 直接 NotAllowed（实机 SSH 探针实证），且 Wails worker 一次性死亡。
+func portalAppIDPresent() bool {
+	b, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.Contains(line, ".scope") &&
+			(strings.Contains(line, "/app-") || strings.Contains(line, "/snap.")) {
+			return true
+		}
+	}
+	return false
 }
