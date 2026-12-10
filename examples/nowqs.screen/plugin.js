@@ -1261,8 +1261,12 @@ let barChild = null
 // 倒计时后自隐（停止/计时走面板 rec-live＋快捷键 Ctrl+Alt+R）；勾「保留工具栏」则可见（可能录进画面，用户自选）。
 let recBarRect = null // recbar 待开始区域矩形（null 且 full=整屏）
 let recBarFull = false
+// 记录 146：倒计时延时开录移到 sidecar——recbar 自隐关窗会销毁 iframe，UI 侧 setTimeout(begin)
+// 随之被取消→根本没开录（144「录屏后没视频」根因）。改由插件定时器持活，关窗不影响开录。
+let recCountdown = null // {rect, full, timer} 倒计时待开录
 function linuxRecordFlow(mode) {
   if (mode === 'camera') throw new Error(tr('Linux 摄像头录屏待移植', 'Camera recording is not yet ported on Linux'))
+  if (recCountdown) throw new Error(tr('录屏倒计时进行中，请稍候或按快捷键取消', 'A recording countdown is in progress; wait or press the shortcut to cancel'))
   if (rec) throw new Error(tr('已有录屏正在进行，请先「停止」', 'A recording is already in progress; stop it first'))
   if (busy) throw new Error(tr('已有截屏/选区正在进行，请先完成或取消（Esc）', 'A capture/selection is already in progress; finish or cancel it (Esc) first'))
   busy = true
@@ -1611,13 +1615,14 @@ const handlers = {
     }
     return JSON.stringify({
       rect: recBarRect, full: recBarFull,
-      barOpen: recBarRect !== null || recBarFull, selecting: !!pendingSelect,
+      barOpen: recBarRect !== null || recBarFull, selecting: !!pendingSelect, countdown: !!recCountdown,
       rec: rec ? { id: rec.id, sec: (now() - rec.startedAt) / 1000, source: rec.source, stopping: rec.stopping, w: rec.w, h: rec.h } : null,
       source: recSource(), wayland: IS_WAYLAND,
     })
   },
   screen_rec_start(a) {
     if (rec) throw new Error(tr('已有录屏正在进行，请先「停止」', 'A recording is already in progress; stop it first'))
+    if (recCountdown) throw new Error(tr('录屏倒计时进行中', 'A recording countdown is in progress'))
     const full = !!(a && a.full)
     let rect = null
     if (!full) {
@@ -1632,11 +1637,30 @@ const handlers = {
     recBarRect = null
     recBarFull = false // Wayland 整屏会话也须清，否则停止后 toggle 误入「取消工具栏」分支（144 实机 harness 暴露）
     busy = false
-    const r = startRec(rect, full ? 'full' : 'region', null)
-    toast(tr(`🎬 录屏已开始 ${r.id}（${full ? tr('全屏', 'fullscreen') : rect.w + '×' + rect.h}，${sourceLabel(r.source)}），面板「停止」或快捷键结束`, `🎬 Recording started ${r.id} (${full ? 'fullscreen' : rect.w + '×' + rect.h}, ${sourceLabel(r.source)}); stop via the panel or the shortcut`))
+    const launch = () => {
+      const r = startRec(rect, full ? 'full' : 'region', null)
+      toast(tr(`🎬 录屏已开始 ${r.id}（${full ? tr('全屏', 'fullscreen') : rect.w + '×' + rect.h}，${sourceLabel(r.source)}），面板「停止」或快捷键结束`, `🎬 Recording started ${r.id} (${full ? 'fullscreen' : rect.w + '×' + rect.h}, ${sourceLabel(r.source)}); stop via the panel or the shortcut`))
+      return r
+    }
+    // 记录 146：delayMs>0＝倒计时后由 sidecar 定时器开录（recbar 自隐关窗后仍存活）；
+    // UI 不再用 setTimeout(begin)（关窗销毁 iframe 会取消它→144 无视频根因）。
+    const delayMs = Math.max(0, Math.round(Number(a && a.delayMs) || 0))
+    if (delayMs > 0) {
+      recCountdown = {
+        rect, full,
+        timer: setTimeout(() => {
+          recCountdown = null
+          if (rec) return // 竞态兜底：倒计时期间已有别的录屏
+          try { launch() } catch (e) { log('recording start failed: ' + e.message); toast(tr('录屏失败：', 'Recording failed: ') + e.message) }
+        }, delayMs),
+      }
+      return JSON.stringify({ countdown: Math.round(delayMs / 1000) })
+    }
+    const r = launch()
     return JSON.stringify({ id: r.id })
   },
   screen_rec_cancel() {
+    if (recCountdown) { clearTimeout(recCountdown.timer); recCountdown = null }
     recBarRect = null
     recBarFull = false
     busy = false
@@ -1831,6 +1855,12 @@ const handlers = {
     }
     // 记录 144：Linux 选区相/recbar 相再按=取消（页轮询 status 自关）
     if (IS_LINUX) {
+      // 记录 146：倒计时相再按=取消延时开录（sidecar 定时器）
+      if (recCountdown) {
+        clearTimeout(recCountdown.timer)
+        recCountdown = null
+        return tr('已取消录屏倒计时', 'Recording countdown cancelled')
+      }
       if (pendingSelect && pendingSelect.kind === 'rec') {
         pendingSelect = null
         busy = false

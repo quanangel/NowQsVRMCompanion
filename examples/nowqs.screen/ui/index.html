@@ -1058,6 +1058,7 @@ function selRecPoll() {
 // ---------- 记录 144：recbar 页（声音来源/开始/倒计时自隐/停止/计时轮询） ----------
 let rbStarted = false
 let rbFullSynced = false // 全屏勾选只随会话初始化一次，免 tick 重置丢用户选择
+let rbTimer = null // 记录 146：recbar 轮询句柄（会话结束 clearInterval 止 spam）
 async function initRecbar() {
   $('rb-src-label').textContent = tr('声音来源', 'Audio source')
   const opts = $('rb-source').options
@@ -1075,7 +1076,13 @@ async function initRecbar() {
   const tick = async () => {
     let j = null
     try { j = JSON.parse(await invoke('screen_rec_status')) } catch { return }
-    if (!j.barOpen && !j.rec && !j.selecting) { post({ type: 'close' }); return }
+    // 记录 146：会话结束只 post close 一次并停轮询——Wayland Close() 偶发不销毁窗，
+    // 每 500ms 重复 post close 会死循环刷日志（144 实机 822 行）；倒计时相不自关。
+    if (!j.barOpen && !j.rec && !j.selecting && !j.countdown) {
+      post({ type: 'close' })
+      if (rbTimer) { clearInterval(rbTimer); rbTimer = null }
+      return
+    }
     if (j.rec) {
       rbStarted = true
       $('rb-pre').hidden = true
@@ -1093,7 +1100,7 @@ async function initRecbar() {
     }
   }
   await tick()
-  setInterval(() => { void tick() }, 500)
+  rbTimer = setInterval(() => { void tick() }, 500)
   $('rb-source').addEventListener('change', () => { invoke('screen_prefs', { recSource: $('rb-source').value }).catch(() => {}) })
   $('rb-cancel').addEventListener('click', () => { invoke('screen_rec_cancel').catch(() => {}); post({ type: 'close' }) })
   $('rb-hidenow').addEventListener('click', () => post({ type: 'close' }))
@@ -1103,11 +1110,12 @@ async function initRecbar() {
     try { st = JSON.parse(await invoke('screen_rec_status')) } catch (e) { showErr(e); return }
     if (!st.barOpen) { showErr(tr('录屏会话已取消', 'Recording session cancelled')); return }
     const args = (st.full || $('rb-full').checked) ? { full: true } : { x: st.rect.x, y: st.rect.y, w: st.rect.w, h: st.rect.h }
-    const begin = async () => {
-      try { await invoke('screen_rec_start', args); rbStarted = true } catch (e) { showErr(e); $('rb-start').disabled = false }
-    }
     if ($('rb-hide').checked) {
+      // 记录 146：延时开录交插件 sidecar（delayMs=3300：倒计时 3s 自隐后再 300ms 开录，首帧不含工具栏）。
+      // 不再用 UI setTimeout(begin)——post close 销毁 iframe 会取消它→144「录屏后没视频」根因。
       $('rb-start').disabled = true
+      try { await invoke('screen_rec_start', Object.assign({}, args, { delayMs: 3300 })); rbStarted = true }
+      catch (e) { showErr(e); $('rb-start').disabled = false; return }
       let n = 3
       $('rb-count').hidden = false
       $('rb-count').textContent = String(n)
@@ -1117,9 +1125,10 @@ async function initRecbar() {
         clearInterval(ct)
         $('rb-count').hidden = true
         post({ type: 'close' })
-        setTimeout(() => { void begin() }, 350) // 等窗口隐藏落定再开录，首帧不含工具栏
       }, 1000)
-    } else await begin()
+    } else {
+      try { await invoke('screen_rec_start', args); rbStarted = true } catch (e) { showErr(e) }
+    }
   })
 }
 // 兜底：窗口被直接关闭（宿主/用户）时通知插件释放 busy；正常确认/取消已置 selDone 不重复

@@ -831,6 +831,11 @@ func (s *WindowService) ClosePluginPage(pluginID, page, kind, id string) {
 	s.mu.Unlock()
 	if win != nil {
 		win.Close()
+		// 记录 146：Wayland beta.34 Close() 仅异步 emit WindowClosing，偶发不真正销毁窗口
+		// （recbar 工具栏 AlwaysOnTop 残留挡后续录屏＋页轮询 post close 死循环；实机 18 个
+		// WebKitWebProcess 堆积佐证）。Hide 兜底保证立即不可见；Close 异步销毁成功时 Hide 因
+		// isDestroyed 早退无副作用。select/edit/pin 等子页同受益。
+		win.Hide()
 	}
 	s.emitPanel("plugin:"+key, false)
 }
