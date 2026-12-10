@@ -21,6 +21,15 @@ func init() {
 	}
 	if wslg && os.Getenv("GDK_BACKEND") == "" {
 		_ = os.Setenv("GDK_BACKEND", "x11")
+		// 记录 153：强制 X11 渲染须同步会话类型——否则 Wails isWaylandSession 仍按
+		// WAYLAND_DISPLAY（WSLg 恒设 wayland-0）选 portal 快捷键后端，而 WSLg 无 GNOME
+		// portal GlobalShortcuts/进程无 app id（cgroup /non-systemd）→151 门控跳过→
+		// 快捷键失效（渲染走 X11、快捷键却走 portal 的后端错配）。XDG_SESSION_TYPE=x11
+		// 令快捷键走 XGrabKey，与实际 X11 渲染后端一致。仅 WSLg 强制 X11 且会话类型空时设；
+		// 真机 Wayland（XDG_SESSION_TYPE=wayland）/用户显式 GDK_BACKEND 不受影响。
+		if os.Getenv("XDG_SESSION_TYPE") == "" {
+			_ = os.Setenv("XDG_SESSION_TYPE", "x11")
+		}
 	}
 	if wslg {
 		// WSLg 无 GPU 设备权限（/dev/dri 拒绝）：软件渲染 + 禁 DMABUF/合成器，
