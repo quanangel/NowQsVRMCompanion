@@ -1,6 +1,6 @@
 //go:build linux && cgo
 
-package main
+package platform
 
 /*
 #cgo pkg-config: gtk4
@@ -24,4 +24,4 @@ static void applyTransparentCSS(void) {
 */
 import "C"
 
-func applyLinuxTransparentCSS() { C.applyTransparentCSS() }
+func ApplyLinuxTransparentCSS() { C.applyTransparentCSS() }

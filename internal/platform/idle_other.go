@@ -1,6 +1,6 @@
 //go:build !windows
 
-package main
+package platform
 
 func systemIdleSeconds() float64 {
 	return 0

@@ -6,10 +6,12 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"nowqsvrmcompanion/internal/platform"
 )
 
 // 记录 127：全屏插件子页落位——光标所在显示器矩形（物理像素，进程 PMv2 感知）。
-// 光标位置复用 gaze_windows.go 的 cursorPos（winPoint/procGetCursorPos 同源）。
+// 光标位置复用 internal/platform 的 platform.CursorPos（gaze_windows.go winPoint/procGetCursorPos 同源）。
 var (
 	pluginUser32       = windows.NewLazySystemDLL("user32.dll")
 	procMonitorFromPt  = pluginUser32.NewProc("MonitorFromPoint")
@@ -25,7 +27,7 @@ type winMonitorInfo struct {
 }
 
 func monitorUnderCursor() (int, int, int, int, bool) {
-	cx, cy, ok := cursorPos()
+	cx, cy, ok := platform.CursorPos()
 	if !ok {
 		return 0, 0, 0, 0, false
 	}

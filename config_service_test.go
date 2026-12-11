@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"nowqsvrmcompanion/internal/platform"
 	"nowqsvrmcompanion/settings"
 )
 
@@ -39,9 +40,9 @@ func TestEffectiveLanguage(t *testing.T) {
 	svc := NewConfigService(cfg, func() {}, t.TempDir())
 
 	// 默认 auto → 按系统 UI 语言解析（仅 zh/en 两种结果）。
-	sys := systemLanguage()
+	sys := platform.SystemLanguage()
 	if sys != "zh" && sys != "en" {
-		t.Fatalf("systemLanguage should resolve to zh/en: %q", sys)
+		t.Fatalf("platform.SystemLanguage should resolve to zh/en: %q", sys)
 	}
 	if got := svc.EffectiveLanguage(); got != sys {
 		t.Fatalf("auto should resolve to system language %q: %q", sys, got)

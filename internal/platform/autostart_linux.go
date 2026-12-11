@@ -1,6 +1,6 @@
 //go:build linux
 
-package main
+package platform
 
 import (
 	"os"
@@ -18,8 +18,8 @@ func autostartDesktopPath() (string, error) {
 	return filepath.Join(home, ".config", "autostart", "nowqsvrmcompanion.desktop"), nil
 }
 
-// setAutostart 写入/删除当前用户的 autostart 项。
-func setAutostart(enabled bool) error {
+// SetAutostart 写入/删除当前用户的 autostart 项。
+func SetAutostart(enabled bool) error {
 	path, err := autostartDesktopPath()
 	if err != nil {
 		return err
@@ -48,8 +48,8 @@ func setAutostart(enabled bool) error {
 	return os.WriteFile(path, []byte(content), 0o644)
 }
 
-// isAutostartEnabled 返回 autostart 文件是否存在。
-func isAutostartEnabled() bool {
+// IsAutostartEnabled 返回 autostart 文件是否存在。
+func IsAutostartEnabled() bool {
 	path, err := autostartDesktopPath()
 	if err != nil {
 		return false

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"nowqsvrmcompanion/i18n"
+	"nowqsvrmcompanion/internal/platform"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/settings"
 )
@@ -158,7 +159,7 @@ func (s *AsrService) ListRecognizers(refresh bool) ([]AsrRecognizer, error) {
 	}
 	s.mu.Unlock()
 
-	out, err := outputWithTimeout(asrRecognizersCmd(), 15*time.Second)
+	out, err := platform.OutputWithTimeout(asrRecognizersCmd(), 15*time.Second)
 	if err != nil {
 		return nil, i18n.E("err.asrList", err)
 	}

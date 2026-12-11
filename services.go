@@ -15,6 +15,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"nowqsvrmcompanion/i18n"
+	"nowqsvrmcompanion/internal/platform"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/settings"
 )
@@ -1015,7 +1016,7 @@ func (s *WindowService) TogglePalette() {
 
 // centerOnCursorScreen 让窗口在鼠标所在屏幕居中（略靠上）。
 func (s *WindowService) centerOnCursorScreen(w *application.WebviewWindow) {
-	cx, cy, ok := cursorPos()
+	cx, cy, ok := platform.CursorPos()
 	if !ok || s.app == nil {
 		return
 	}
@@ -1066,7 +1067,7 @@ func (s *WindowService) showPanel(w *application.WebviewWindow, name string) {
 
 // placeNearCursor 把窗口移到鼠标附近（以窗口中心对准光标并限制在工作区内）。
 func (s *WindowService) placeNearCursor(w *application.WebviewWindow) {
-	cx, cy, ok := cursorPos()
+	cx, cy, ok := platform.CursorPos()
 	if !ok {
 		return
 	}
@@ -1142,7 +1143,7 @@ func (v *VoiceService) ListVoices(refresh bool) ([]VoiceInfo, error) {
 	}
 	v.mu.Unlock()
 
-	out, err := outputWithTimeout(listVoicesCmd(), 15*time.Second)
+	out, err := platform.OutputWithTimeout(listVoicesCmd(), 15*time.Second)
 	if err != nil {
 		return nil, i18n.E("err.listVoices", err)
 	}

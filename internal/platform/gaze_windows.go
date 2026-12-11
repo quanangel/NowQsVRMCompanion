@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package platform
 
 import (
 	"syscall"
@@ -17,8 +17,8 @@ var (
 	procGetCursorPos = user32.NewProc("GetCursorPos")
 )
 
-// cursorPos 返回全局光标（物理像素）。
-func cursorPos() (int, int, bool) {
+// CursorPos 返回全局光标（物理像素）。
+func CursorPos() (int, int, bool) {
 	var pt winPoint
 	r, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 	if r == 0 {

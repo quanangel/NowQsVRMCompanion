@@ -1,6 +1,6 @@
 //go:build darwin
 
-package main
+package platform
 
 import (
 	"bytes"
@@ -21,8 +21,8 @@ func launchAgentPath() (string, error) {
 	return filepath.Join(home, "Library", "LaunchAgents", launchAgentLabel+".plist"), nil
 }
 
-// setAutostart 写入/删除当前用户的 LaunchAgent plist。
-func setAutostart(enabled bool) error {
+// SetAutostart 写入/删除当前用户的 LaunchAgent plist。
+func SetAutostart(enabled bool) error {
 	path, err := launchAgentPath()
 	if err != nil {
 		return err
@@ -54,8 +54,8 @@ func setAutostart(enabled bool) error {
 	return os.WriteFile(path, []byte(content), 0o644)
 }
 
-// isAutostartEnabled 返回 LaunchAgent plist 是否存在。
-func isAutostartEnabled() bool {
+// IsAutostartEnabled 返回 LaunchAgent plist 是否存在。
+func IsAutostartEnabled() bool {
 	path, err := launchAgentPath()
 	if err != nil {
 		return false

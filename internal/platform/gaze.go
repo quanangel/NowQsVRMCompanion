@@ -1,4 +1,4 @@
-package main
+package platform
 
 import (
 	"math"
@@ -13,8 +13,8 @@ type GazePoint struct {
 	NY float64 `json:"ny"`
 }
 
-// startGazeLoop 轮询全局光标并推送 gaze:move（仅 Windows 有实现）。
-func startGazeLoop(app *application.App, win *application.WebviewWindow) {
+// StartGazeLoop 轮询全局光标并推送 gaze:move（仅 Windows 有实现）。
+func StartGazeLoop(app *application.App, win *application.WebviewWindow) {
 	go func() {
 		ticker := time.NewTicker(33 * time.Millisecond)
 		defer ticker.Stop()
@@ -47,7 +47,7 @@ func startGazeLoop(app *application.App, win *application.WebviewWindow) {
 				continue
 			}
 
-			cx, cy, ok := cursorPos()
+			cx, cy, ok := CursorPos()
 			if !ok {
 				continue
 			}

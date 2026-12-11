@@ -1,4 +1,4 @@
-package main
+package platform
 
 import (
 	"time"
@@ -14,8 +14,8 @@ type IdleEvent struct {
 	IdleSeconds int  `json:"idleSeconds"`
 }
 
-// startIdleLoop 轮询系统空闲时间，跨越阈值时推送 companion:idle（状态变化才发）。
-func startIdleLoop(app *application.App, cfg *settings.Config) {
+// StartIdleLoop 轮询系统空闲时间，跨越阈值时推送 companion:idle（状态变化才发）。
+func StartIdleLoop(app *application.App, cfg *settings.Config) {
 	go func() {
 		ticker := time.NewTicker(3 * time.Second)
 		defer ticker.Stop()

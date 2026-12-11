@@ -1,6 +1,6 @@
 //go:build darwin && cgo
 
-package main
+package platform
 
 /*
 #cgo CFLAGS: -x objective-c
@@ -87,11 +87,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// hookMacTransparency 在主窗加载完成后复查+强制透明，并把诊断显示在界面浮层。
+// HookMacTransparency 在主窗加载完成后复查+强制透明，并把诊断显示在界面浮层。
 // 注意：darwin dispatchOnMainThread 恒走 CFRunLoopPerformBlock（主线程内联不执行），
 // 故事件回调（主线程）内不可 InvokeSync——统一从 goroutine 发起，cgo 与 ExecJS
 // 都放在主线程闭包内执行。
-func hookMacTransparency(win *application.WebviewWindow) {
+func HookMacTransparency(win *application.WebviewWindow) {
 	report := func(tag string) {
 		go func() {
 			application.InvokeSync(func() {

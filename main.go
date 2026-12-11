@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"nowqsvrmcompanion/i18n"
+	"nowqsvrmcompanion/internal/platform"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/settings"
 )
@@ -37,9 +38,9 @@ func main() {
 	// 合成均正常（24 变体 harness 全红）。dmabuf 禁用实验无效→回滚，app 无 bug（DEVELOPMENT 138）。
 	// 记录 131：双击启动无终端，崩溃/退出无从取证→落盘 app.log（applog.go）；
 	// linux 另把原生 stdout/stderr 重定向入日志（GTK/WebKit 崩溃输出可取证）。
-	if f := setupAppLog(); f != nil {
+	if f := platform.SetupAppLog(); f != nil {
 		defer f.Close()
-		redirectNativeOutput(f)
+		platform.RedirectNativeOutput(f)
 	}
 	log.Printf("nowqs build-135 applog exe=%s args=%v", os.Args[0], os.Args[1:])
 	log.Printf("env DISPLAY=%q WAYLAND_DISPLAY=%q XDG_RUNTIME_DIR=%q XDG_SESSION_TYPE=%q GDK_BACKEND=%q GSK_RENDERER=%q GDK_DEBUG=%q WEBKIT_DISABLE_DMABUF_RENDERER=%q",
@@ -66,7 +67,7 @@ func main() {
 	}
 
 	if cfg.Autostart {
-		_ = setAutostart(true) // 刷新启动项里的可执行文件路径
+		_ = platform.SetAutostart(true) // 刷新启动项里的可执行文件路径
 	}
 
 	pluginsDir := filepath.Join(settings.ConfigDir(), "plugins")
@@ -176,7 +177,7 @@ func main() {
 	}
 
 	// 记录 126：mac 真机白底排障——运行时诊断+强制透明（其他平台空实现）。
-	hookMacTransparency(win)
+	platform.HookMacTransparency(win)
 
 	if cfg.Window.X != 0 || cfg.Window.Y != 0 {
 		win.SetPosition(cfg.Window.X, cfg.Window.Y)
@@ -197,7 +198,7 @@ func main() {
 		// Linux GTK4：Wails setTransparent() 为空实现，window 节点保留主题背景色→整窗不透明。
 		// 窗口显示后在主线程注入 display 级 CSS 清背景（transparent_linux.go；其他平台空实现）。
 		if runtime.GOOS == "linux" {
-			application.InvokeSync(applyLinuxTransparentCSS)
+			application.InvokeSync(platform.ApplyLinuxTransparentCSS)
 		}
 	})
 	win.OnWindowEvent(events.Common.WindowHide, func(*application.WindowEvent) {
@@ -280,8 +281,8 @@ func main() {
 		app.Event.Emit("config:changed", struct{}{})
 	})
 
-	startGazeLoop(app, win)
-	startIdleLoop(app, cfg)
+	platform.StartGazeLoop(app, win)
+	platform.StartIdleLoop(app, cfg)
 	shortcutSvc.ApplyShortcuts()
 
 	runErr := app.Run()

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"nowqsvrmcompanion/i18n"
+	"nowqsvrmcompanion/internal/platform"
 	"nowqsvrmcompanion/secrets"
 	"nowqsvrmcompanion/settings"
 )
@@ -72,7 +73,7 @@ func effectiveLang(lang string) string {
 	if lang == "zh" || lang == "en" {
 		return lang
 	}
-	return systemLanguage()
+	return platform.SystemLanguage()
 }
 
 func (s *ConfigService) SaveUI(ui settings.UISettings) {
@@ -98,12 +99,12 @@ func (s *ConfigService) SavePersona(ps settings.PersonaSettings) {
 
 // IsAutostart 返回注册表启动项当前状态。
 func (s *ConfigService) IsAutostart() bool {
-	return isAutostartEnabled()
+	return platform.IsAutostartEnabled()
 }
 
 // SetAutostart 启用/禁用开机自启（HKCU Run）。
 func (s *ConfigService) SetAutostart(on bool) error {
-	if err := setAutostart(on); err != nil {
+	if err := platform.SetAutostart(on); err != nil {
 		return i18n.E("err.autostart", err)
 	}
 	settings.Lock()

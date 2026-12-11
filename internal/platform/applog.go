@@ -1,4 +1,4 @@
-package main
+package platform
 
 import (
 	"io"
@@ -10,7 +10,7 @@ import (
 // 记录 130：双击启动无终端，崩溃/退出无从取证。落盘 app.log（追加）供事后诊断。
 // 路径：<UserConfigDir>/NowQsVRMCompanion/app.log。日志同时保留 stderr（终端可见）。
 // 超过 4MB 轮转为 app.log.1（仅留一代，防长期运行膨胀）。
-func setupAppLog() *os.File {
+func SetupAppLog() *os.File {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return nil

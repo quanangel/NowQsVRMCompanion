@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package platform
 
 import (
 	"os"
@@ -14,8 +14,8 @@ const autostartValueName = "NowQsVRMCompanion"
 // legacyAutostartValueName 是 v0.49 改名前的启动项名，启用/关闭时顺手清理。
 const legacyAutostartValueName = "VRMCompanion"
 
-// setAutostart 写入/删除当前用户的启动项（HKCU Run）。
-func setAutostart(enabled bool) error {
+// SetAutostart 写入/删除当前用户的启动项（HKCU Run）。
+func SetAutostart(enabled bool) error {
 	k, err := registry.OpenKey(registry.CURRENT_USER, autostartRunKey, registry.SET_VALUE|registry.QUERY_VALUE)
 	if err != nil {
 		return err
@@ -41,8 +41,8 @@ func setAutostart(enabled bool) error {
 	return nil
 }
 
-// isAutostartEnabled 返回注册表中是否已有启动项。
-func isAutostartEnabled() bool {
+// IsAutostartEnabled 返回注册表中是否已有启动项。
+func IsAutostartEnabled() bool {
 	k, err := registry.OpenKey(registry.CURRENT_USER, autostartRunKey, registry.QUERY_VALUE)
 	if err != nil {
 		return false
