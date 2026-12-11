@@ -1,0 +1,23 @@
+# 记录 155：全仓行尾归一——Windows 系统级 autocrlf=true 而 WSL git 无此配置，
+# 导致 WSL 视角对 CRLF 工作区文件假报「整文件改动」（内容实为逐行一致）。
+# text=auto 令归一化随仓库走，与本机 git 配置无关；二进制资产显式标记防误转换。
+* text=auto
+
+# Windows 批处理须保持 CRLF（cmd/gradlew 对 LF-only 批处理有边界坑）
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Shell 脚本须保持 LF
+*.sh text eol=lf
+
+# 二进制资产（text=auto 亦会自动探测，此处显式兜底）
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.icns binary
+*.car binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.jar binary
