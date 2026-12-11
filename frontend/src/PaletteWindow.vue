@@ -510,7 +510,12 @@ onMounted(() => {
   unsubs.push(Events.On('plugins:changed', () => void loadPlugins()))
   unsubs.push(Events.On('ui:panel', (ev) => {
     const d = ev.data as { name?: string; open?: boolean } | null
-    if (d?.name === 'palette' && d.open) void loadClipboard()
+    if (d?.name === 'palette' && d.open) {
+      void loadClipboard()
+      // 记录 154：开面板兜底重拉插件命令——窗口隐藏期间 plugins:changed 可能漏收
+      // （WebKit 进程回收等），确保禁用插件的命令不残留。
+      void loadPlugins()
+    }
   }))
 })
 

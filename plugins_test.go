@@ -313,3 +313,56 @@ func TestManifestPlainStringCompat(t *testing.T) {
 		t.Fatalf("面板标题缺省应回退插件名: %+v", info2.Panel)
 	}
 }
+
+// TestGetCommandsDisabledGate 验证命令面板/Agent 的命令暴露门控（记录 154）：
+// 禁用插件的命令不暴露、重新启用后恢复；Hidden 命令永不暴露；禁用不影响其他插件；
+// InvokeCommand 同样拒绝禁用插件命令（前端残留时的双保险）。跨平台可跑。
+func TestGetCommandsDisabledGate(t *testing.T) {
+	dir := t.TempDir()
+	writePlugin := func(name, manifest string) {
+		d := filepath.Join(dir, name)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "manifest.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePlugin("alpha", `{"schemaVersion":1,"id":"t.alpha","name":"Alpha","version":"1.0.0","apiVersion":"1","entry":{"command":"node","args":["p.js"]},"contributes":{"commands":[{"name":"alpha_cmd","description":"x"},{"name":"alpha_hidden","description":"h","hidden":true}]}}`)
+	writePlugin("beta", `{"schemaVersion":1,"id":"t.beta","name":"Beta","version":"1.0.0","apiVersion":"1","entry":{"command":"node","args":["p.js"]},"contributes":{"commands":[{"name":"beta_cmd","description":"x"}]}}`)
+
+	cfg := &settings.Config{}
+	s := &PluginService{cfg: cfg, dir: dir}
+	s.discoverLocked()
+
+	has := func(name string) bool {
+		for _, c := range s.GetCommands() {
+			if c.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("alpha_cmd") || !has("beta_cmd") {
+		t.Fatal("启用插件的命令应暴露")
+	}
+	if has("alpha_hidden") {
+		t.Fatal("Hidden 命令不应进命令面板")
+	}
+
+	cfg.Plugins.SetDisabled("t.alpha", true)
+	if has("alpha_cmd") {
+		t.Fatal("禁用插件的命令不应暴露（命令面板/Agent）")
+	}
+	if !has("beta_cmd") {
+		t.Fatal("禁用单个插件不应影响其他插件")
+	}
+	if _, err := s.InvokeCommand("alpha_cmd", ""); err == nil {
+		t.Fatal("InvokeCommand 应拒绝禁用插件的命令")
+	}
+
+	cfg.Plugins.SetDisabled("t.alpha", false)
+	if !has("alpha_cmd") {
+		t.Fatal("重新启用后命令应恢复")
+	}
+}
