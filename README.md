@@ -27,7 +27,7 @@ NowQsVRMCompanion puts a living 3D character on your desktop: it idles, breathes
 
 ## ✨ Features
 
-- **3D VRM avatar** — transparent frameless always-on-top window; drag to place, toggle click-through; idle breathing/blinking/nap; gaze follows the mouse; emotion tags in model output drive facial expressions; lip-sync while speaking. Drop any `.vrm` model into the models folder.
+- **3D VRM avatar** — transparent frameless always-on-top window; drag to place, toggle click-through; idle breathing/blinking/nap; gaze follows the mouse; emotion tags in model output drive facial expressions; formant-based vowel lip-sync while speaking; optional `.vrma` motion clips override the built-in nod/shake/wave. Drop any `.vrm` model into the models folder.
 - **Dual-channel LLM** — [Ollama](https://ollama.com) (local) and any OpenAI-compatible endpoint (cloud), switchable at runtime with fallback; a **"local only" privacy lock** pins all traffic to the local channel; streaming replies; web-search augmentation; tool calling (plugin commands are exposed as LLM tools).
 - **Chat** — multi-session history, Markdown rendering, image attachments, personas, command palette (`Ctrl+Shift+Space`) and `/slash` commands.
 - **Voice** — TTS via the system voice (Windows SAPI / macOS `say` / Linux `espeak-ng`), OpenAI-compatible or VOICEVOX; ASR via Windows SAPI or cloud Whisper (all platforms); global voice-input hotkey.
@@ -77,11 +77,14 @@ Run `bin/NowQsVRMCompanion.exe` (Windows) or `bin/NowQsVRMCompanion` (Linux/macO
 ├── config.json     # settings (API keys encrypted at rest)
 ├── sessions.json   # multi-session chat history
 ├── models\         # .vrm models
+├── motions\        # .vrma animation clips (nod/shake/wave names replace built-ins)
 ├── plugins\        # plugins (see PLUGINS.md)
 └── skills\         # skills (see SKILLS.md)
 ```
 
 On Linux the directory is `~/.config/NowQsVRMCompanion/`; on macOS `~/Library/Application Support/NowQsVRMCompanion/`.
+
+Optional: drop `.vrma` clips into `motions\` (or open it from Settings → Avatar). A file named `nod.vrma`, `shake.vrma`, `wave.vrma` or `cheer.vrma` replaces the built-in motion of the same name; other file names become available to the model as `[motion:name]`, and can be previewed from the settings list.
 
 Default global hotkeys (rebindable in Settings → Shortcuts):
 
@@ -194,7 +197,7 @@ methods. Services live in their domain package, so generated bindings mirror
 
 - [Wails v3](https://v3.wails.io) (beta.34) + Go backend
 - Vue 3 + TypeScript + vue-i18n frontend
-- Three.js + [`@pixiv/three-vrm`](https://github.com/pixiv/three-vrm) rendering
+- Three.js + [`@pixiv/three-vrm`](https://github.com/pixiv/three-vrm) rendering + `three-vrm-animation` (VRMA)
 - Shared Go `i18n` package for host/tray/plugin-host messages
 - Out-of-process Node (or any) sidecars for plugins
 
@@ -207,7 +210,7 @@ methods. Services live in their domain package, so generated bindings mirror
 
 ## 🗺️ Current limitations
 
-- VRMA animation clips are not wired yet (expression/motion tags drive basic expressions); phoneme-level lip-sync is pending.
+- Lip-sync estimates vowels from audio formants (no text/phoneme alignment); VRMA clips are user-supplied — there is no motion recorder/editor.
 - Only the Windows portable zip is release-verified. Linux packages build successfully in WSL2 (runtime verification pending); NSIS/MSIX and macOS packages are scaffolded but unverified (see [Packaging](#-packaging)).
 - The cloud channel needs your own OpenAI-compatible endpoint and API key.
 - On Linux/macOS: gaze follow and idle nap are disabled; the `nowqs.screen` plugin is Windows-only; global hotkeys may require accessibility permissions on macOS.

@@ -14,6 +14,7 @@ async function refresh() {
     store.gateway = await LLMService.GetState()
     store.avatars = (await ConfigService.ListAvatarModels()) ?? []
     store.hasAvatar = store.avatars.length > 0
+    store.motions = (await ConfigService.ListMotionModels()) ?? []
   } catch {
     /* ignore */
   }

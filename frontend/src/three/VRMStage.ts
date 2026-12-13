@@ -5,7 +5,8 @@ import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import { ExpressionCtrl } from './ExpressionCtrl'
 import { IdleDriver } from './IdleDriver'
 import { MotionPlayer } from './MotionPlayer'
-import { LipSync } from './LipSync'
+import { LipSync, type MouthShape } from './LipSync'
+import { AnimationPlayer } from './AnimationPlayer'
 import { t } from '../i18n'
 
 const TARGET_FPS = 30
@@ -19,7 +20,16 @@ export class VRMStage {
   private expr: ExpressionCtrl | null = null
   private idle: IdleDriver | null = null
   private motion: MotionPlayer | null = null
+  private anim: AnimationPlayer | null = null
   private lip: LipSync | null = null
+
+  // .vrma 动作库：文件名 → 缓存 clip；加载失败回退内置程序化动作。
+  private motionFiles = new Map<string, string>()
+  private motionLoader: ((file: string) => Promise<ArrayBuffer>) | null = null
+  private motionClips = new Map<string, THREE.AnimationClip>()
+  private motionGen = 0
+  // 播放请求序号：异步读取/解析期间来了更新的动作请求时，丢弃旧请求。
+  private motionSeq = 0
 
   private clock = new THREE.Clock()
   private lookTarget = new THREE.Object3D()
@@ -82,6 +92,7 @@ export class VRMStage {
       obj.frustumCulled = false
     })
 
+    this.motionGen++
     this.disposeVRM()
 
     const box = new THREE.Box3().setFromObject(vrm.scene)
@@ -103,8 +114,13 @@ export class VRMStage {
 
     this.expr = new ExpressionCtrl(vrm)
     this.motion = new MotionPlayer(vrm)
-    this.idle = new IdleDriver(vrm, () => this.motion?.isBusy() ?? false)
+    this.anim = new AnimationPlayer(vrm)
+    this.idle = new IdleDriver(
+      vrm,
+      () => (this.motion?.isBusy() ?? false) || (this.anim?.isBusy() ?? false),
+    )
     this.lip = new LipSync(this.expr)
+    this.motionClips.clear()
 
     if (vrm.lookAt) {
       vrm.lookAt.target = this.lookTarget
@@ -126,10 +142,10 @@ export class VRMStage {
     if (this.fitBox) this.frameCamera(this.fitBox)
   }
 
-  /** 加载完成后的问候：开心表情 + 挥手。 */
+  /** 加载完成后的问候：开心表情 + 挥手（有 wave.vrma 时优先用动作文件）。 */
   greet() {
     this.expr?.setEmotion('happy')
-    this.motion?.play('wave')
+    this.playMotion('wave')
   }
 
   /** 空闲打盹：低头闭眼慢呼吸。 */
@@ -144,7 +160,7 @@ export class VRMStage {
     if (!this.vrm) return
     this.idle?.setSleeping(false)
     this.expr?.setEmotion('happy')
-    this.motion?.play('nod')
+    this.playMotion('nod')
   }
 
   isNapping(): boolean {
@@ -158,7 +174,7 @@ export class VRMStage {
       return
     }
     this.expr?.setEmotion('happy')
-    this.motion?.play('nod')
+    this.playMotion('nod')
   }
 
   hasModel(): boolean {
@@ -169,8 +185,58 @@ export class VRMStage {
     this.expr?.setEmotion(name)
   }
 
+  /** 注入动作库：files 来自 motions 目录，loader 按文件读取 ArrayBuffer。 */
+  setMotionLibrary(files: string[], loader: (file: string) => Promise<ArrayBuffer>) {
+    this.motionFiles.clear()
+    for (const file of files) {
+      if (!file.toLowerCase().endsWith('.vrma')) continue
+      const stem = file.slice(0, -5).toLowerCase()
+      if (stem) this.motionFiles.set(stem, file)
+    }
+    this.motionLoader = loader
+    this.motionClips.clear()
+    this.motionSeq++
+  }
+
+  /**
+   * 播放动作：同名 .vrma 存在时用 VRMA；否则走内置程序化动作。
+   * 动作文件加载失败时自动回退，不影响对话标签。
+   */
   playMotion(name: string) {
-    this.motion?.play(name)
+    const n = name.toLowerCase().replace(/\.vrma$/i, '').trim()
+    if (!n) return
+    const req = ++this.motionSeq
+    const file = this.motionFiles.get(n)
+    if (file && this.anim && this.motionLoader) {
+      void this.playAnimation(n, file, req).catch((e) => {
+        if (req !== this.motionSeq) return
+        console.warn(`vrma motion ${file} failed, fallback to procedural:`, e)
+        this.motion?.play(n)
+      })
+      return
+    }
+    if (this.anim?.isBusy()) return
+    this.motion?.play(n)
+  }
+
+  private async playAnimation(name: string, file: string, req: number) {
+    const gen = this.motionGen
+    const cached = this.motionClips.get(name)
+    if (cached) {
+      if (req === this.motionSeq) this.anim?.play(cached)
+      return
+    }
+    const buffer = await this.motionLoader?.(file)
+    if (!buffer || gen !== this.motionGen || req !== this.motionSeq || !this.anim) return
+    const clip = await this.anim.load(buffer)
+    if (gen !== this.motionGen || req !== this.motionSeq || !this.anim) return
+    this.motionClips.set(name, clip)
+    this.anim.play(clip)
+  }
+
+  /** 离线音素分析出的多口型权重（aa/ih/ou/ee/oh）。 */
+  setMouthShapes(shapes: Partial<Record<string, number>>) {
+    this.lip?.setShapes(shapes as Partial<Record<MouthShape, number>>)
   }
 
   setSpeaking(speaking: boolean) {
@@ -236,6 +302,7 @@ export class VRMStage {
     this.updateLookTarget()
     this.idle?.update(dt, t)
     this.motion?.update(dt)
+    this.anim?.update(dt)
     this.lip?.update(dt)
     this.expr?.update(dt)
     this.vrm?.update(dt)
@@ -334,6 +401,9 @@ export class VRMStage {
 
   private disposeVRM() {
     if (!this.vrm) return
+    this.motionGen++
+    this.motionSeq++
+    this.anim?.dispose()
     this.scene.remove(this.vrm.scene)
     this.vrm.scene.traverse((obj) => {
       const mesh = obj as THREE.Mesh
@@ -354,6 +424,8 @@ export class VRMStage {
     this.expr = null
     this.idle = null
     this.motion = null
+    this.anim = null
     this.lip = null
+    this.motionClips.clear()
   }
 }

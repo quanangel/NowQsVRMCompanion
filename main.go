@@ -63,6 +63,10 @@ func main() {
 	if err := os.MkdirAll(modelsDir, 0o755); err != nil {
 		log.Printf("create models dir failed: %v", err)
 	}
+	motionsDir := filepath.Join(settings.ConfigDir(), "motions")
+	if err := os.MkdirAll(motionsDir, 0o755); err != nil {
+		log.Printf("create motions dir failed: %v", err)
+	}
 
 	if cfg.Autostart {
 		_ = platform.SetAutostart(true) // 刷新启动项里的可执行文件路径
@@ -86,7 +90,7 @@ func main() {
 
 	winSvc := &window.WindowService{}
 	voiceSvc := voice.NewVoiceService(cfg)
-	cfgSvc := config.NewConfigService(cfg, saveCfg, modelsDir)
+	cfgSvc := config.NewConfigService(cfg, saveCfg, modelsDir, motionsDir)
 	i18n.SetResolver(cfgSvc.EffectiveLanguage)
 	shortcutSvc := shortcut.NewShortcutService(winSvc, cfg, saveCfg)
 	asrSvc := voice.NewAsrService(cfg, gateway)

@@ -271,6 +271,30 @@ async function refreshConfig() {
   }
 }
 
+async function refreshMotions(silent = false) {
+  try {
+    store.motions = (await ConfigService.ListMotionModels()) ?? []
+    if (!silent) flash(t('settings.flash.motionsRefreshed', { n: store.motions.length }))
+    void Events.Emit('motion:library-changed', {})
+  } catch (e) {
+    flash(t('settings.flash.motionReadFailed', { err: e }))
+  }
+}
+
+async function openMotionsDir() {
+  try {
+    await ConfigService.OpenMotionsDir()
+    flash(t('settings.flash.putVrma'))
+  } catch (e) {
+    flash(t('settings.flash.openDirFailed', { err: e }))
+  }
+}
+
+function previewMotion(name: string) {
+  void Events.Emit('motion:preview', { name })
+  flash(t('settings.flash.previewMotion', { name }))
+}
+
 function flash(msg: string) {
   note.value = msg
   setTimeout(() => {
@@ -574,6 +598,25 @@ async function pickAvatarFile() {
           </div>
           <div v-if="!store.avatars.length" class="hint">
             {{ t('settings.noModels') }}
+          </div>
+        </section>
+
+        <section v-show="tab === 'avatar'" class="sec">
+          <h3>{{ t('settings.motions') }}</h3>
+          <div class="row">
+            <span class="hint grow">{{ t('settings.motionsHint') }}</span>
+            <button class="mini-btn" @click="refreshMotions()">{{ t('settings.refresh') }}</button>
+            <button class="mini-btn" @click="openMotionsDir">{{ t('settings.openMotionDir') }}</button>
+          </div>
+          <div v-if="!store.motions.length" class="hint">{{ t('settings.noMotions') }}</div>
+          <div v-else class="motion-list">
+            <button
+              v-for="name in store.motions"
+              :key="name"
+              class="mini-btn"
+              :title="t('settings.playMotion')"
+              @click="previewMotion(name)"
+            >▶ {{ name }}</button>
           </div>
         </section>
 

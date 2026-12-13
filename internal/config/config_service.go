@@ -29,14 +29,15 @@ type ConfigService struct {
 	cfg              *settings.Config
 	save             func()
 	modelsDir        string
+	motionsDir       string
 	onLanguageChange func()
 }
 
 // SetLanguageChangeHook 登记生效语言变化回调（托盘重建/窗口标题/插件广播，main 注入）。
 func (s *ConfigService) SetLanguageChangeHook(f func()) { s.onLanguageChange = f }
 
-func NewConfigService(cfg *settings.Config, save func(), modelsDir string) *ConfigService {
-	return &ConfigService{cfg: cfg, save: save, modelsDir: modelsDir}
+func NewConfigService(cfg *settings.Config, save func(), modelsDir, motionsDir string) *ConfigService {
+	return &ConfigService{cfg: cfg, save: save, modelsDir: modelsDir, motionsDir: motionsDir}
 }
 
 func (s *ConfigService) GetView() AppConfigView {
@@ -153,6 +154,55 @@ func (s *ConfigService) ListAvatarModels() ([]string, error) {
 	return names, nil
 }
 
+// ListMotionModels 列出 motions 目录下所有 .vrma 动画文件。
+func (s *ConfigService) ListMotionModels() ([]string, error) {
+	entries, err := os.ReadDir(s.motionsDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []string{}, nil
+		}
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if strings.EqualFold(filepath.Ext(name), ".vrma") {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// ReadMotionModel 以 base64 返回 .vrma 动画文件内容。
+func (s *ConfigService) ReadMotionModel(name string) (string, error) {
+	path, err := s.safeMotionPath(name)
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(data), nil
+}
+
+// OpenMotionsDir 打开动作目录（不存在时创建）。
+func (s *ConfigService) OpenMotionsDir() error {
+	if err := os.MkdirAll(s.motionsDir, 0o755); err != nil {
+		return err
+	}
+	return platform.OpenPath(s.motionsDir)
+}
+
+// MotionsDir 返回动作文件目录，便于前端提示路径。
+func (s *ConfigService) MotionsDir() string {
+	return s.motionsDir
+}
+
 // ReadAvatarModel 以 base64 返回模型文件内容。
 func (s *ConfigService) ReadAvatarModel(name string) (string, error) {
 	path, err := s.safeModelPath(name)
@@ -224,12 +274,21 @@ func (s *ConfigService) SaveTranslate(targetLang string, autoSpeak bool) {
 }
 
 func (s *ConfigService) safeModelPath(name string) (string, error) {
+	return safeAssetPath(s.modelsDir, name, ".vrm", "err.vrmOnly")
+}
+
+func (s *ConfigService) safeMotionPath(name string) (string, error) {
+	return safeAssetPath(s.motionsDir, name, ".vrma", "err.vrmaOnly")
+}
+
+// safeAssetPath 清洗文件名并校验扩展名，避免目录穿越读取任意文件。
+func safeAssetPath(dir, name, ext, extErrKey string) (string, error) {
 	base := filepath.Base(strings.TrimSpace(name))
 	if base == "" || base == "." || base == ".." {
 		return "", i18n.E("err.badModelName")
 	}
-	if !strings.EqualFold(filepath.Ext(base), ".vrm") {
-		return "", i18n.E("err.vrmOnly")
+	if !strings.EqualFold(filepath.Ext(base), ext) {
+		return "", i18n.E(extErrKey)
 	}
-	return filepath.Join(s.modelsDir, base), nil
+	return filepath.Join(dir, base), nil
 }

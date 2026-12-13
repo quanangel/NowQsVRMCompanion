@@ -82,6 +82,7 @@ shortcuts: {
   } as AppConfigView,
   avatars: [] as string[],
   hasAvatar: false,
+  motions: [] as string[],
 })
 
 let seq = 1

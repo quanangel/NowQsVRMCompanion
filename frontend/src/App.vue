@@ -89,12 +89,28 @@ async function placeWindow(force = false) {
   }
 }
 
+async function readMotionFile(file: string): Promise<ArrayBuffer> {
+  const b64 = await ConfigService.ReadMotionModel(file)
+  return base64ToArrayBuffer(b64)
+}
+
+async function refreshMotions() {
+  try {
+    const list = (await ConfigService.ListMotionModels()) ?? []
+    store.motions = list
+    stage?.setMotionLibrary(list, readMotionFile)
+  } catch {
+    /* 动作目录读取失败不阻塞主流程 */
+  }
+}
+
 async function refreshFromSettings() {
   try {
     store.config = await ConfigService.GetView()
     store.gateway = await LLMService.GetState()
     store.avatars = (await ConfigService.ListAvatarModels()) ?? []
     store.hasAvatar = store.avatars.length > 0
+    await refreshMotions()
   } catch {
     /* ignore */
   }
@@ -106,6 +122,7 @@ async function bootstrap() {
     store.gateway = await LLMService.GetState()
     store.avatars = (await ConfigService.ListAvatarModels()) ?? []
     store.hasAvatar = store.avatars.length > 0
+    await refreshMotions()
     store.ui.clickThrough = await WindowService.IsClickThrough().catch(() => false)
     try {
       const statuses = (await ShortcutService.LastShortcutStatuses()) ?? []
@@ -180,6 +197,7 @@ onMounted(() => {
         store.ui.speaking = false
         stage?.setSpeaking(false)
       },
+      (shapes) => stage?.setMouthShapes(shapes),
     ).catch(() => {
       store.ui.speaking = false
       stage?.setSpeaking(false)
@@ -259,6 +277,12 @@ onMounted(() => {
         }, 3000)
       }
     })()
+  }))
+  unsubs.push(Events.On('motion:library-changed', () => void refreshMotions()))
+  unsubs.push(Events.On('motion:preview', (ev) => {
+    const name = (ev.data as { name?: string } | null)?.name
+    if (!name) return
+    void refreshMotions().then(() => stage?.playMotion(name))
   }))
   unsubs.push(Events.On('ui:reload-model', () => {
     loadedName = ''

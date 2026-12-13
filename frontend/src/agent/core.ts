@@ -19,6 +19,14 @@ const HISTORY_LIMIT = 20
 // 历史总字符预算（约 8-12k tokens），配合 Ollama num_ctx=16384 留出人设/工具/当前消息余量。
 const HISTORY_CHAR_BUDGET = 12000
 
+// motions 目录文件 → VRMA 动作名（去扩展名、小写），供协议解析与系统提示词使用。
+// 过滤空名/超长名/含标签括号的名字，避免系统提示词给出无法解析的动作。
+function motionStems(): string[] {
+  return store.motions
+    .map((name) => name.replace(/\.vrma$/i, '').trim().toLowerCase())
+    .filter((name) => name.length > 0 && name.length <= 48 && !name.includes('[') && !name.includes(']'))
+}
+
 let activeSkillPrompt = ''
 let activeSkillName = ''
 
@@ -321,7 +329,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
     }
     if (d.content) {
       buffer += d.content
-      const parsed = parseStream(buffer)
+      const parsed = parseStream(buffer, motionStems())
       msg.text = parsed.text
       if (parsed.emotion) getStage()?.setEmotion(parsed.emotion)
       if (parsed.motions.length > appliedMotions) {
@@ -336,7 +344,9 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
   const offTool = subscribeToolEvents((e) => applyToolEvent(msg, e), requestId)
 
   try {
-    const messages: Message[] = [{ role: 'system', content: buildPersona(store.config.persona) }]
+    const messages: Message[] = [
+      { role: 'system', content: buildPersona(store.config.persona, motionStems()) },
+    ]
     if (skillPrompt) messages.push({ role: 'system', content: skillPrompt })
     messages.push(...history)
     messages.push({ role: 'user', content: outgoing, images: images.length > 0 ? images : undefined })
@@ -345,7 +355,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
     const full = await LLMService.ReplyText(requestId)
     if (full && full !== buffer) {
       buffer = full
-      const parsed = parseStream(buffer)
+      const parsed = parseStream(buffer, motionStems())
       msg.text = parsed.text
       if (parsed.emotion) getStage()?.setEmotion(parsed.emotion)
       if (parsed.motions.length > appliedMotions) {

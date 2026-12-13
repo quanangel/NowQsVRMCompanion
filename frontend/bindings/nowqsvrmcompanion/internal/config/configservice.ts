@@ -44,8 +44,22 @@ export function ListAvatarModels(): $CancellablePromise<string[] | null> {
     return $Call.ByID(219791261);
 }
 
+/**
+ * ListMotionModels 列出 motions 目录下所有 .vrma 动画文件。
+ */
+export function ListMotionModels(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(3881279662);
+}
+
 export function ModelsDir(): $CancellablePromise<string> {
     return $Call.ByID(116662475);
+}
+
+/**
+ * MotionsDir 返回动作文件目录，便于前端提示路径。
+ */
+export function MotionsDir(): $CancellablePromise<string> {
+    return $Call.ByID(2240931808);
 }
 
 export function OpenModelsDir(): $CancellablePromise<void> {
@@ -53,10 +67,24 @@ export function OpenModelsDir(): $CancellablePromise<void> {
 }
 
 /**
+ * OpenMotionsDir 打开动作目录（不存在时创建）。
+ */
+export function OpenMotionsDir(): $CancellablePromise<void> {
+    return $Call.ByID(2200019336);
+}
+
+/**
  * ReadAvatarModel 以 base64 返回模型文件内容。
  */
 export function ReadAvatarModel(name: string): $CancellablePromise<string> {
     return $Call.ByID(423242056, name);
+}
+
+/**
+ * ReadMotionModel 以 base64 返回 .vrma 动画文件内容。
+ */
+export function ReadMotionModel(name: string): $CancellablePromise<string> {
+    return $Call.ByID(3800029597, name);
 }
 
 export function SaveIdle(is: settings$0.IdleSettings): $CancellablePromise<void> {

@@ -1,6 +1,9 @@
 package config
 
 import (
+	"encoding/base64"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"nowqsvrmcompanion/internal/platform"
@@ -10,7 +13,7 @@ import (
 func TestConfigServicePersonaRoundtrip(t *testing.T) {
 	cfg := settings.Default()
 	saves := 0
-	svc := NewConfigService(cfg, func() { saves++ }, t.TempDir())
+	svc := NewConfigService(cfg, func() { saves++ }, t.TempDir(), t.TempDir())
 
 	// 默认人设随 GetView 下发。
 	view := svc.GetView()
@@ -35,9 +38,51 @@ func TestConfigServicePersonaRoundtrip(t *testing.T) {
 	}
 }
 
+func TestMotionModels(t *testing.T) {
+	cfg := settings.Default()
+	modelsDir, motionsDir := t.TempDir(), t.TempDir()
+	svc := NewConfigService(cfg, func() {}, modelsDir, motionsDir)
+
+	// 目录为空：返回空列表而非错误。
+	names, err := svc.ListMotionModels()
+	if err != nil || len(names) != 0 {
+		t.Fatalf("empty motions: %v %v", names, err)
+	}
+
+	for _, name := range []string{"wave.vrma", "nod.VRMA", "ignore.txt"} {
+		if err := os.WriteFile(filepath.Join(motionsDir, name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names, err = svc.ListMotionModels()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) != 2 || names[0] != "nod.VRMA" || names[1] != "wave.vrma" {
+		t.Fatalf("motion list: %v", names)
+	}
+
+	data, err := svc.ReadMotionModel("wave.vrma")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := base64.StdEncoding.DecodeString(data)
+	if string(raw) != "wave.vrma" {
+		t.Fatalf("motion content: %q", raw)
+	}
+
+	// 扩展名/目录穿越门禁。
+	if _, err := svc.ReadMotionModel("../secret.vrma"); err == nil {
+		t.Fatal("path traversal should fail")
+	}
+	if _, err := svc.ReadMotionModel("wave.vrm"); err == nil {
+		t.Fatal("non-vrma should fail")
+	}
+}
+
 func TestEffectiveLanguage(t *testing.T) {
 	cfg := settings.Default()
-	svc := NewConfigService(cfg, func() {}, t.TempDir())
+	svc := NewConfigService(cfg, func() {}, t.TempDir(), t.TempDir())
 
 	// 默认 auto → 按系统 UI 语言解析（仅 zh/en 两种结果）。
 	sys := platform.SystemLanguage()

@@ -27,7 +27,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 
 ## ✨ 功能特性
 
-- **3D VRM 形象**——透明无边框置顶窗口；拖拽摆放、点击穿透开关；待机呼吸/眨眼/打盹；视线跟随鼠标；模型输出的情绪标签驱动表情；说话时口型同步。任意 `.vrm` 模型放入 models 目录即可使用。
+- **3D VRM 形象**——透明无边框置顶窗口；拖拽摆放、点击穿透开关；待机呼吸/眨眼/打盹；视线跟随鼠标；模型输出的情绪标签驱动表情；说话时按音频共振峰估算元音口型；可选 `.vrma` 动作片段替换内置 nod/shake/wave。任意 `.vrm` 模型放入 models 目录即可使用。
 - **双通道 LLM**——[Ollama](https://ollama.com)（本地）与任意 OpenAI 兼容端点（云端），运行时可切换并支持回退；**「仅本地」隐私锁**把全部流量锁定在本地通道；流式回复；联网搜索增强；工具调用（插件命令可作为 LLM 工具暴露给模型）。
 - **对话**——多会话历史、Markdown 渲染、图片附件、人设、命令面板（`Ctrl+Shift+Space`）与 `/斜杠` 命令。
 - **语音**——TTS：系统语音（Windows SAPI / macOS `say` / Linux `espeak-ng`）、OpenAI 兼容或 VOICEVOX；ASR：Windows SAPI 或云端 Whisper（全平台）；全局语音输入热键。
@@ -77,11 +77,14 @@ wails3 generate bindings -clean=true -ts -i
 ├── config.json     # 设置（API Key 加密落盘）
 ├── sessions.json   # 多会话对话历史
 ├── models\         # .vrm 模型
+├── motions\        # .vrma 动作片段（nod/shake/wave 同名会替换内置动作）
 ├── plugins\        # 插件（见 PLUGINS.md）
 └── skills\         # 技能（见 SKILLS.md）
 ```
 
 Linux 下目录为 `~/.config/NowQsVRMCompanion/`；macOS 下为 `~/Library/Application Support/NowQsVRMCompanion/`。
+
+可选：把 `.vrma` 动作片段放入 `motions\`（设置 → 形象 → 动作目录 可直接打开）。命名为 `nod.vrma`、`shake.vrma`、`wave.vrma` 或 `cheer.vrma` 会替换同名内置动作；其余文件名会作为 `[motion:名称]` 提供给模型，并可在设置列表中点按试播。
 
 默认全局热键（设置 → 快捷键 可改）：
 
@@ -193,7 +196,7 @@ NowQsVRMCompanion/
 
 - [Wails v3](https://v3.wails.io)（beta.34）+ Go 后端
 - Vue 3 + TypeScript + vue-i18n 前端
-- Three.js + [`@pixiv/three-vrm`](https://github.com/pixiv/three-vrm) 渲染
+- Three.js + [`@pixiv/three-vrm`](https://github.com/pixiv/three-vrm) 渲染 + `three-vrm-animation`（VRMA）
 - 宿主/托盘/插件宿主消息共享 Go `i18n` 包
 - 插件为进程外 Node（或任意语言）sidecar
 
@@ -206,7 +209,7 @@ NowQsVRMCompanion/
 
 ## 🗺️ 当前限制
 
-- VRMA 动画片段尚未接入（情绪/动作标签驱动基础表情）；音素级口型待做。
+- 口型由音频共振峰估算元音（非文本/音素对齐）；VRMA 片段需用户自备，暂无动作录制/编辑器。
 - 仅 Windows 便携版 zip 已发布验证。Linux 包已在 WSL2 构建成功（运行验证待做）；NSIS/MSIX 与 macOS 打包脚手架已就绪但未验证（见[打包](#-打包)）。
 - 云端通道需自备 OpenAI 兼容端点与 API Key。
 - Linux/macOS 上：视线跟随与空闲打盹关闭；`nowqs.screen` 插件仅 Windows；macOS 全局热键可能需辅助功能权限。

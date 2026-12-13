@@ -1898,6 +1898,12 @@ select option {
   min-width: 0;
 }
 
+.motion-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .radio,
 .check {
   display: inline-flex;
