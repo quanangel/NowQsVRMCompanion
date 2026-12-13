@@ -79,6 +79,10 @@ rl.on('line', (line) => {
 - `entry.args` 是传给命令的参数
 - **运行时须已安装且在 PATH 中**：内置示例插件均为 Node.js sidecar（`entry.command=node`），未装 Node.js 时调用会报「找不到命令 node…」并附安装指引（Ubuntu/Debian：`sudo apt install nodejs`；deb 包已 recommends nodejs，apt 默认随装）。示例插件随应用首次运行自动播种到用户插件目录（删除后不自动恢复）
 
+### 宿主实现（贡献者）
+
+宿主侧插件实现位于 `internal/plugin`（清单解析、发现、生命周期、NDJSON RPC、zip 安装与内置播种）；插件面板/子页面窗口在 `internal/window`，插件全局快捷键在 `internal/shortcut`（目标由 `main.go` 注入），LLM 工具桥在 `internal/agent`。`main.go` 仅做装配，`embeds.go` 集中 go:embed 并注入各域包。
+
 ---
 
 ## 3. 清单 manifest.json

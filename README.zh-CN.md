@@ -165,6 +165,30 @@ CI 工作流（`.github/workflows/build.yml`）已备好三平台构建+测试�
 | [`examples/plugin-template`](examples/plugin-template/) | 双语清单 + i18n 脚手架 |
 | [`examples/skill-template`](examples/skill-template/) | 技能编写起点 |
 
+## 🗂️ 项目结构
+
+```
+NowQsVRMCompanion/
+├── main.go                 # 组合根：配置、服务、窗口、托盘、生命周期装配
+├── embeds.go               # 全部 go:embed 声明，按构造参数注入各域包
+├── internal/
+│   ├── platform/           # 平台胶水：进程、自启、透明、视线/闲置、日志
+│   ├── plugin/             # 插件发现、生命周期、RPC、清单、zip 安装、内置播种
+│   ├── window/             # 窗口、面板、插件子页面、窗口行为
+│   ├── shortcut/           # 全局快捷键（含 Wayland portal 重试）
+│   ├── agent/              # 暴露给前端的 LLM 服务门面
+│   ├── config/ session/ skill/ voice/ search/ websearch/ clipboard/
+│   └── zipx/               # 插件/技能共用 zip 读取解压（安全上限）
+├── i18n/ llm/ secrets/ settings/   # 共享基础设施包
+├── frontend/               # Vue 3 + TypeScript UI 与生成的 bindings
+├── examples/               # 内置示例插件
+└── builtin-skills/         # 内置技能
+```
+
+域包依赖保持单向（`agent → plugin → {window, shortcut}`）；跨域钩子由
+`main.go` 以包级函数注入，绝不成为导出绑定方法。服务定义在所属域包，
+生成的 bindings 因此镜像 `internal/<域>/` 路径。
+
 ## 🔧 技术栈
 
 - [Wails v3](https://v3.wails.io)（beta.34）+ Go 后端

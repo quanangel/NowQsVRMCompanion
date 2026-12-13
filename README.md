@@ -165,6 +165,31 @@ Plugins are independent executables (Go / Rust / Node / Python / …) supervised
 | [`examples/plugin-template`](examples/plugin-template/) | Bilingual manifest + i18n scaffolding |
 | [`examples/skill-template`](examples/skill-template/) | Skill authoring starting point |
 
+## 🗂️ Project structure
+
+```
+NowQsVRMCompanion/
+├── main.go                 # composition root: config, services, windows, tray, lifecycle
+├── embeds.go               # all go:embed declarations, injected into domain packages
+├── internal/
+│   ├── platform/           # OS glue: processes, autostart, transparency, gaze/idle, logging
+│   ├── plugin/             # plugin discovery, lifecycle, RPC, manifests, zip install, seeding
+│   ├── window/             # windows, panels, plugin pages, window behavior
+│   ├── shortcut/           # global shortcuts (+ Wayland portal retry)
+│   ├── agent/              # LLM service facade exposed to the frontend
+│   ├── config/ session/ skill/ voice/ search/ websearch/ clipboard/
+│   └── zipx/               # shared zip read/extract with safety limits
+├── i18n/ llm/ secrets/ settings/   # shared infrastructure packages
+├── frontend/               # Vue 3 + TypeScript UI and generated bindings
+├── examples/               # bundled example plugins
+└── builtin-skills/         # bundled skills
+```
+
+Domain packages depend one way (`agent → plugin → {window, shortcut}`); cross-domain
+hooks are injected by `main.go` as package-level wiring, never as exported binding
+methods. Services live in their domain package, so generated bindings mirror
+`internal/<domain>/`.
+
 ## 🔧 Tech stack
 
 - [Wails v3](https://v3.wails.io) (beta.34) + Go backend
