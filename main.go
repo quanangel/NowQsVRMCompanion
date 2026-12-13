@@ -11,14 +11,18 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"nowqsvrmcompanion/i18n"
+	"nowqsvrmcompanion/internal/agent"
 	"nowqsvrmcompanion/internal/clipboard"
 	"nowqsvrmcompanion/internal/config"
 	"nowqsvrmcompanion/internal/platform"
+	"nowqsvrmcompanion/internal/plugin"
 	"nowqsvrmcompanion/internal/search"
 	"nowqsvrmcompanion/internal/session"
+	"nowqsvrmcompanion/internal/shortcut"
 	"nowqsvrmcompanion/internal/skill"
 	"nowqsvrmcompanion/internal/voice"
 	"nowqsvrmcompanion/internal/websearch"
+	"nowqsvrmcompanion/internal/window"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/settings"
 )
@@ -80,19 +84,16 @@ func main() {
 		}
 	})
 
-	llmSvc := &LLMService{gw: gateway}
-	winSvc := &WindowService{}
+	winSvc := &window.WindowService{}
 	voiceSvc := voice.NewVoiceService(cfg)
 	cfgSvc := config.NewConfigService(cfg, saveCfg, modelsDir)
 	i18n.SetResolver(cfgSvc.EffectiveLanguage)
-	shortcutSvc := NewShortcutService(winSvc, cfg, saveCfg)
+	shortcutSvc := shortcut.NewShortcutService(winSvc, cfg, saveCfg)
 	asrSvc := voice.NewAsrService(cfg, gateway)
-	pluginSvc := NewPluginService(nil, cfg, saveCfg, pluginsDir)
-	pluginSvc.win = winSvc
-	pluginSvc.shortcuts = shortcutSvc
-	shortcutSvc.plugins = pluginSvc
+	pluginSvc := plugin.NewPluginService(cfg, saveCfg, pluginsDir, builtinPluginsFS)
 	skillSvc := skill.NewSkillService(cfg, saveCfg, skillsDir, builtinSkillsFS)
 	webSearchSvc := websearch.NewWebSearchService(cfg, saveCfg)
+	llmSvc := agent.NewLLMService(gateway, pluginSvc, skillSvc, webSearchSvc)
 	sessionSvc := session.NewSessionService(settings.ConfigDir())
 	clipboardSvc := &clipboard.ClipboardService{}
 	searchSvc := search.NewSearchService()
@@ -105,7 +106,7 @@ func main() {
 		// 服务标记「主窗获焦时补偿重试」（Wayland 授权弹窗仅焦点 app 可弹）。
 		ErrorHandler: func(err error) {
 			log.Printf("wails error: %v", err)
-			shortcutSvc.notePortalError(err)
+			shortcutSvc.NotePortalError(err)
 		},
 		Services: []application.Service{
 			application.NewService(llmSvc),
@@ -126,15 +127,21 @@ func main() {
 		},
 	})
 	appRef = app
-	winSvc.app = app
-	winSvc.cfg = cfg
-	winSvc.save = saveCfg
+	window.Attach(winSvc, app, cfg, saveCfg)
 	voiceSvc.App = app
-	shortcutSvc.app = app
-	pluginSvc.app = app
-	llmSvc.plugins = pluginSvc
-	llmSvc.skills = skillSvc
-	llmSvc.web = webSearchSvc
+	shortcut.Attach(shortcutSvc, app)
+	plugin.Attach(pluginSvc, app, winSvc, shortcutSvc)
+	shortcutSvc.PluginTargets = func() []shortcut.PluginTarget {
+		targets := plugin.ShortcutTargets(pluginSvc)
+		out := make([]shortcut.PluginTarget, len(targets))
+		for i, t := range targets {
+			out[i] = shortcut.PluginTarget{ID: t.ID, Action: t.Action, Label: t.Label, Accelerator: t.Accelerator}
+		}
+		return out
+	}
+	shortcutSvc.RunPluginAction = func(id, action string) {
+		plugin.RunShortcutAction(pluginSvc, id, action)
+	}
 	gateway.SetHook(pluginSvc.DispatchEvent)
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
@@ -165,7 +172,7 @@ func main() {
 		Mac: application.MacWindow{Backdrop: application.MacBackdropTransparent},
 		URL: "/",
 	})
-	winSvc.win = win
+	window.SetMainWindow(winSvc, win)
 	if cfg.UI.ClickThrough {
 		win.SetIgnoreMouseEvents(true)
 	}
@@ -201,7 +208,7 @@ func main() {
 	// 记录 151：主窗获焦→补偿重试 Wayland portal 快捷键绑定（授权弹窗仅焦点 app 可弹，
 	// 启动即注册必被拒；失败经 ErrorHandler→notePortalError 标记后在此重试）。
 	win.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) {
-		shortcutSvc.onMainFocus()
+		shortcutSvc.OnMainFocus()
 	})
 
 	// 托盘菜单按当前语言构建；语言切换时经 SetMenu 重建（Wails 支持重设）。

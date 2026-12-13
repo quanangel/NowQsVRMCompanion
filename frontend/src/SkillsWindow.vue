@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import * as WindowService from '../bindings/nowqsvrmcompanion/windowservice'
+import * as WindowService from '../bindings/nowqsvrmcompanion/internal/window/windowservice'
 import SkillsManager from './ui/SkillsManager.vue'
 import { useI18n } from 'vue-i18n'
 

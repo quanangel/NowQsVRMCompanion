@@ -1,5 +1,5 @@
 import { Events } from '@wailsio/runtime'
-import * as LLMService from '../../bindings/nowqsvrmcompanion/llmservice'
+import * as LLMService from '../../bindings/nowqsvrmcompanion/internal/agent/llmservice'
 import type { ChatRequest, Message } from '../../bindings/nowqsvrmcompanion/llm/models'
 import type { DeltaEvent } from '../types'
 import type { ToolActivityEvent } from '../types'

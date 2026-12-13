@@ -2,9 +2,9 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { store } from '../stores/app'
-import * as WindowService from '../../bindings/nowqsvrmcompanion/windowservice'
-import * as PluginService from '../../bindings/nowqsvrmcompanion/pluginservice'
-import type { PluginToolbarItem } from '../../bindings/nowqsvrmcompanion/models'
+import * as WindowService from '../../bindings/nowqsvrmcompanion/internal/window/windowservice'
+import * as PluginService from '../../bindings/nowqsvrmcompanion/internal/plugin/pluginservice'
+import type { PluginToolbarItem } from '../../bindings/nowqsvrmcompanion/internal/plugin/models'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()

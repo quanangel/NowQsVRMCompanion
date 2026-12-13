@@ -54,16 +54,6 @@ export interface PluginInfo {
 }
 
 /**
- * PluginPageBounds 全屏子页窗口落位矩形（逻辑像素；open 响应回传插件供截屏坐标换算）。
- */
-export interface PluginPageBounds {
-    "x": number;
-    "y": number;
-    "w": number;
-    "h": number;
-}
-
-/**
  * PluginPanelInfo 插件声明的 UI 面板。
  */
 export interface PluginPanelInfo {
@@ -98,14 +88,4 @@ export interface PluginToolbarItem {
     "title": string;
     "command": string;
     "panel": boolean;
-}
-
-/**
- * ShortcutStatus 描述一个快捷键的注册结果。
- */
-export interface ShortcutStatus {
-    "action": string;
-    "accelerator": string;
-    "ok": boolean;
-    "error": string;
 }

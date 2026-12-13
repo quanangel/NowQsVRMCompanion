@@ -1,4 +1,4 @@
-package main
+package plugin
 
 import (
 	"os"
@@ -12,7 +12,7 @@ func TestSeedBuiltinPlugins(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &settings.Config{}
 	saved := 0
-	s := &PluginService{cfg: cfg, save: func() { saved++ }, dir: dir}
+	s := &PluginService{cfg: cfg, save: func() { saved++ }, dir: dir, builtinFS: os.DirFS(filepath.Join("..", ".."))}
 
 	s.seedBuiltins()
 	for _, id := range []string{"demo.echo", "nowqs.notes", "nowqs.screen", "plugin-template"} {
@@ -49,7 +49,7 @@ func TestSeedBuiltinPluginsKeepsExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &settings.Config{}
-	s := &PluginService{cfg: cfg, save: func() {}, dir: dir}
+	s := &PluginService{cfg: cfg, save: func() {}, dir: dir, builtinFS: os.DirFS(filepath.Join("..", ".."))}
 	s.seedBuiltins()
 	got, err := os.ReadFile(filepath.Join(echoDir, "manifest.json"))
 	if err != nil || string(got) != string(custom) {

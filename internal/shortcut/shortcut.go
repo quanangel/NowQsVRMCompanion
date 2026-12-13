@@ -1,4 +1,4 @@
-package main
+package shortcut
 
 import (
 	"fmt"
@@ -11,6 +11,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"nowqsvrmcompanion/internal/window"
 	"nowqsvrmcompanion/settings"
 )
 
@@ -22,11 +23,18 @@ type ShortcutStatus struct {
 	Error       string `json:"error"`
 }
 
+// PluginTarget 描述一个插件快捷键目标（由 plugin 域映射，经 main 注入）。
+type PluginTarget struct {
+	ID          string
+	Action      string // 空=默认动作；否则为 manifest 声明的动作 id
+	Label       string
+	Accelerator string
+}
+
 // ShortcutService 管理全局快捷键（注册/撤销/持久化）。
 type ShortcutService struct {
 	app        *application.App
-	win        *WindowService
-	plugins    *PluginService
+	win        *window.WindowService
 	cfg        *settings.Config
 	save       func()
 	mu         sync.Mutex
@@ -36,6 +44,14 @@ type ShortcutService struct {
 	// 记录 151：Wayland portal 绑定失败待重试（ErrorHandler 标记，主窗获焦补偿）。
 	portalRetry   bool
 	portalRetryAt time.Time
+
+	// PluginTargets/RunPluginAction 由 main 装配注入（避免 shortcut→plugin 包依赖）。
+	PluginTargets   func() []PluginTarget
+	RunPluginAction func(id, action string)
+	// NotePortalError 由宿主 ErrorHandler 调用（记录 151）。
+	NotePortalError func(error)
+	// OnMainFocus 主窗获焦钩子（记录 151）。
+	OnMainFocus func()
 }
 
 // LastShortcutStatuses 返回最近一次注册的结果（只读，用于启动时提示冲突）。
@@ -47,9 +63,15 @@ func (s *ShortcutService) LastShortcutStatuses() []ShortcutStatus {
 	return out
 }
 
-func NewShortcutService(win *WindowService, cfg *settings.Config, save func()) *ShortcutService {
-	return &ShortcutService{win: win, cfg: cfg, save: save}
+func NewShortcutService(win *window.WindowService, cfg *settings.Config, save func()) *ShortcutService {
+	s := &ShortcutService{win: win, cfg: cfg, save: save}
+	s.NotePortalError = s.notePortalError
+	s.OnMainFocus = s.onMainFocus
+	return s
 }
+
+// Attach 由 main 装配期注入应用（避免导出方法进 bindings）。
+func Attach(s *ShortcutService, app *application.App) { s.app = app }
 
 // ApplyShortcuts 按当前配置（重新）注册全部快捷键，返回每个动作的结果。
 func (s *ShortcutService) ApplyShortcuts() []ShortcutStatus {
@@ -152,16 +174,14 @@ func (s *ShortcutService) apply() []ShortcutStatus {
 	}))
 
 	register("toggleClickThrough", sc.ToggleClickThrough, s.guard("toggleClickThrough", func() {
-		if s.win.win == nil {
+		if window.MainWindow(s.win) == nil {
 			return
 		}
-		s.win.SetClickThrough(!s.win.win.IsIgnoreMouseEvents())
+		s.win.SetClickThrough(!s.win.IsClickThrough())
 	}))
 
 	register("voiceInput", sc.VoiceInput, s.guard("voiceInput", func() {
-		if s.win.win != nil {
-			s.win.win.Show()
-		}
+		s.win.Show()
 		s.app.Event.Emit("ui:voice-input", struct{}{})
 	}))
 
@@ -174,8 +194,8 @@ func (s *ShortcutService) apply() []ShortcutStatus {
 	}))
 
 	// 插件专属快捷键：默认动作（有面板打开面板，否则首个命令）+ 声明的动作快捷键。
-	if s.plugins != nil {
-		for _, t := range s.plugins.shortcutTargets() {
+	if s.PluginTargets != nil {
+		for _, t := range s.PluginTargets() {
 			target := t
 			key := "plugin:" + target.ID
 			if target.Action != "" {
@@ -184,7 +204,9 @@ func (s *ShortcutService) apply() []ShortcutStatus {
 			register(key, target.Accelerator, s.guard(key, func() {
 				// 同步执行：窗口操作须在主线程（Wails 建窗后台 goroutine 静默失败）；
 				// 命令 RPC 在 runAction 内部自行起 goroutine，不阻塞主线程。
-				s.plugins.runShortcutAction(target.ID, target.Action)
+				if s.RunPluginAction != nil {
+					s.RunPluginAction(target.ID, target.Action)
+				}
 			}))
 		}
 	}

@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { Events } from '@wailsio/runtime'
 import * as ConfigService from '../bindings/nowqsvrmcompanion/internal/config/configservice'
-import * as LLMService from '../bindings/nowqsvrmcompanion/llmservice'
+import * as LLMService from '../bindings/nowqsvrmcompanion/internal/agent/llmservice'
 import { store } from './stores/app'
 import { pushMessage } from './stores/app'
 import ChatPanel from './ui/ChatPanel.vue'

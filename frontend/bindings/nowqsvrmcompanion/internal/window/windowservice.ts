@@ -19,25 +19,25 @@ import * as $models from "./models.js";
  * 窗口未创建时无需处理——ensureWindow 创建时即读取配置。
  */
 export function ApplyUI(): $CancellablePromise<void> {
-    return $Call.ByID(698756429);
+    return $Call.ByID(3594378460);
 }
 
 export function Center(): $CancellablePromise<void> {
-    return $Call.ByID(3361375856);
+    return $Call.ByID(1242398647);
 }
 
 /**
  * ClosePluginPage 关闭并销毁插件子页面窗口（下次打开重建，避免编辑表单残留旧状态）。
  */
 export function ClosePluginPage(pluginID: string, page: string, kind: string, id: string): $CancellablePromise<void> {
-    return $Call.ByID(4105791951, pluginID, page, kind, id);
+    return $Call.ByID(2994232922, pluginID, page, kind, id);
 }
 
 /**
  * ConsumePendingTranslate 取走待翻译文本（一次性），供翻译窗挂载时兜底。
  */
 export function ConsumePendingTranslate(): $CancellablePromise<string> {
-    return $Call.ByID(1191623946);
+    return $Call.ByID(3771277031);
 }
 
 /**
@@ -45,55 +45,55 @@ export function ConsumePendingTranslate(): $CancellablePromise<string> {
  * 与插件 ui 日志（capture-debug.log）对照指认黑屏链断点（白名单曾吞 uiLog 致假阴性）。
  */
 export function DebugLog(msg: string): $CancellablePromise<void> {
-    return $Call.ByID(2232203598, msg);
+    return $Call.ByID(3437565185, msg);
 }
 
 export function GetPosition(): $CancellablePromise<[number, number]> {
-    return $Call.ByID(201079168);
+    return $Call.ByID(3041450393);
 }
 
 export function Hide(): $CancellablePromise<void> {
-    return $Call.ByID(1021148441);
+    return $Call.ByID(1821752610);
 }
 
 export function HideChat(): $CancellablePromise<void> {
-    return $Call.ByID(939090279);
+    return $Call.ByID(2381461244);
 }
 
 export function HidePalette(): $CancellablePromise<void> {
-    return $Call.ByID(659956164);
+    return $Call.ByID(2937601677);
 }
 
 export function HidePluginPage(pluginID: string, page: string, kind: string, id: string): $CancellablePromise<void> {
-    return $Call.ByID(2673992245, pluginID, page, kind, id);
+    return $Call.ByID(2587672334, pluginID, page, kind, id);
 }
 
 export function HidePluginPanel(id: string): $CancellablePromise<void> {
-    return $Call.ByID(4092973132, id);
+    return $Call.ByID(1263920429, id);
 }
 
 export function HidePluginSettings(id: string): $CancellablePromise<void> {
-    return $Call.ByID(4166814427, id);
+    return $Call.ByID(1522978848, id);
 }
 
 export function HidePlugins(): $CancellablePromise<void> {
-    return $Call.ByID(4154565607);
+    return $Call.ByID(3525604714);
 }
 
 export function HideSettings(): $CancellablePromise<void> {
-    return $Call.ByID(981189636);
+    return $Call.ByID(1693545319);
 }
 
 export function HideSkills(): $CancellablePromise<void> {
-    return $Call.ByID(1028349539);
+    return $Call.ByID(2113570736);
 }
 
 export function HideTranslate(): $CancellablePromise<void> {
-    return $Call.ByID(1834568041);
+    return $Call.ByID(360533184);
 }
 
 export function IsClickThrough(): $CancellablePromise<boolean> {
-    return $Call.ByID(767514216);
+    return $Call.ByID(692198807);
 }
 
 /**
@@ -101,7 +101,7 @@ export function IsClickThrough(): $CancellablePromise<boolean> {
  * 窗口未创建过则不动（下次 ShowPluginSettings 会传入当前语言的名称）。
  */
 export function RefreshPluginSettingsTitle(id: string, name: string): $CancellablePromise<void> {
-    return $Call.ByID(91907208, id, name);
+    return $Call.ByID(3258698283, id, name);
 }
 
 /**
@@ -110,7 +110,7 @@ export function RefreshPluginSettingsTitle(id: string, name: string): $Cancellab
  * 插件设置窗基底经 RefreshPluginSettingsTitle 更新；此处仅宿主默认标题的子页面。
  */
 export function RefreshTitles(): $CancellablePromise<void> {
-    return $Call.ByID(3677329391);
+    return $Call.ByID(3528981794);
 }
 
 /**
@@ -119,57 +119,57 @@ export function RefreshTitles(): $CancellablePromise<void> {
  * ConsumePendingTranslate 兜底获取。
  */
 export function RequestTranslate(text: string): $CancellablePromise<void> {
-    return $Call.ByID(2166614132, text);
+    return $Call.ByID(1747488911, text);
 }
 
 /**
  * SetClickThrough 设置主窗口鼠标穿透并持久化（设置页/快捷键/命令面板/托盘共用同一状态）。
  */
 export function SetClickThrough(on: boolean): $CancellablePromise<void> {
-    return $Call.ByID(3061981846, on);
+    return $Call.ByID(3189250971, on);
 }
 
 /**
  * SetPluginPageSize 设置插件子页面窗口尺寸（拖角调整大小；钳制范围与创建时一致）。
  */
 export function SetPluginPageSize(pluginID: string, page: string, kind: string, id: string, width: number, height: number): $CancellablePromise<void> {
-    return $Call.ByID(2271881710, pluginID, page, kind, id, width, height);
+    return $Call.ByID(4088075215, pluginID, page, kind, id, width, height);
 }
 
 /**
  * SetPluginPageTopmost 设置插件子页面窗口置顶（编辑/视图窗口的置顶开关，不持久化）。
  */
 export function SetPluginPageTopmost(pluginID: string, page: string, kind: string, id: string, on: boolean): $CancellablePromise<void> {
-    return $Call.ByID(2810169469, pluginID, page, kind, id, on);
+    return $Call.ByID(4114412526, pluginID, page, kind, id, on);
 }
 
 /**
  * SetPluginPanelTopmost 设置插件面板窗口置顶（面板 UI 的置顶开关，偏好由插件自行持久化）。
  */
 export function SetPluginPanelTopmost(id: string, on: boolean): $CancellablePromise<void> {
-    return $Call.ByID(3835196458, id, on);
+    return $Call.ByID(2017963067, id, on);
 }
 
 export function SetPosition(x: number, y: number): $CancellablePromise<void> {
-    return $Call.ByID(598637460, x, y);
+    return $Call.ByID(4151790173, x, y);
 }
 
 export function Show(): $CancellablePromise<void> {
-    return $Call.ByID(3882862632);
+    return $Call.ByID(1671958855);
 }
 
 /**
  * ShowChat 打开对话窗口：按设置定位（鼠标位置/上次位置），首次居中。
  */
 export function ShowChat(): $CancellablePromise<void> {
-    return $Call.ByID(696458062);
+    return $Call.ByID(1162802169);
 }
 
 /**
  * ShowPalette 打开命令面板（鼠标所在屏幕居中）。
  */
 export function ShowPalette(): $CancellablePromise<void> {
-    return $Call.ByID(98586951);
+    return $Call.ByID(623149982);
 }
 
 /**
@@ -179,82 +179,83 @@ export function ShowPalette(): $CancellablePromise<void> {
  * 显示器（宿主按平台查询落位，Wayland 无法客户端定位时退全屏），返回落位矩形。
  */
 export function ShowPluginPage(pluginID: string, page: string, kind: string, id: string, title: string, width: number, height: number, chrome: boolean, fullscreen: boolean): $CancellablePromise<$models.PluginPageBounds> {
-    return $Call.ByID(3997186272, pluginID, page, kind, id, title, width, height, chrome, fullscreen);
+    return $Call.ByID(3542564503, pluginID, page, kind, id, title, width, height, chrome, fullscreen);
 }
 
 /**
  * ShowPluginPanel 打开/聚焦插件 UI 面板窗口（沙箱 iframe 承载插件页面）。
+ * 参数用基础类型，避免 window 包反向依赖 plugin 包（plugin→window 单向）。
  */
-export function ShowPluginPanel(p: $models.PluginPanelInfo | null): $CancellablePromise<void> {
-    return $Call.ByID(3078655427, p);
+export function ShowPluginPanel(pluginID: string, title: string, width: number, height: number): $CancellablePromise<void> {
+    return $Call.ByID(1702122970, pluginID, title, width, height);
 }
 
 /**
  * ShowPluginSettings 打开单个插件的独立设置窗口（懒创建，每个插件一个）。
  */
 export function ShowPluginSettings(id: string, title: string): $CancellablePromise<void> {
-    return $Call.ByID(3333340758, id, title);
+    return $Call.ByID(3249553569, id, title);
 }
 
 /**
  * ShowPlugins 打开独立的插件管理窗口。
  */
 export function ShowPlugins(): $CancellablePromise<void> {
-    return $Call.ByID(1600798888);
+    return $Call.ByID(3524765469);
 }
 
 /**
  * ShowSettings 打开独立的设置窗口（不影响主窗口/角色位置）。
  */
 export function ShowSettings(): $CancellablePromise<void> {
-    return $Call.ByID(4122899541);
+    return $Call.ByID(1799430202);
 }
 
 /**
  * ShowSkills 打开独立的技能管理窗口。
  */
 export function ShowSkills(): $CancellablePromise<void> {
-    return $Call.ByID(4233213266);
+    return $Call.ByID(2204086381);
 }
 
 /**
  * ShowTranslate 打开翻译窗口（可选定位到鼠标位置）。
  */
 export function ShowTranslate(): $CancellablePromise<void> {
-    return $Call.ByID(2762938478);
+    return $Call.ByID(2673205959);
 }
 
 export function ToggleChat(): $CancellablePromise<void> {
-    return $Call.ByID(3669225695);
+    return $Call.ByID(1972814388);
 }
 
 export function TogglePalette(): $CancellablePromise<void> {
-    return $Call.ByID(2779510476);
+    return $Call.ByID(1771041781);
 }
 
 /**
  * TogglePluginPanel 面板快捷键开关：可见则隐藏，否则打开/聚焦。
  */
-export function TogglePluginPanel(p: $models.PluginPanelInfo | null): $CancellablePromise<void> {
-    return $Call.ByID(3964302740, p);
+export function TogglePluginPanel(pluginID: string, title: string, width: number, height: number): $CancellablePromise<void> {
+    return $Call.ByID(2763238005, pluginID, title, width, height);
 }
 
 export function TogglePlugins(): $CancellablePromise<void> {
-    return $Call.ByID(772096751);
+    return $Call.ByID(2073569682);
 }
 
 export function ToggleSettings(): $CancellablePromise<void> {
-    return $Call.ByID(3252349420);
+    return $Call.ByID(1692664879);
 }
 
 export function ToggleSkills(): $CancellablePromise<void> {
-    return $Call.ByID(1154716907);
+    return $Call.ByID(3659705464);
 }
 
 export function ToggleTranslate(): $CancellablePromise<void> {
-    return $Call.ByID(2554323873);
+    return $Call.ByID(2136215128);
 }
 
 export function ToggleVisible(): $CancellablePromise<void> {
-    return $Call.ByID(1366997965);
+    return $Call.ByID(1441128492);
 }

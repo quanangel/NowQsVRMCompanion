@@ -12,21 +12,21 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as llm$0 from "./llm/models.js";
+import * as llm$0 from "../../llm/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as settings$0 from "./settings/models.js";
+import * as settings$0 from "../../settings/models.js";
 
 export function Chat(req: llm$0.ChatRequest): $CancellablePromise<void> {
-    return $Call.ByID(2019441128, req);
+    return $Call.ByID(1655476314, req);
 }
 
 export function GetState(): $CancellablePromise<llm$0.GatewayState> {
-    return $Call.ByID(3316175095);
+    return $Call.ByID(776979293);
 }
 
 export function ListModels(providerID: string): $CancellablePromise<llm$0.ModelInfo[] | null> {
-    return $Call.ByID(3127159268, providerID);
+    return $Call.ByID(3096190838, providerID);
 }
 
 /**
@@ -34,21 +34,21 @@ export function ListModels(providerID: string): $CancellablePromise<llm$0.ModelI
  * 前端在流结束后以此兜底，保证最终文本完整一致。
  */
 export function ReplyText(requestID: string): $CancellablePromise<string> {
-    return $Call.ByID(3017466177, requestID);
+    return $Call.ByID(2161172511, requestID);
 }
 
 export function SaveProvider(pc: settings$0.ProviderConfig): $CancellablePromise<void> {
-    return $Call.ByID(1308717090, pc);
+    return $Call.ByID(1540521616, pc);
 }
 
 export function SetChannel(kind: string): $CancellablePromise<void> {
-    return $Call.ByID(2423994297, kind);
+    return $Call.ByID(1658947159, kind);
 }
 
 export function SetOfflineOnly(b: boolean): $CancellablePromise<void> {
-    return $Call.ByID(1048698843, b);
+    return $Call.ByID(290833549, b);
 }
 
 export function SetProvider(id: string): $CancellablePromise<void> {
-    return $Call.ByID(25840299, id);
+    return $Call.ByID(1984434545, id);
 }

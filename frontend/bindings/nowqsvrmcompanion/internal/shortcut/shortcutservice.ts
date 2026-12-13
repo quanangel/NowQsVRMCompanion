@@ -12,7 +12,7 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as settings$0 from "./settings/models.js";
+import * as settings$0 from "../../settings/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -22,26 +22,26 @@ import * as $models from "./models.js";
  * ApplyShortcuts 按当前配置（重新）注册全部快捷键，返回每个动作的结果。
  */
 export function ApplyShortcuts(): $CancellablePromise<$models.ShortcutStatus[] | null> {
-    return $Call.ByID(3458189056);
+    return $Call.ByID(2259320953);
 }
 
 /**
  * LastShortcutStatuses 返回最近一次注册的结果（只读，用于启动时提示冲突）。
  */
 export function LastShortcutStatuses(): $CancellablePromise<$models.ShortcutStatus[] | null> {
-    return $Call.ByID(3489364275);
+    return $Call.ByID(2256610126);
 }
 
 /**
  * ResetShortcuts 恢复默认快捷键并立即重注册。
  */
 export function ResetShortcuts(): $CancellablePromise<$models.ShortcutStatus[] | null> {
-    return $Call.ByID(2092334589);
+    return $Call.ByID(2857543076);
 }
 
 /**
  * SaveShortcuts 保存配置并立即重注册。
  */
 export function SaveShortcuts(sc: settings$0.ShortcutSettings): $CancellablePromise<$models.ShortcutStatus[] | null> {
-    return $Call.ByID(548348385, sc);
+    return $Call.ByID(14375934, sc);
 }

@@ -1,4 +1,4 @@
-package main
+package plugin
 
 import (
 	"io/fs"
@@ -15,7 +15,10 @@ import (
 // 已播种过的插件不会在删除后自动恢复（Seeded 标记保存在 config.json）；
 // 目标目录已有 manifest.json（用户手工安装/修改过）时不覆盖，仅记录标记。
 func (s *PluginService) seedBuiltins() {
-	entries, err := fs.ReadDir(builtinPluginsFS, "examples")
+	if s.builtinFS == nil {
+		return
+	}
+	entries, err := fs.ReadDir(s.builtinFS, "examples")
 	if err != nil {
 		return
 	}
@@ -33,7 +36,7 @@ func (s *PluginService) seedBuiltins() {
 		}
 		target := filepath.Join(s.dir, id)
 		if _, err := os.Stat(filepath.Join(target, "manifest.json")); err != nil {
-			if err := copyPluginTree("examples/"+id, target); err != nil {
+			if err := copyPluginTree(s.builtinFS, "examples/"+id, target); err != nil {
 				log.Printf("[plugin] seed builtin %s failed: %v", id, err)
 				continue
 			}
@@ -48,8 +51,8 @@ func (s *PluginService) seedBuiltins() {
 	}
 }
 
-func copyPluginTree(root, target string) error {
-	return fs.WalkDir(builtinPluginsFS, root, func(p string, d fs.DirEntry, err error) error {
+func copyPluginTree(fsys fs.FS, root, target string) error {
+	return fs.WalkDir(fsys, root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -61,7 +64,7 @@ func copyPluginTree(root, target string) error {
 		if d.IsDir() {
 			return os.MkdirAll(dest, 0o755)
 		}
-		data, err := builtinPluginsFS.ReadFile(p)
+		data, err := fs.ReadFile(fsys, p)
 		if err != nil {
 			return err
 		}

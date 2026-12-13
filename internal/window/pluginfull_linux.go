@@ -1,6 +1,6 @@
 //go:build linux && cgo
 
-package main
+package window
 
 /*
 #cgo pkg-config: gtk4 gtk4-x11

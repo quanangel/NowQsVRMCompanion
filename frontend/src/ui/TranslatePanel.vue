@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { store } from '../stores/app'
 import { translateText } from '../translate/translator'
 import { speak } from '../voice/tts'
-import * as WindowService from '../../bindings/nowqsvrmcompanion/windowservice'
+import * as WindowService from '../../bindings/nowqsvrmcompanion/internal/window/windowservice'
 import { useI18n } from 'vue-i18n'
 
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })

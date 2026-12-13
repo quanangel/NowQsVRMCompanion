@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
-import * as WindowService from '../bindings/nowqsvrmcompanion/windowservice'
+import * as WindowService from '../bindings/nowqsvrmcompanion/internal/window/windowservice'
 import * as ConfigService from '../bindings/nowqsvrmcompanion/internal/config/configservice'
-import * as PluginService from '../bindings/nowqsvrmcompanion/pluginservice'
+import * as PluginService from '../bindings/nowqsvrmcompanion/internal/plugin/pluginservice'
 import * as ClipboardService from '../bindings/nowqsvrmcompanion/internal/clipboard/clipboardservice'
 import * as SearchService from '../bindings/nowqsvrmcompanion/internal/search/searchservice'
-import type { PluginCommandEntry, PluginInfo } from '../bindings/nowqsvrmcompanion/models'
+import type { PluginCommandEntry, PluginInfo } from '../bindings/nowqsvrmcompanion/internal/plugin/models'
 import type { SearchItem } from '../bindings/nowqsvrmcompanion/internal/search/models'
 import { useI18n } from 'vue-i18n'
 

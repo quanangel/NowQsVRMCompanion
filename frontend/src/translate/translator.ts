@@ -2,7 +2,7 @@ import { store } from '../stores/app'
 import { chat, subscribeDeltas } from '../agent/llmClient'
 import { buildTranslatePrompt } from './prompts'
 import { speak } from '../voice/tts'
-import * as LLMService from '../../bindings/nowqsvrmcompanion/llmservice'
+import * as LLMService from '../../bindings/nowqsvrmcompanion/internal/agent/llmservice'
 
 const CJK_RE = /[一-鿿぀-ヿ가-힯]/
 

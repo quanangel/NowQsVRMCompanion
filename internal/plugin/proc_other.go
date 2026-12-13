@@ -1,6 +1,6 @@
 //go:build !windows && !linux && !darwin
 
-package main
+package plugin
 
 import (
 	"os"

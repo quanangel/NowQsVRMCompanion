@@ -1,4 +1,4 @@
-package main
+package plugin
 
 import (
 	"bufio"
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -22,6 +23,8 @@ import (
 
 	"nowqsvrmcompanion/i18n"
 	"nowqsvrmcompanion/internal/platform"
+	"nowqsvrmcompanion/internal/shortcut"
+	"nowqsvrmcompanion/internal/window"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/secrets"
 	"nowqsvrmcompanion/settings"
@@ -91,7 +94,7 @@ type pluginShortcutDecl struct {
 }
 
 // pluginShortcutTarget 用于向 ShortcutService 描述插件快捷键。
-type pluginShortcutTarget struct {
+type ShortcutTarget struct {
 	ID          string
 	Action      string // 空=默认动作；否则为 manifest 声明的动作 id
 	Label       string
@@ -429,31 +432,40 @@ func (pl *loadedPlugin) primaryButtonLabel() string {
 
 // PluginService 负责插件发现、按需启动、命令调用与状态持久化。
 type PluginService struct {
-	app  *application.App
-	win  *WindowService
-	cfg  *settings.Config
-	save func()
-	dir  string
+	app       *application.App
+	win       *window.WindowService
+	cfg       *settings.Config
+	save      func()
+	dir       string
+	builtinFS fs.FS
 
-	shortcuts *ShortcutService
+	shortcuts *shortcut.ShortcutService
 
 	mu      sync.Mutex
 	plugins map[string]*loadedPlugin
 	order   []string
 }
 
-func NewPluginService(app *application.App, cfg *settings.Config, save func(), dir string) *PluginService {
+// NewPluginService 构造插件服务；内置示例插件 FS 由 main 注入（记录 159）。
+func NewPluginService(cfg *settings.Config, save func(), dir string, builtinFS fs.FS) *PluginService {
 	s := &PluginService{
-		app:     app,
-		cfg:     cfg,
-		save:    save,
-		dir:     dir,
-		plugins: map[string]*loadedPlugin{},
+		cfg:       cfg,
+		save:      save,
+		dir:       dir,
+		builtinFS: builtinFS,
+		plugins:   map[string]*loadedPlugin{},
 	}
 	s.seedBuiltins()
 	s.discover()
 	go s.reapLoop()
 	return s
+}
+
+// Attach 由 main 装配期注入应用与跨域服务（避免导出方法进 bindings）。
+func Attach(s *PluginService, app *application.App, win *window.WindowService, shortcuts *shortcut.ShortcutService) {
+	s.app = app
+	s.win = win
+	s.shortcuts = shortcuts
 }
 
 // discover 扫描插件目录（锁内调用）。
@@ -664,7 +676,7 @@ func (s *PluginService) SetEnabled(id string, enabled bool) error {
 }
 
 // SetPluginUI 保存插件的主界面按钮组显示开关和专属快捷键。
-func (s *PluginService) SetPluginUI(id string, showInToolbar bool, shortcut string) ([]ShortcutStatus, error) {
+func (s *PluginService) SetPluginUI(id string, showInToolbar bool, shortcut string) ([]shortcut.ShortcutStatus, error) {
 	s.mu.Lock()
 	pl, ok := s.plugins[id]
 	if !ok {
@@ -723,7 +735,7 @@ func (s *PluginService) runAction(id, actionID string, togglePanel bool) {
 			return
 		}
 		if togglePanel {
-			s.win.TogglePluginPanel(panel)
+			s.win.TogglePluginPanel(panel.PluginID, panel.Title, panel.Width, panel.Height)
 			return
 		}
 		if err := s.OpenPanel(id); err != nil && s.app != nil {
@@ -752,10 +764,10 @@ func (s *PluginService) runAction(id, actionID string, togglePanel bool) {
 }
 
 // shortcutTargets 返回已启用插件配置的全局快捷键（默认动作+声明的动作快捷键）。
-func (s *PluginService) shortcutTargets() []pluginShortcutTarget {
+func (s *PluginService) shortcutTargets() []ShortcutTarget {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make([]pluginShortcutTarget, 0)
+	out := make([]ShortcutTarget, 0)
 	for _, id := range s.order {
 		pl := s.plugins[id]
 		if pl.hasError() || s.cfg.Plugins.IsDisabled(id) {
@@ -763,7 +775,7 @@ func (s *PluginService) shortcutTargets() []pluginShortcutTarget {
 		}
 		accel := s.cfg.Plugins.Shortcut(id)
 		if accel != "" {
-			out = append(out, pluginShortcutTarget{ID: id, Label: pl.info.Name, Accelerator: accel})
+			out = append(out, ShortcutTarget{ID: id, Label: pl.info.Name, Accelerator: accel})
 		}
 		for _, sc := range pl.manifest.Contributes.Shortcuts {
 			accel := sc.Default
@@ -773,14 +785,20 @@ func (s *PluginService) shortcutTargets() []pluginShortcutTarget {
 			if accel == "" {
 				continue
 			}
-			out = append(out, pluginShortcutTarget{ID: id, Action: sc.ID, Label: pl.info.Name + "·" + sc.Name.Get(i18n.Lang()), Accelerator: accel})
+			out = append(out, ShortcutTarget{ID: id, Action: sc.ID, Label: pl.info.Name + "·" + sc.Name.Get(i18n.Lang()), Accelerator: accel})
 		}
 	}
 	return out
 }
 
+// ShortcutTargets 返回插件快捷键目标（供 main 桥接给 ShortcutService，包级函数不进 bindings）。
+func ShortcutTargets(s *PluginService) []ShortcutTarget { return s.shortcutTargets() }
+
+// RunShortcutAction 执行插件动作快捷键（供 main 桥接给 ShortcutService，包级函数不进 bindings）。
+func RunShortcutAction(s *PluginService, id, actionID string) { s.runShortcutAction(id, actionID) }
+
 // SetPluginActionShortcuts 保存插件声明的动作快捷键覆盖（空串=解绑），立即重注册。
-func (s *PluginService) SetPluginActionShortcuts(id string, values map[string]string) ([]ShortcutStatus, error) {
+func (s *PluginService) SetPluginActionShortcuts(id string, values map[string]string) ([]shortcut.ShortcutStatus, error) {
 	s.mu.Lock()
 	pl, ok := s.plugins[id]
 	if !ok {
@@ -1399,7 +1417,7 @@ func (s *PluginService) OpenPanel(id string) error {
 	if s.win == nil {
 		return i18n.E("err.winSvc")
 	}
-	s.win.ShowPluginPanel(panel)
+	s.win.ShowPluginPanel(panel.PluginID, panel.Title, panel.Width, panel.Height)
 	return nil
 }
 

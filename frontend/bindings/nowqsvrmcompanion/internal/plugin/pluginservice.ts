@@ -12,7 +12,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as llm$0 from "./llm/models.js";
+import * as shortcut$0 from "../shortcut/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as llm$0 from "../../llm/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -22,7 +25,7 @@ import * as $models from "./models.js";
  * BeforeSend 依次调用订阅 chat.before_send 的插件（单个 300ms 超时），返回可能被改写的文本。
  */
 export function BeforeSend(text: string): $CancellablePromise<string> {
-    return $Call.ByID(1686480995, text);
+    return $Call.ByID(1134656329, text);
 }
 
 /**
@@ -30,28 +33,28 @@ export function BeforeSend(text: string): $CancellablePromise<string> {
  * 插件可忽略；keepAlive 插件据此实时刷新自身文案）。
  */
 export function BroadcastLanguage(): $CancellablePromise<void> {
-    return $Call.ByID(998559279);
+    return $Call.ByID(221598833);
 }
 
 /**
  * DispatchEvent 向正在运行且订阅了该事件的插件广播（异步，2s 超时）。
  */
 export function DispatchEvent(name: string, payload: { [_ in string]?: any } | null): $CancellablePromise<void> {
-    return $Call.ByID(4136916952, name, payload);
+    return $Call.ByID(1261003650, name, payload);
 }
 
 /**
  * DispatchStartup 启动订阅了 app.startup 的插件并发送启动事件。
  */
 export function DispatchStartup(): $CancellablePromise<void> {
-    return $Call.ByID(1042436177);
+    return $Call.ByID(2792361131);
 }
 
 /**
  * GetCommands 返回所有启用插件的命令（扁平）。
  */
 export function GetCommands(): $CancellablePromise<$models.PluginCommandEntry[] | null> {
-    return $Call.ByID(964412432);
+    return $Call.ByID(3600694206);
 }
 
 /**
@@ -59,7 +62,7 @@ export function GetCommands(): $CancellablePromise<$models.PluginCommandEntry[] 
  * 每个插件最多返回 1 个按钮（取第一条 toolbar 声明），避免同一插件占用多个位置。
  */
 export function GetToolbarItems(): $CancellablePromise<$models.PluginToolbarItem[] | null> {
-    return $Call.ByID(590508147);
+    return $Call.ByID(371275533);
 }
 
 /**
@@ -67,39 +70,39 @@ export function GetToolbarItems(): $CancellablePromise<$models.PluginToolbarItem
  * 返回安装后的插件 ID；同名插件会被覆盖。
  */
 export function InstallZipBase64(fileName: string, b64: string): $CancellablePromise<string> {
-    return $Call.ByID(1518219963, fileName, b64);
+    return $Call.ByID(1916839689, fileName, b64);
 }
 
 /**
  * InvokeCommand 执行插件命令（按需启动进程）。
  */
 export function InvokeCommand(command: string, args: string): $CancellablePromise<$models.PluginResult> {
-    return $Call.ByID(2941140087, command, args);
+    return $Call.ByID(1177529773, command, args);
 }
 
 /**
  * ListPlugins 返回插件列表（含启用状态与错误信息）。
  */
 export function ListPlugins(): $CancellablePromise<$models.PluginInfo[] | null> {
-    return $Call.ByID(3723871322);
+    return $Call.ByID(195279476);
 }
 
 /**
  * OpenPanel 打开插件声明的 UI 面板。
  */
 export function OpenPanel(id: string): $CancellablePromise<void> {
-    return $Call.ByID(2283031380, id);
+    return $Call.ByID(4236436258, id);
 }
 
 export function OpenPluginsDir(): $CancellablePromise<void> {
-    return $Call.ByID(2625497197);
+    return $Call.ByID(2371309475);
 }
 
 /**
  * ReadPanelHTML 返回插件面板页面内容（供沙箱 iframe 的 srcdoc 使用，单文件 HTML）。
  */
 export function ReadPanelHTML(id: string): $CancellablePromise<string> {
-    return $Call.ByID(3205123801, id);
+    return $Call.ByID(3439143419, id);
 }
 
 /**
@@ -108,68 +111,68 @@ export function ReadPanelHTML(id: string): $CancellablePromise<string> {
  * 让前端重载列表/工具栏/命令面板/面板标题。须在 BroadcastLanguage 之前调用。
  */
 export function RefreshLanguage(): $CancellablePromise<void> {
-    return $Call.ByID(1906410947);
+    return $Call.ByID(3938929857);
 }
 
 /**
  * Reload 重新扫描插件目录。
  */
 export function Reload(): $CancellablePromise<$models.PluginInfo[] | null> {
-    return $Call.ByID(3198680379);
+    return $Call.ByID(4115229017);
 }
 
 /**
  * SavePluginConfig 保存插件配置（secret 字段用 DPAPI 加密，留空保持原值）。
  */
 export function SavePluginConfig(id: string, values: { [_ in string]?: string } | null): $CancellablePromise<void> {
-    return $Call.ByID(3846109190, id, values);
+    return $Call.ByID(3005702992, id, values);
 }
 
 /**
  * SetEnabled 启用/禁用插件（禁用时停止其进程）。
  */
 export function SetEnabled(id: string, enabled: boolean): $CancellablePromise<void> {
-    return $Call.ByID(1774562395, id, enabled);
+    return $Call.ByID(682427085, id, enabled);
 }
 
 /**
  * SetPluginActionShortcuts 保存插件声明的动作快捷键覆盖（空串=解绑），立即重注册。
  */
-export function SetPluginActionShortcuts(id: string, values: { [_ in string]?: string } | null): $CancellablePromise<$models.ShortcutStatus[] | null> {
-    return $Call.ByID(3465793406, id, values);
+export function SetPluginActionShortcuts(id: string, values: { [_ in string]?: string } | null): $CancellablePromise<shortcut$0.ShortcutStatus[] | null> {
+    return $Call.ByID(3589137584, id, values);
 }
 
 /**
  * SetPluginUI 保存插件的主界面按钮组显示开关和专属快捷键。
  */
-export function SetPluginUI(id: string, showInToolbar: boolean, shortcut: string): $CancellablePromise<$models.ShortcutStatus[] | null> {
-    return $Call.ByID(2372213191, id, showInToolbar, shortcut);
+export function SetPluginUI(id: string, showInToolbar: boolean, shortcut: string): $CancellablePromise<shortcut$0.ShortcutStatus[] | null> {
+    return $Call.ByID(174287941, id, showInToolbar, shortcut);
 }
 
 /**
  * SetToolsEnabled 切换工具调用（非流式）。
  */
 export function SetToolsEnabled(on: boolean): $CancellablePromise<void> {
-    return $Call.ByID(641959514, on);
+    return $Call.ByID(3099810132, on);
 }
 
 /**
  * StopAll 停止全部插件进程（应用退出时调用）。
  */
 export function StopAll(): $CancellablePromise<void> {
-    return $Call.ByID(2698224381);
+    return $Call.ByID(1712182503);
 }
 
 /**
  * ToolBridge 生成插件命令对应的工具定义与执行器。
  */
 export function ToolBridge(): $CancellablePromise<[llm$0.ToolDef[] | null, llm$0.ToolExecutor]> {
-    return $Call.ByID(3444910773);
+    return $Call.ByID(2384692615);
 }
 
 /**
  * ToolsEnabled 是否允许插件命令作为 LLM 工具。
  */
 export function ToolsEnabled(): $CancellablePromise<boolean> {
-    return $Call.ByID(2352348402);
+    return $Call.ByID(4140511964);
 }
