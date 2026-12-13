@@ -1,0 +1,29 @@
+//go:build !windows && !linux && !darwin
+
+package voice
+
+import (
+	"os/exec"
+)
+
+// 其余平台（如 *BSD）的保底桩：功能降级但不阻塞编译。
+
+const localASRAvailable = false
+
+func sapiSynthCmd(wavPath string, voiceName string, rate float64) *exec.Cmd {
+	return exec.Command("sh", "-c", `echo "TTS is only supported on Windows/macOS/Linux"`)
+}
+
+func listVoicesCmd() *exec.Cmd {
+	return exec.Command("sh", "-c", `true`)
+}
+
+func parseVoices(out []byte) []VoiceInfo { return parsePipeVoices(out) }
+
+func asrRecognizersCmd() *exec.Cmd {
+	return exec.Command("sh", "-c", `true`)
+}
+
+func asrListenCmd(recognizerID string, seconds int) *exec.Cmd {
+	return exec.Command("sh", "-c", `echo "ASR is only supported on Windows"`)
+}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount } from 'vue'
 import { Events } from '@wailsio/runtime'
-import * as ConfigService from '../bindings/nowqsvrmcompanion/configservice'
+import * as ConfigService from '../bindings/nowqsvrmcompanion/internal/config/configservice'
 import * as LLMService from '../bindings/nowqsvrmcompanion/llmservice'
 import { store } from './stores/app'
 import SettingsPanel from './ui/SettingsPanel.vue'

@@ -1,6 +1,6 @@
-import * as SessionService from '../bindings/nowqsvrmcompanion/sessionservice'
+import * as SessionService from '../bindings/nowqsvrmcompanion/internal/session/sessionservice'
 import { store, nextMessageId } from './stores/app'
-import type { HistoryItem, Session } from '../bindings/nowqsvrmcompanion/models'
+import type { HistoryItem, Session } from '../bindings/nowqsvrmcompanion/internal/session/models'
 import type { ChatActivity } from './types'
 import { t } from './i18n'
 

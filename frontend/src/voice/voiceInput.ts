@@ -2,7 +2,7 @@ import { store } from '../stores/app'
 import { sendUserMessage } from '../agent/core'
 import { listen, stopListening } from './asr'
 import { cancelRecording, startRecording, stopRecording } from './recorder'
-import * as AsrService from '../../bindings/nowqsvrmcompanion/asrservice'
+import * as AsrService from '../../bindings/nowqsvrmcompanion/internal/voice/asrservice'
 import { t } from '../i18n'
 
 let cancelled = false

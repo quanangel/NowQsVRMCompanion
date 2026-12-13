@@ -2,7 +2,8 @@ import { reactive } from 'vue'
 import type { ChatAttachment, ChatMessageView } from '../types'
 import type { GatewayState } from '../../bindings/nowqsvrmcompanion/llm/models'
 import type { ProviderConfig, VoiceSettings, TranslateSettings } from '../../bindings/nowqsvrmcompanion/settings/models'
-import type { AppConfigView, SessionSummary } from '../../bindings/nowqsvrmcompanion/models'
+import type { AppConfigView } from '../../bindings/nowqsvrmcompanion/internal/config/models'
+import type { SessionSummary } from '../../bindings/nowqsvrmcompanion/internal/session/models'
 
 export const store = reactive({
   ready: false,

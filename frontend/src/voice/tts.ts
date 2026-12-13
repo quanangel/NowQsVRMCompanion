@@ -1,4 +1,4 @@
-import * as VoiceService from '../../bindings/nowqsvrmcompanion/voiceservice'
+import * as VoiceService from '../../bindings/nowqsvrmcompanion/internal/voice/voiceservice'
 
 let speakingPromise: Promise<void> | null = null
 let seq = 0

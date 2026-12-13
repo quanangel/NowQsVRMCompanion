@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Events, Screens } from '@wailsio/runtime'
-import * as ConfigService from '../bindings/nowqsvrmcompanion/configservice'
+import * as ConfigService from '../bindings/nowqsvrmcompanion/internal/config/configservice'
 import * as LLMService from '../bindings/nowqsvrmcompanion/llmservice'
 import * as WindowService from '../bindings/nowqsvrmcompanion/windowservice'
 import * as ShortcutService from '../bindings/nowqsvrmcompanion/shortcutservice'
-import * as ClipboardService from '../bindings/nowqsvrmcompanion/clipboardservice'
+import * as ClipboardService from '../bindings/nowqsvrmcompanion/internal/clipboard/clipboardservice'
 import { store } from './stores/app'
 import { pushMessage } from './stores/app'
 import { VRMStage } from './three/VRMStage'

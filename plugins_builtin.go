@@ -1,7 +1,6 @@
 package main
 
 import (
-	"embed"
 	"io/fs"
 	"log"
 	"os"
@@ -10,12 +9,7 @@ import (
 	"nowqsvrmcompanion/settings"
 )
 
-// 内置示例插件随应用分发（与 builtin-skills 同模式）：Linux/macOS 安装包不再
-// 出现「插件列表为空」——此前示例只存在于仓库 examples/，Windows 靠手工同步。
-// nowqs.screen 清单声明 platforms=["windows"]，其他平台播种后由平台门禁降级。
-//
-//go:embed examples/demo.echo examples/nowqs.notes examples/nowqs.screen examples/plugin-template
-var builtinPluginsFS embed.FS
+// 内置示例插件 FS 由 embeds.go 集中声明并注入（记录 158）。
 
 // seedBuiltins 首次运行时把内置示例插件写入用户插件目录。
 // 已播种过的插件不会在删除后自动恢复（Seeded 标记保存在 config.json）；

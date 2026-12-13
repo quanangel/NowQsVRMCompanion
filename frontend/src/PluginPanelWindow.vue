@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { Events, Window } from '@wailsio/runtime'
 import * as PluginService from '../bindings/nowqsvrmcompanion/pluginservice'
 import * as WindowService from '../bindings/nowqsvrmcompanion/windowservice'
-import * as ConfigService from '../bindings/nowqsvrmcompanion/configservice'
+import * as ConfigService from '../bindings/nowqsvrmcompanion/internal/config/configservice'
 import type { PluginInfo } from '../bindings/nowqsvrmcompanion/models'
 import { useI18n } from 'vue-i18n'
 

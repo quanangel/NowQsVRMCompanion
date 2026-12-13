@@ -1,7 +1,7 @@
 import { createApp, defineAsyncComponent } from 'vue'
 import { Events } from '@wailsio/runtime'
 import App from './App.vue'
-import * as ConfigService from '../bindings/nowqsvrmcompanion/configservice'
+import * as ConfigService from '../bindings/nowqsvrmcompanion/internal/config/configservice'
 import { i18n, setLocale } from './i18n'
 
 // 全局主题（设置→通用）：light 白底玻璃 / dark 现暗色；html dataset 驱动 style.css 浅色覆盖。

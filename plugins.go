@@ -21,6 +21,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"nowqsvrmcompanion/i18n"
+	"nowqsvrmcompanion/internal/platform"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/secrets"
 	"nowqsvrmcompanion/settings"
@@ -830,7 +831,7 @@ func (s *PluginService) OpenPluginsDir() error {
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return err
 	}
-	return openPath(s.dir)
+	return platform.OpenPath(s.dir)
 }
 
 // GetCommands 返回所有启用插件的命令（扁平）。

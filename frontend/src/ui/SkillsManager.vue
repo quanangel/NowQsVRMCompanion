@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import * as SkillService from '../../bindings/nowqsvrmcompanion/skillservice'
-import type { SkillInfo } from '../../bindings/nowqsvrmcompanion/models'
+import * as SkillService from '../../bindings/nowqsvrmcompanion/internal/skill/skillservice'
+import type { SkillInfo } from '../../bindings/nowqsvrmcompanion/internal/skill/models'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()

@@ -1,5 +1,5 @@
-import * as AsrService from '../../bindings/nowqsvrmcompanion/asrservice'
-import type { AsrRecognizer } from '../../bindings/nowqsvrmcompanion/models'
+import * as AsrService from '../../bindings/nowqsvrmcompanion/internal/voice/asrservice'
+import type { AsrRecognizer } from '../../bindings/nowqsvrmcompanion/internal/voice/models'
 
 export type { AsrRecognizer }
 

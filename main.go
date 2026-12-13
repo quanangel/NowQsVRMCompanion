@@ -1,7 +1,6 @@
 package main
 
 import (
-	"embed"
 	"log"
 	"os"
 	"path/filepath"
@@ -12,22 +11,17 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"nowqsvrmcompanion/i18n"
+	"nowqsvrmcompanion/internal/clipboard"
+	"nowqsvrmcompanion/internal/config"
 	"nowqsvrmcompanion/internal/platform"
+	"nowqsvrmcompanion/internal/search"
+	"nowqsvrmcompanion/internal/session"
+	"nowqsvrmcompanion/internal/skill"
+	"nowqsvrmcompanion/internal/voice"
+	"nowqsvrmcompanion/internal/websearch"
 	"nowqsvrmcompanion/llm"
 	"nowqsvrmcompanion/settings"
 )
-
-//go:embed all:frontend/dist
-var assets embed.FS
-
-//go:embed build/windows/icon.ico
-var trayIconICO []byte
-
-// Linux StatusNotifier 的 iconToPX 仅解码 PNG（喂 ICO 会转换失败→空白图标），
-// macOS NSImage 同样 PNG 更稳；Windows 保留多尺寸 ICO 保证托盘清晰度。
-//
-//go:embed build/tray.png
-var trayIconPNG []byte
 
 func main() {
 	// 记录 135：曾默认 GSK_RENDERER=gl / WEBKIT_DISABLE_DMABUF_RENDERER=1 绕全屏黑屏，
@@ -88,20 +82,20 @@ func main() {
 
 	llmSvc := &LLMService{gw: gateway}
 	winSvc := &WindowService{}
-	voiceSvc := &VoiceService{cfg: cfg}
-	cfgSvc := NewConfigService(cfg, saveCfg, modelsDir)
+	voiceSvc := voice.NewVoiceService(cfg)
+	cfgSvc := config.NewConfigService(cfg, saveCfg, modelsDir)
 	i18n.SetResolver(cfgSvc.EffectiveLanguage)
 	shortcutSvc := NewShortcutService(winSvc, cfg, saveCfg)
-	asrSvc := NewAsrService(cfg, gateway)
+	asrSvc := voice.NewAsrService(cfg, gateway)
 	pluginSvc := NewPluginService(nil, cfg, saveCfg, pluginsDir)
 	pluginSvc.win = winSvc
 	pluginSvc.shortcuts = shortcutSvc
 	shortcutSvc.plugins = pluginSvc
-	skillSvc := NewSkillService(cfg, saveCfg, skillsDir)
-	webSearchSvc := NewWebSearchService(cfg, saveCfg)
-	sessionSvc := NewSessionService(settings.ConfigDir())
-	clipboardSvc := &ClipboardService{}
-	searchSvc := NewSearchService()
+	skillSvc := skill.NewSkillService(cfg, saveCfg, skillsDir, builtinSkillsFS)
+	webSearchSvc := websearch.NewWebSearchService(cfg, saveCfg)
+	sessionSvc := session.NewSessionService(settings.ConfigDir())
+	clipboardSvc := &clipboard.ClipboardService{}
+	searchSvc := search.NewSearchService()
 
 	app := application.New(application.Options{
 		Name:        "NowQsVRMCompanion",
@@ -135,7 +129,7 @@ func main() {
 	winSvc.app = app
 	winSvc.cfg = cfg
 	winSvc.save = saveCfg
-	voiceSvc.app = app
+	voiceSvc.App = app
 	shortcutSvc.app = app
 	pluginSvc.app = app
 	llmSvc.plugins = pluginSvc
