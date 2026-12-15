@@ -77,7 +77,7 @@ export default {
     openDir: '目录',
     noModels: 'models 目录暂无 .vrm 文件，点击「目录」放入模型后刷新',
     motions: '动作库（VRMA）',
-    motionsHint: '把 .vrma 放入 motions 目录；与 nod/shake/wave 同名的文件会替换内置动作，其余文件名可在对话中用 [motion:名称] 触发',
+    motionsHint: '把 .vrma 放入 motions 目录；与 nod/shake/wave/cheer 同名的文件会替换内置动作，其余文件名可在对话中用 [motion:名称] 触发',
     openMotionDir: '动作目录',
     noMotions: 'motions 目录暂无 .vrma 文件',
     playMotion: '在主窗口试播',

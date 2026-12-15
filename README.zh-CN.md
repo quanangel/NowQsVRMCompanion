@@ -27,7 +27,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 
 ## ✨ 功能特性
 
-- **3D VRM 形象**——透明无边框置顶窗口；拖拽摆放、点击穿透开关；待机呼吸/眨眼/打盹；视线跟随鼠标；模型输出的情绪标签驱动表情；说话时按音频共振峰估算元音口型；可选 `.vrma` 动作片段替换内置 nod/shake/wave。任意 `.vrm` 模型放入 models 目录即可使用。
+- **3D VRM 形象**——透明无边框置顶窗口；拖拽摆放、点击穿透开关；待机呼吸/眨眼/打盹；视线跟随鼠标；模型输出的情绪标签驱动表情；说话时按音频共振峰估算元音口型；可选 `.vrma` 动作片段替换内置 nod/shake/wave/cheer。任意 `.vrm` 模型放入 models 目录即可使用。
 - **双通道 LLM**——[Ollama](https://ollama.com)（本地）与任意 OpenAI 兼容端点（云端），运行时可切换并支持回退；**「仅本地」隐私锁**把全部流量锁定在本地通道；流式回复；联网搜索增强；工具调用（插件命令可作为 LLM 工具暴露给模型）。
 - **对话**——多会话历史、Markdown 渲染、图片附件、人设、命令面板（`Ctrl+Shift+Space`）与 `/斜杠` 命令。
 - **语音**——TTS：系统语音（Windows SAPI / macOS `say` / Linux `espeak-ng`）、OpenAI 兼容或 VOICEVOX；ASR：Windows SAPI 或云端 Whisper（全平台）；全局语音输入热键。
@@ -77,14 +77,14 @@ wails3 generate bindings -clean=true -ts -i
 ├── config.json     # 设置（API Key 加密落盘）
 ├── sessions.json   # 多会话对话历史
 ├── models\         # .vrm 模型
-├── motions\        # .vrma 动作片段（nod/shake/wave 同名会替换内置动作）
+├── motions\        # .vrma 动作片段（nod/shake/wave/cheer 同名会替换内置动作）
 ├── plugins\        # 插件（见 PLUGINS.md）
 └── skills\         # 技能（见 SKILLS.md）
 ```
 
 Linux 下目录为 `~/.config/NowQsVRMCompanion/`；macOS 下为 `~/Library/Application Support/NowQsVRMCompanion/`。
 
-可选：把 `.vrma` 动作片段放入 `motions\`（设置 → 形象 → 动作目录 可直接打开）。命名为 `nod.vrma`、`shake.vrma`、`wave.vrma` 或 `cheer.vrma` 会替换同名内置动作；其余文件名会作为 `[motion:名称]` 提供给模型，并可在设置列表中点按试播。
+可选：把 `.vrma` 动作片段放入 `motions\`（设置 → 形象 → 动作目录 可直接打开）。命名为 `nod.vrma`、`shake.vrma`、`wave.vrma` 或 `cheer.vrma` 会替换同名内置动作；其余文件名会作为 `[motion:名称]` 提供给模型（系统提示词最多列出前 8 个自定义动作；名称 ≤48 字且不含方括号），并可在设置列表中点按试播。
 
 默认全局热键（设置 → 快捷键 可改）：
 
@@ -129,7 +129,7 @@ wails3 task linux:create:rpm
 wails3 task linux:create:aur
 ```
 
-产物输出到 `bin/`；deb/rpm 元数据在 `build/linux/nfpm/nfpm.yaml`。依赖上文列出的原生构建依赖。已在 WSL2 验证构建（deb/rpm/Arch/AppImage 四种均产出）；Linux 桌面安装/运行验证待做。
+产物输出到 `bin/`；deb/rpm 元数据在 `build/linux/nfpm/nfpm.yaml`。依赖上文列出的原生构建依赖。已在 WSL2 验证构建（deb/rpm/Arch/AppImage 四种均产出）；Linux `.deb` 已在实机桌面（Ubuntu Wayland）安装并运行验证，rpm/Arch 包与 AppImage 尚未做实机运行验证（AppImage 仅做解包与内嵌二进制校验）。
 
 ### macOS
 
@@ -209,8 +209,8 @@ NowQsVRMCompanion/
 
 ## 🗺️ 当前限制
 
-- 口型由音频共振峰估算元音（非文本/音素对齐）；VRMA 片段需用户自备，暂无动作录制/编辑器。
-- 仅 Windows 便携版 zip 已发布验证。Linux 包已在 WSL2 构建成功（运行验证待做）；NSIS/MSIX 与 macOS 打包脚手架已就绪但未验证（见[打包](#-打包)）。
+- 口型由音频共振峰估算元音（非文本/音素对齐）；VRMA 片段需用户自备，暂无动作录制/编辑器；系统提示词最多列出前 8 个自定义动作（其余仍可被精确的 `[motion:名称]` 标签触发）。
+- Windows 便携版与 Linux `.deb` 已在实机运行验证；rpm/Arch 包与 AppImage 仅在 WSL2 构建/校验（AppImage 仅解包校验，未 GUI 冒烟）；NSIS/MSIX 与 macOS 打包脚手架已就绪但未验证（见[打包](#-打包)）。
 - 云端通道需自备 OpenAI 兼容端点与 API Key。
 - Linux/macOS 上：视线跟随与空闲打盹关闭；`nowqs.screen` 插件仅 Windows；macOS 全局热键可能需辅助功能权限。
 - 移动端构建脚手架存在但非支持目标。

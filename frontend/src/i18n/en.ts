@@ -77,7 +77,7 @@ export default {
     openDir: 'Folder',
     noModels: 'No .vrm files in the models folder yet; click "Folder" to add one, then refresh',
     motions: 'Motion library (VRMA)',
-    motionsHint: 'Drop .vrma files into the motions folder; files named nod/shake/wave replace the built-in motions, other names can be triggered with [motion:name] in chat',
+    motionsHint: 'Drop .vrma files into the motions folder; files named nod/shake/wave/cheer replace the built-in motions, other names can be triggered with [motion:name] in chat',
     openMotionDir: 'Motions folder',
     noMotions: 'No .vrma files in the motions folder yet',
     playMotion: 'Preview in the main window',

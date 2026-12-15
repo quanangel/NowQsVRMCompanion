@@ -27,7 +27,7 @@ NowQsVRMCompanion puts a living 3D character on your desktop: it idles, breathes
 
 ## ✨ Features
 
-- **3D VRM avatar** — transparent frameless always-on-top window; drag to place, toggle click-through; idle breathing/blinking/nap; gaze follows the mouse; emotion tags in model output drive facial expressions; formant-based vowel lip-sync while speaking; optional `.vrma` motion clips override the built-in nod/shake/wave. Drop any `.vrm` model into the models folder.
+- **3D VRM avatar** — transparent frameless always-on-top window; drag to place, toggle click-through; idle breathing/blinking/nap; gaze follows the mouse; emotion tags in model output drive facial expressions; formant-based vowel lip-sync while speaking; optional `.vrma` motion clips override the built-in nod/shake/wave/cheer. Drop any `.vrm` model into the models folder.
 - **Dual-channel LLM** — [Ollama](https://ollama.com) (local) and any OpenAI-compatible endpoint (cloud), switchable at runtime with fallback; a **"local only" privacy lock** pins all traffic to the local channel; streaming replies; web-search augmentation; tool calling (plugin commands are exposed as LLM tools).
 - **Chat** — multi-session history, Markdown rendering, image attachments, personas, command palette (`Ctrl+Shift+Space`) and `/slash` commands.
 - **Voice** — TTS via the system voice (Windows SAPI / macOS `say` / Linux `espeak-ng`), OpenAI-compatible or VOICEVOX; ASR via Windows SAPI or cloud Whisper (all platforms); global voice-input hotkey.
@@ -77,14 +77,14 @@ Run `bin/NowQsVRMCompanion.exe` (Windows) or `bin/NowQsVRMCompanion` (Linux/macO
 ├── config.json     # settings (API keys encrypted at rest)
 ├── sessions.json   # multi-session chat history
 ├── models\         # .vrm models
-├── motions\        # .vrma animation clips (nod/shake/wave names replace built-ins)
+├── motions\        # .vrma animation clips (nod/shake/wave/cheer names replace built-ins)
 ├── plugins\        # plugins (see PLUGINS.md)
 └── skills\         # skills (see SKILLS.md)
 ```
 
 On Linux the directory is `~/.config/NowQsVRMCompanion/`; on macOS `~/Library/Application Support/NowQsVRMCompanion/`.
 
-Optional: drop `.vrma` clips into `motions\` (or open it from Settings → Avatar). A file named `nod.vrma`, `shake.vrma`, `wave.vrma` or `cheer.vrma` replaces the built-in motion of the same name; other file names become available to the model as `[motion:name]`, and can be previewed from the settings list.
+Optional: drop `.vrma` clips into `motions\` (or open it from Settings → Avatar). A file named `nod.vrma`, `shake.vrma`, `wave.vrma` or `cheer.vrma` replaces the built-in motion of the same name; other file names become available to the model as `[motion:name]` (up to 8 custom names are listed in the system prompt; names are limited to 48 characters and cannot contain brackets), and can be previewed from the settings list.
 
 Default global hotkeys (rebindable in Settings → Shortcuts):
 
@@ -129,7 +129,7 @@ wails3 task linux:create:rpm
 wails3 task linux:create:aur
 ```
 
-Outputs land in `bin/`; deb/rpm metadata lives in `build/linux/nfpm/nfpm.yaml`. Requires the native build dependencies listed above. Build verified in WSL2 (deb/rpm/Arch/AppImage all produced); install/runtime verification on a Linux desktop pending.
+Outputs land in `bin/`; deb/rpm metadata lives in `build/linux/nfpm/nfpm.yaml`. Requires the native build dependencies listed above. Build verified in WSL2 (deb/rpm/Arch/AppImage all produced); the Linux `.deb` has been installed and run on a real desktop session (Ubuntu Wayland), while the rpm/Arch packages and AppImage have not been runtime-verified (AppImage is extract-checked only).
 
 ### macOS
 
@@ -210,8 +210,8 @@ methods. Services live in their domain package, so generated bindings mirror
 
 ## 🗺️ Current limitations
 
-- Lip-sync estimates vowels from audio formants (no text/phoneme alignment); VRMA clips are user-supplied — there is no motion recorder/editor.
-- Only the Windows portable zip is release-verified. Linux packages build successfully in WSL2 (runtime verification pending); NSIS/MSIX and macOS packages are scaffolded but unverified (see [Packaging](#-packaging)).
+- Lip-sync estimates vowels from audio formants (no text/phoneme alignment); VRMA clips are user-supplied — there is no motion recorder/editor; the system prompt lists at most 8 custom motions (others can still be triggered by an exact `[motion:name]` tag).
+- The Windows portable build and Linux `.deb` are runtime-verified on real machines; rpm/Arch packages and AppImage are build/extract-checked in WSL2 only (AppImage is extract-checked, not GUI-smoke-tested); NSIS/MSIX and macOS packages are scaffolded but unverified (see [Packaging](#-packaging)).
 - The cloud channel needs your own OpenAI-compatible endpoint and API key.
 - On Linux/macOS: gaze follow and idle nap are disabled; the `nowqs.screen` plugin is Windows-only; global hotkeys may require accessibility permissions on macOS.
 - Mobile build scaffolding exists but is not a supported target.
