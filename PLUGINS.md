@@ -78,6 +78,7 @@ rl.on('line', (line) => {
 - `entry.command` 可以是任意可执行文件路径（相对插件目录）或系统命令（如 `node`/`python`）
 - `entry.args` 是传给命令的参数
 - **运行时须已安装且在 PATH 中**：内置示例插件均为 Node.js sidecar（`entry.command=node`），未装 Node.js 时调用会报「找不到命令 node…」并附安装指引（Ubuntu/Debian：`sudo apt install nodejs`；deb 包已 recommends nodejs，apt 默认随装）。示例插件随应用首次运行自动播种到用户插件目录（删除后不自动恢复）
+- **跨平台路径**：Linux 下插件目录为 `~/.config/NowQsVRMCompanion/plugins/`；macOS 下为 `~/Library/Application Support/NowQsVRMCompanion/plugins/`（下文 `%APPDATA%\NowQsVRMCompanion\` 路径同理）
 
 ### 宿主实现（贡献者）
 
@@ -133,18 +134,19 @@ rl.on('line', (line) => {
 
 - 取值 `windows` / `linux` / `darwin`（匹配 `runtime.GOOS`，忽略大小写）；**缺省=全平台**
 - 不匹配当前系统时：插件在管理窗可见但标记「此插件仅支持 …」，**不启动进程**，命令/工具栏/快捷键/事件钩子/LLM 工具全部不生效
-- 内置 `nowqs.screen`（截屏/录屏/离线 OCR）声明 `["windows","linux"]`（v0.107 记录 127 起 Linux 截屏核心链，见下）；`nowqs.notes`、`demo.echo` 为纯 Node 实现，全平台可用
+- 内置 `nowqs.screen`（截屏/录屏/离线 OCR）声明 `["windows","linux"]`（Windows 全功能；Linux 记录 127 起截屏核心链、139 标注编辑器、144 录屏，摄像头/光标击键提示/滚动截屏待移植，见下）；`nowqs.notes`、`demo.echo` 为纯 Node 实现，全平台可用
 - 跨平台插件注意宿主能力差异：Linux 系统语音需 `espeak-ng`、剪贴板需 `wl-clipboard`/`xclip`/`xsel`；macOS 用系统 `say`/`pbpaste`；本地语音识别（SAPI）仅 Windows，其余平台走云端 Whisper；视线跟随/空闲打盹在非 Windows 降级关闭
 
-### nowqs.screen 的 Linux 边界（v0.107 记录 127 一期）
+### nowqs.screen 的 Linux 边界（v0.107，插件 1.23.3）
 
-Linux 截屏核心链已可用，捕获后端按会话类型三级梯自动选择：
+Linux 已移植截屏、标注、OCR、翻译与录屏核心链；Windows 专属能力（摄像头/虚拟背景、光标高亮/击键浮显覆盖层、滚动截屏等）仍在移植中：
 
-- **X11**：`ffmpeg x11grab` 单帧抓屏（需 `ffmpeg` 在 PATH）；显示器/光标定位经 `xrandr`/`xdotool`。选区覆盖层＝宿主全屏无标题栏子页（`open` 传 `fullscreen:true, chrome:false`）承载 web canvas 冻结帧，拖拽选区→页内裁剪→回传 base64 落盘登记
-- **Wayland GNOME**：`gdbus` 调 `org.gnome.Shell.Screenshot`（合成器授权，无需额外权限）；**wlroots** 兜底 `grim`。Wayland 合成器禁止客户端定位窗口，全屏子页退化为合成器全屏（主显示器）
-- **OCR**＝`tesseract`（`sudo apt install tesseract-ocr tesseract-ocr-chi-sim`，自动选 `chi_sim+eng`）；**剪贴板**＝`xclip`(X11)/`wl-copy`(Wayland)；**另存**＝`zenity` 对话框，缺省自动存 `~/Pictures`；**打开**＝`xdg-open`
-- **一期不含**：选区标注编辑器（记录 128 对齐 Windows）、录屏/摄像头（记录 129，X11 `x11grab`+`parec`）、滚动截屏、光标/击键提示——面板在 Linux 自动隐藏对应入口，命令调用返回明确的「待移植」提示
-- 依赖工具缺失时返回可读错误（提示安装命令），不静默失败
+- **捕获后端（三级梯）**：**Wayland GNOME** 首选 `xdg-desktop-portal` Screenshot（合成器授权，无需额外权限；旧 `org.gnome.Shell.Screenshot` 在 GNOME 50 被拒后回退），**wlroots** 兜底 `grim`；**X11** 用 `ffmpeg x11grab` 单帧抓屏（需 `ffmpeg` 在 PATH），显示器/光标定位经 `xrandr`/`xdotool`。选区覆盖层＝宿主全屏无标题栏子页（`open` 传 `fullscreen:true, chrome:false`），先抓冻结帧再开页（避免把覆盖层自身拍进去），拖拽选区→页内裁剪→回传 base64 落盘登记
+- **标注编辑器**（记录 139 起对齐 Windows）：9 工具（移动/矩形/椭圆/箭头/画笔/文字/马赛克/取色器/模糊）、8 色×3 线宽、圆角/羽化、撤销、F2 四则运算精调、放大镜取色/坐标、文字输入；图标用内联 SVG 避免字体缺字形
+- **OCR/剪贴板/另存/打开**：OCR＝`tesseract`（`sudo apt install tesseract-ocr tesseract-ocr-chi-sim`，自动选 `chi_sim+eng`）；剪贴板＝`xclip`(X11)/`wl-copy`(Wayland)；另存＝`zenity` 对话框，缺省自动存 `~/Pictures`；打开＝`xdg-open`（播放等外部打开会主动发现 XAUTHORITY，兼容 VLC/XWayland）
+- **录屏**（记录 144/146/147）：Wayland GNOME Screencast（`org.gnome.Shell.Screencast`，默认 h264/mp4）/ X11 `x11grab` 画面 + `pulse` 系统/麦克风音频（`default.monitor`/`default`，无 pulse 时降级仅画面）；web 录屏工具栏支持声音来源、区域/全屏选项、倒计时 3 秒自隐（开录延时由 sidecar 持有，避免关窗取消定时器）、停止与计时；播放/打开走 `openUrl` 主动发现 `XAUTHORITY`
+- **仍待移植**：摄像头/虚拟背景、光标高亮/击键浮显覆盖层、滚动截屏（以及依赖鼠标轨迹的编辑器自动缩放等 Windows 专属能力）——面板在 Linux 自动隐藏对应入口，命令调用返回明确的「待移植」提示
+- 依赖工具缺失时返回可读错误（提示安装命令），不静默失败；Wayland 合成器禁止客户端定位窗口，全屏子页退化为合成器全屏
 
 ### 命令声明
 
@@ -191,7 +193,7 @@ Linux 截屏核心链已可用，捕获后端按会话类型三级梯自动选�
 }
 ```
 
-- `secret: true` 的字段用 DPAPI 加密存储，设置页显示为密码框
+- `secret: true` 的字段加密存储（Windows DPAPI；Linux/macOS 用 AES-256-GCM + 每用户 `0600` 密钥文件），设置页显示为密码框
 - `label`/`description` 支持双语；`default`/`options` 是**配置值（数据）不译**
 - 配置值在 `initialize` 时通过 `params.config` 下发（secret 已解密为明文）
 - 保存配置后插件进程会重启以应用新值
@@ -434,7 +436,7 @@ parent.postMessage({ vrc: true, type: 'close' }, '*')
 - stdout **仅用于协议**；日志必须走 stderr（否则会破坏 JSON 流）
 - UI 面板在 `sandbox="allow-scripts allow-forms"` 的 iframe 中运行，无 same-origin，无法访问宿主 DOM
 - `invoke` 桥只能调用**本插件 manifest 声明过的命令**
-- secret 配置用 DPAPI 加密，前端零接触
+- secret 配置加密落盘（Windows DPAPI；Linux/macOS AES-256-GCM 每用户 `0600` 密钥文件），前端零接触
 
 ---
 

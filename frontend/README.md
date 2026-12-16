@@ -10,7 +10,7 @@ frontend/
 ├── src/
 │   ├── main.ts                   # 唯一入口：按 ?window= 懒加载窗口 + 注入主题/语言
 │   ├── i18n/                     # vue-i18n@11：zh.ts 基准词典 / en.ts 对齐 / index.ts
-│   ├── App.vue / VRMStage.vue    # 主窗口（VRM 渲染 + 工具栏 + 气泡）
+│   ├── App.vue                   # 主窗口（VRM 渲染 + 工具栏 + 气泡 + 跨窗口 stage 事件监听）
 │   ├── SettingsWindow.vue / ui/SettingsPanel.vue
 │   ├── ChatWindow.vue / ui/ChatPanel.vue
 │   ├── TranslateWindow.vue / ui/TranslatePanel.vue
@@ -18,8 +18,14 @@ frontend/
 │   ├── PluginsWindow.vue / SkillsWindow.vue
 │   ├── PluginPanelWindow.vue     # 插件沙箱 iframe 面板 + postMessage 桥
 │   ├── PluginSettingsWindow.vue  # 单插件设置窗
-│   ├── agent/                    # 对话编排（core.ts）、history.ts、voice/
-│   └── translate/                # 翻译链路 translator.ts
+│   ├── history.ts / types.ts     # 会话存取与前端类型
+│   ├── stores/app.ts             # 全局 reactive store（config/motions/gateway 等）
+│   ├── agent/                    # 对话编排（core.ts）、llmClient.ts、protocol.ts、persona.ts
+│   ├── three/                    # VRMStage、AnimationPlayer（VRMA）、MotionPlayer/IdleDriver/ExpressionCtrl/LipSync/current
+│   ├── voice/                    # tts.ts、player.ts（WebAudio + 口型回调）、visemes.ts（共振峰分析）、asr/recorder/voiceInput
+│   ├── translate/                # 翻译链路 translator.ts / prompts.ts
+│   ├── components/               # 通用组件（SuggestInput.vue 等）
+│   └── ui/                       # 各面板与管理组件（SettingsPanel/ChatPanel/PluginsManager/SkillsManager/...）
 └── vite.config.ts                # codeSplitting：vendor-three / vendor-vue 独立 chunk
 ```
 
@@ -34,6 +40,12 @@ frontend/
 - 两者均在启动时注入一次，并订阅 `config:changed` 实时刷新——所有窗口共用入口，故一处生效、切换无需重开。
 - 词典：`src/i18n/zh.ts` 为基准、`en.ts` 结构对齐（vue-tsc 强制）；`legacy:false`、`fallbackLocale:'zh'`。非组件 TS 用 `index.ts` 导出的 `t`；组件内用 `useI18n()`。
 - 数据不译：persona 默认名/性格、提供商名、插件/技能名与描述、语言 endonym、palette 搜索关键词等保持原文。
+
+## 动作库与口型（v0.107）
+
+- **VRMA 动作库**：`three/AnimationPlayer.ts` 用 GLTFLoader + `VRMAnimationLoaderPlugin` 解析 `.vrma` 并 `createVRMAnimationClip` 适配当前骨架（AnimationMixer、LoopOnce、0.25s fade、结束恢复 normalized 姿态与表情基线）。主窗 `App.vue` 调 `ConfigService.ListMotionModels` / `ReadMotionModel` 后 `stage.setMotionLibrary(list, read)` 注入；`VRMStage.playMotion` 中同名 `.vrma` 优先于内置 nod/shake/wave/cheer，加载失败自动回退程序化动作。
+- **跨窗口舞台事件**：对话在独立 `ChatWindow` 运行，`ChatWindow.vue` 载入 `ListMotionModels` 并订阅 `motion:library-changed`；`agent/core.ts` 解析情绪/动作后广播 `stage:emotion` / `stage:motion`，主窗 `App.vue` 监听并调用 `stage.setEmotion` / `stage.playMotion`。设置页动作库刷新广播 `motion:library-changed`，点按试播广播 `motion:preview`（由主窗执行）。
+- **口型**：`voice/player.ts` 播放 TTS WAV 时通过 `onViseme` 回调驱动 `stage.setMouthShapes`；`voice/visemes.ts` 对解码 AudioBuffer 做离线短时 FFT（1024 点/10ms hop/Hann 窗）并按 F1/F2 共振峰估算 aa/ee/ih/oh/ou 时间轴（RMS 阈值静音闭嘴）；无时间轴时回退 `AnalyserNode` RMS + 频段口型。
 
 ## 开发
 

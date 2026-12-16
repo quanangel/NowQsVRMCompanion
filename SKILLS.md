@@ -13,6 +13,8 @@
 └── SKILL.md
 ```
 
+Linux 下技能目录为 `~/.config/NowQsVRMCompanion/skills/`；macOS 下为 `~/Library/Application Support/NowQsVRMCompanion/skills/`（下文 `%APPDATA%\NowQsVRMCompanion\` 路径同理）。
+
 也可以附带参考资料（当前版本只会读取 `SKILL.md`，其他文件留作后续扩展）：
 
 ```

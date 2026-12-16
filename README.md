@@ -34,7 +34,7 @@ NowQsVRMCompanion puts a living 3D character on your desktop: it idles, breathes
 - **Bilingual UI (中文 / English)** — front end, Go host, tray, plugin host messages and plugin manifests all live-switch between Chinese and English (follows the system by default); light/dark themes.
 - **Plugin ecosystem** — out-of-process sidecars in *any* language speaking NDJSON JSON-RPC over stdio: commands, toolbar buttons, config schemas (secrets encrypted at rest), event hooks, per-plugin global shortcuts, LLM tools, and sandboxed UI panels; bilingual manifests; optional `platforms` gating; zip install with zip-slip protection. See [PLUGINS.md](PLUGINS.md).
 - **Skills** — plain-text `SKILL.md` playbooks injected into the prompt on demand; built-ins: `find-skills`, `image-prompt`, `web-search`, `notes-todo`. See [SKILLS.md](SKILLS.md).
-- **Bundled example plugins** — screen capture / pinning / offline OCR / screen translation / screen recording with editor (`nowqs.screen`, Windows only), Markdown notes / todos / timed reminders (`nowqs.notes`), and a minimal echo demo (`demo.echo`). Seeded into your plugins directory automatically on first run; they are Node.js sidecars, so install Node.js first (the deb package recommends it, apt pulls it in by default).
+- **Bundled example plugins** — screen capture / pinning / offline OCR / screen translation / screen recording with editor (`nowqs.screen`; full feature set on Windows, core capture/annotation/OCR/translate/recording chain ported to Linux, camera/cursor & keystroke overlays/scroll capture pending, unsupported on macOS), Markdown notes / todos / timed reminders (`nowqs.notes`), and a minimal echo demo (`demo.echo`). Seeded into your plugins directory automatically on first run; they are Node.js sidecars, so install Node.js first (the deb package recommends it, apt pulls it in by default).
 - **Multi-window & hotkeys** — chat, settings, command palette, translate window, clipboard translate, plugin panels and managers, all reachable via global hotkeys.
 - **Privacy by design** — API keys encrypted at rest (Windows DPAPI; AES-256-GCM with a per-user `0600` key file on Linux/macOS); per-plugin permission declarations; recording keystroke overlays are read-only and never written to disk.
 
@@ -45,7 +45,7 @@ Prerequisites (all platforms): [Go](https://go.dev) 1.26+, [Node.js](https://nod
 Per-platform extras:
 
 - **Windows 10/11 x64** — WebView2 runtime (preinstalled on most systems).
-- **Linux x64** — GTK4 + WebKitGTK 6.0 dev packages (`sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev` on Debian/Ubuntu); a C compiler (gcc/clang). Optional: `espeak-ng` (system TTS), `wl-clipboard` / `xclip` / `xsel` (clipboard read).
+- **Linux x64** — GTK4 + WebKitGTK 6.0 dev packages (`sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev` on Debian/Ubuntu); a C compiler (gcc/clang). Optional: `espeak-ng` (system TTS), `wl-clipboard` / `xclip` / `xsel` (clipboard read); the `nowqs.screen` plugin additionally uses `ffmpeg`, `tesseract-ocr` (OCR), `zenity` (save-as dialog) and similar tools as needed.
 - **macOS 12+** — Xcode Command Line Tools (`xcode-select --install`). System TTS (`say`) and clipboard (`pbpaste`) are built in.
 
 ```bash
@@ -150,7 +150,7 @@ For distribution, sign with a Developer ID via `wails3 task darwin:sign` / `darw
 | Local speech recognition | SAPI | — (use cloud Whisper) | — (use cloud Whisper) |
 | Clipboard read | ✅ | `wl-clipboard`/`xclip`/`xsel` (install) | `pbpaste` (built in) |
 | Gaze follow / idle nap | ✅ | degraded (off) | degraded (off) |
-| Screen capture / recording / OCR plugin (`nowqs.screen`) | ✅ | — (`platforms` gated) | — (`platforms` gated) |
+| Screen capture / recording / OCR plugin (`nowqs.screen`) | ✅ | ✅ core chain (capture/annotation/OCR/translate/recording; camera/cursor & keystroke overlays/scroll capture pending) | — (`platforms` gated) |
 | API key storage | DPAPI | AES-GCM key file | AES-GCM key file |
 | Autostart | HKCU Run | XDG `.desktop` | LaunchAgent |
 
@@ -213,5 +213,5 @@ methods. Services live in their domain package, so generated bindings mirror
 - Lip-sync estimates vowels from audio formants (no text/phoneme alignment); VRMA clips are user-supplied — there is no motion recorder/editor; the system prompt lists at most 8 custom motions (others can still be triggered by an exact `[motion:name]` tag).
 - The Windows portable build and Linux `.deb` are runtime-verified on real machines; rpm/Arch packages and AppImage are build/extract-checked in WSL2 only (AppImage is extract-checked, not GUI-smoke-tested); NSIS/MSIX and macOS packages are scaffolded but unverified (see [Packaging](#-packaging)).
 - The cloud channel needs your own OpenAI-compatible endpoint and API key.
-- On Linux/macOS: gaze follow and idle nap are disabled; the `nowqs.screen` plugin is Windows-only; global hotkeys may require accessibility permissions on macOS.
+- On Linux/macOS: gaze follow and idle nap are disabled; `nowqs.screen` is partially ported on Linux (camera, cursor/keystroke overlays and scroll capture pending) and unsupported on macOS; global hotkeys may require accessibility permissions on macOS.
 - Mobile build scaffolding exists but is not a supported target.

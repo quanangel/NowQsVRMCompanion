@@ -34,7 +34,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 - **中英双语界面**——前端、Go 宿主、托盘、插件宿主消息与插件清单全部中/英活刷新（默认跟随系统）；浅色/深色主题。
 - **插件生态**——进程外 sidecar，*任意语言* 编写，stdio 上 NDJSON JSON-RPC：命令、工具栏按钮、配置 schema（secret 加密落盘）、事件钩子、插件专属全局快捷键、LLM 工具、沙箱 UI 面板；清单双语；可选 `platforms` 平台门禁；zip 安装带 zip-slip 防护。见 [PLUGINS.md](PLUGINS.md)。
 - **技能**——纯文本 `SKILL.md` 剧本按需注入提示词；内置 `find-skills`、`image-prompt`、`web-search`、`notes-todo`。见 [SKILLS.md](SKILLS.md)。
-- **内置示例插件**——截屏/贴图/离线识字/屏幕翻译/录屏+编辑器（`nowqs.screen`，仅 Windows）、Markdown 便签/待办/定时提醒（`nowqs.notes`）、最小回声演示（`demo.echo`）。首次运行自动播种到用户插件目录；示例为 Node.js sidecar，需先安装 Node.js（deb 包 recommends 声明，apt 默认随装）。
+- **内置示例插件**——截屏/贴图/离线识字/屏幕翻译/录屏+编辑器（`nowqs.screen`；Windows 全功能，Linux 已移植截屏/标注/OCR/翻译/录屏核心链，摄像头/光标击键提示/滚动截屏待移植，macOS 不支持）、Markdown 便签/待办/定时提醒（`nowqs.notes`）、最小回声演示（`demo.echo`）。首次运行自动播种到用户插件目录；示例为 Node.js sidecar，需先安装 Node.js（deb 包 recommends 声明，apt 默认随装）。
 - **多窗口与热键**——对话、设置、命令面板、翻译窗、剪贴板翻译、插件面板与管理窗，全部有全局热键直达。
 - **隐私设计**——API Key 加密落盘（Windows DPAPI；Linux/macOS 用 AES-256-GCM + 每用户 `0600` 密钥文件）；插件权限显式声明；录屏击键浮显覆盖层只读、绝不写盘。
 
@@ -45,7 +45,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 各平台额外依赖：
 
 - **Windows 10/11 x64**——WebView2 运行时（多数系统已预装）。
-- **Linux x64**——GTK4 + WebKitGTK 6.0 开发包（Debian/Ubuntu：`sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev`）；C 编译器（gcc/clang）。可选：`espeak-ng`（系统语音）、`wl-clipboard` / `xclip` / `xsel`（剪贴板读取）。
+- **Linux x64**——GTK4 + WebKitGTK 6.0 开发包（Debian/Ubuntu：`sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev`）；C 编译器（gcc/clang）。可选：`espeak-ng`（系统语音）、`wl-clipboard` / `xclip` / `xsel`（剪贴板读取）；`nowqs.screen` 插件另需 `ffmpeg`、`tesseract-ocr`（OCR）、`zenity`（另存对话框）等按需安装。
 - **macOS 12+**——Xcode 命令行工具（`xcode-select --install`）。系统语音（`say`）与剪贴板（`pbpaste`）内置。
 
 ```bash
@@ -150,7 +150,7 @@ wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
 | 本地语音识别 | SAPI | —（用云端 Whisper） | —（用云端 Whisper） |
 | 剪贴板读取 | ✅ | `wl-clipboard`/`xclip`/`xsel`（需安装） | `pbpaste`（内置） |
 | 视线跟随 / 空闲打盹 | ✅ | 降级关闭 | 降级关闭 |
-| 截屏/录屏/识字插件（`nowqs.screen`） | ✅ | —（`platforms` 门禁） | —（`platforms` 门禁） |
+| 截屏/录屏/识字插件（`nowqs.screen`） | ✅ | ✅ 核心链（截屏/标注/OCR/翻译/录屏；摄像头/光标击键提示/滚动截屏待移植） | —（`platforms` 门禁） |
 | API Key 存储 | DPAPI | AES-GCM 密钥文件 | AES-GCM 密钥文件 |
 | 开机自启 | 注册表 Run | XDG `.desktop` | LaunchAgent |
 
@@ -212,5 +212,5 @@ NowQsVRMCompanion/
 - 口型由音频共振峰估算元音（非文本/音素对齐）；VRMA 片段需用户自备，暂无动作录制/编辑器；系统提示词最多列出前 8 个自定义动作（其余仍可被精确的 `[motion:名称]` 标签触发）。
 - Windows 便携版与 Linux `.deb` 已在实机运行验证；rpm/Arch 包与 AppImage 仅在 WSL2 构建/校验（AppImage 仅解包校验，未 GUI 冒烟）；NSIS/MSIX 与 macOS 打包脚手架已就绪但未验证（见[打包](#-打包)）。
 - 云端通道需自备 OpenAI 兼容端点与 API Key。
-- Linux/macOS 上：视线跟随与空闲打盹关闭；`nowqs.screen` 插件仅 Windows；macOS 全局热键可能需辅助功能权限。
+- Linux/macOS 上：视线跟随与空闲打盹关闭；`nowqs.screen` 在 Linux 为部分移植（摄像头/光标击键提示/滚动截屏待移植），macOS 不适用；macOS 全局热键可能需辅助功能权限。
 - 移动端构建脚手架存在但非支持目标。
