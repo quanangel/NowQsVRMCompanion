@@ -204,6 +204,8 @@ export default {
     clipEmpty: '剪贴板为空',
     clipReadFailed: '读取剪贴板失败',
     invalidVrm: '不是有效的 VRM 模型',
+    webglUnavailable:
+      '当前环境不支持 WebGL2（旧版 WebKitGTK 无法显示 3D 模型），对话与设置仍可使用',
   },
   toolbar: {
     chat: '聊',

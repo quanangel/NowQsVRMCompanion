@@ -46,6 +46,7 @@ Per-platform extras:
 
 - **Windows 10/11 x64** — WebView2 runtime (preinstalled on most systems).
 - **Linux x64** — GTK4 + WebKitGTK 6.0 dev packages (`sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev` on Debian/Ubuntu); a C compiler (gcc/clang). Optional: `espeak-ng` (system TTS), `wl-clipboard` / `xclip` / `xsel` (clipboard read); the `nowqs.screen` plugin additionally uses `ffmpeg`, `tesseract-ocr` (OCR), `zenity` (save-as dialog) and similar tools as needed.
+  - **Legacy GTK3 + WebKit2GTK 4.0 systems** (e.g. Debian 10 buster armhf): install `libgtk-3-dev libwebkit2gtk-4.0-dev libsoup2.4-dev` and build with `./scripts/build-linux-gtk3.sh` (`-tags production,gtk3`). The script creates temporary pkg-config aliases (`webkit2gtk-4.1` → `4.0`, `libsoup-3.0` → `2.4`) and patches only the local Wails beta.34 module cache for WebKitGTK 2.38 API/32-bit ABI differences (including decoding RPC request bodies from the `x-wails-body-b64` header, paired with `frontend/src/wailsTransport.ts`, because WebKitGTK < 2.40 cannot expose custom-scheme POST bodies); `go.mod` / `go.sum` stay unchanged.
 - **macOS 12+** — Xcode Command Line Tools (`xcode-select --install`). System TTS (`say`) and clipboard (`pbpaste`) are built in.
 
 ```bash
@@ -130,6 +131,8 @@ wails3 task linux:create:aur
 ```
 
 Outputs land in `bin/`; deb/rpm metadata lives in `build/linux/nfpm/nfpm.yaml`. Requires the native build dependencies listed above. Build verified in WSL2 (deb/rpm/Arch/AppImage all produced); the Linux `.deb` has been installed and run on a real desktop session (Ubuntu Wayland), while the rpm/Arch packages and AppImage have not been runtime-verified (AppImage is extract-checked only).
+
+For a GTK3 binary, build the frontend (`cd frontend && npm ci && npm run build`) and run `./scripts/build-linux-gtk3.sh`; the default `nfpm.yaml` dependencies target GTK4/WebKitGTK 6.0, so a GTK3 `.deb` must declare `libgtk-3-0` + `libwebkit2gtk-4.0-37` (Debian 10) or `libwebkit2gtk-4.1-0` instead.
 
 ### macOS
 

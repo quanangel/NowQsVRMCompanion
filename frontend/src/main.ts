@@ -1,3 +1,4 @@
+import './wailsTransport'
 import { createApp, defineAsyncComponent } from 'vue'
 import { Events } from '@wailsio/runtime'
 import App from './App.vue'

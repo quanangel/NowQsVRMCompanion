@@ -150,9 +150,16 @@ async function bootstrap() {
 
 onMounted(() => {
   if (canvasEl.value) {
-    stage = new VRMStage(canvasEl.value)
-    setStage(stage)
-    stage.start()
+    try {
+      stage = new VRMStage(canvasEl.value)
+      setStage(stage)
+      stage.start()
+    } catch (e) {
+      // 旧版 WebKitGTK（如 2.38）没有 WebGL2，three r163+ 无法创建渲染器；
+      // 降级为仅显示提示，对话/设置等其余功能照常可用。
+      console.error(e)
+      store.stageError = t('main.webglUnavailable')
+    }
   }
 
   const onMove = (e: MouseEvent) => {

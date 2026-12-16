@@ -46,6 +46,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 
 - **Windows 10/11 x64**——WebView2 运行时（多数系统已预装）。
 - **Linux x64**——GTK4 + WebKitGTK 6.0 开发包（Debian/Ubuntu：`sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev`）；C 编译器（gcc/clang）。可选：`espeak-ng`（系统语音）、`wl-clipboard` / `xclip` / `xsel`（剪贴板读取）；`nowqs.screen` 插件另需 `ffmpeg`、`tesseract-ocr`（OCR）、`zenity`（另存对话框）等按需安装。
+  - **旧版 GTK3 + WebKit2GTK 4.0 系统**（如 Debian 10 buster armhf）：安装 `libgtk-3-dev libwebkit2gtk-4.0-dev libsoup2.4-dev`，用 `./scripts/build-linux-gtk3.sh` 构建（`-tags production,gtk3`）。脚本会生成临时 pkg-config 别名（`webkit2gtk-4.1` → `4.0`、`libsoup-3.0` → `2.4`），并仅修补本机 Wails beta.34 模块缓存以适配 WebKitGTK 2.38 API 与 32 位 ABI 差异（含从 `x-wails-body-b64` 请求头解码 RPC 请求体，配合 `frontend/src/wailsTransport.ts`，因为 WebKitGTK < 2.40 无法读取自定义协议 POST 体）；`go.mod` / `go.sum` 不变。
 - **macOS 12+**——Xcode 命令行工具（`xcode-select --install`）。系统语音（`say`）与剪贴板（`pbpaste`）内置。
 
 ```bash
@@ -130,6 +131,8 @@ wails3 task linux:create:aur
 ```
 
 产物输出到 `bin/`；deb/rpm 元数据在 `build/linux/nfpm/nfpm.yaml`。依赖上文列出的原生构建依赖。已在 WSL2 验证构建（deb/rpm/Arch/AppImage 四种均产出）；Linux `.deb` 已在实机桌面（Ubuntu Wayland）安装并运行验证，rpm/Arch 包与 AppImage 尚未做实机运行验证（AppImage 仅做解包与内嵌二进制校验）。
+
+GTK3 二进制：先构建前端（`cd frontend && npm ci && npm run build`），再运行 `./scripts/build-linux-gtk3.sh`；默认 `nfpm.yaml` 的依赖面向 GTK4/WebKitGTK 6.0，GTK3 `.deb` 需改为声明 `libgtk-3-0` + `libwebkit2gtk-4.0-37`（Debian 10）或 `libwebkit2gtk-4.1-0`。
 
 ### macOS
 

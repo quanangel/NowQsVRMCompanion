@@ -51,7 +51,8 @@ scripts:
   # postremove: "./build/linux/nfpm/scripts/postremove.sh"
 
 # If you build your app with -tags gtk3 (legacy WebKit2GTK 4.1 stack — supported through v3.0.x, removed in v3.1),
-# replace the depends/overrides above with these:
+# replace the depends/overrides above with these. On Debian 10 buster/armhf use libwebkit2gtk-4.0-37
+# instead of libwebkit2gtk-4.1-0; scripts/build-linux-gtk3.sh builds a compatible binary there.
 #
 # depends:
 #   - libgtk-3-0

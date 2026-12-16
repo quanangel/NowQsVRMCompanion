@@ -204,6 +204,8 @@ export default {
     clipEmpty: 'Clipboard is empty',
     clipReadFailed: 'Failed to read clipboard',
     invalidVrm: 'Not a valid VRM model',
+    webglUnavailable:
+      'WebGL2 is unavailable here (older WebKitGTK cannot show the 3D model); chat and settings still work',
   },
   toolbar: {
     chat: 'Chat',
