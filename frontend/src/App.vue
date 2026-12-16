@@ -279,6 +279,14 @@ onMounted(() => {
     })()
   }))
   unsubs.push(Events.On('motion:library-changed', () => void refreshMotions()))
+  unsubs.push(Events.On('stage:emotion', (ev) => {
+    const emotion = (ev.data as { emotion?: string } | null)?.emotion
+    if (emotion) stage?.setEmotion(emotion)
+  }))
+  unsubs.push(Events.On('stage:motion', (ev) => {
+    const name = (ev.data as { name?: string } | null)?.name
+    if (name) stage?.playMotion(name)
+  }))
   unsubs.push(Events.On('motion:preview', (ev) => {
     const name = (ev.data as { name?: string } | null)?.name
     if (!name) return

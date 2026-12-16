@@ -2,7 +2,6 @@ import { store, pushMessage } from '../stores/app'
 import { buildPersona } from './persona'
 import { parseStream } from './protocol'
 import { chat, subscribeDeltas, subscribeToolEvents } from './llmClient'
-import { getStage } from '../three/current'
 import { speak } from '../voice/tts'
 import type { Message } from '../../bindings/nowqsvrmcompanion/llm/models'
 import type { ChatActivity, ChatAttachment, ChatMessageView, ToolActivityEvent } from '../types'
@@ -25,6 +24,21 @@ function motionStems(): string[] {
   return store.motions
     .map((name) => name.replace(/\.vrma$/i, '').trim().toLowerCase())
     .filter((name) => name.length > 0 && name.length <= 48 && !name.includes('[') && !name.includes(']'))
+}
+
+// 对话运行在独立聊天窗口，主窗口才有 VRMStage；情绪/动作通过事件广播给主窗口执行。
+function applyStageEffects(
+  parsed: ReturnType<typeof parseStream>,
+  appliedMotions: number,
+): number {
+  if (parsed.emotion) void Events.Emit('stage:emotion', { emotion: parsed.emotion })
+  if (parsed.motions.length > appliedMotions) {
+    for (const name of parsed.motions.slice(appliedMotions)) {
+      void Events.Emit('stage:motion', { name })
+    }
+    return parsed.motions.length
+  }
+  return appliedMotions
 }
 
 let activeSkillPrompt = ''
@@ -331,13 +345,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
       buffer += d.content
       const parsed = parseStream(buffer, motionStems())
       msg.text = parsed.text
-      if (parsed.emotion) getStage()?.setEmotion(parsed.emotion)
-      if (parsed.motions.length > appliedMotions) {
-        for (const name of parsed.motions.slice(appliedMotions)) {
-          getStage()?.playMotion(name)
-        }
-        appliedMotions = parsed.motions.length
-      }
+      appliedMotions = applyStageEffects(parsed, appliedMotions)
     }
     if (d.error) msg.error = d.error
   }, requestId)
@@ -357,13 +365,7 @@ export async function sendUserMessage(raw: string, opts?: { voice?: boolean }): 
       buffer = full
       const parsed = parseStream(buffer, motionStems())
       msg.text = parsed.text
-      if (parsed.emotion) getStage()?.setEmotion(parsed.emotion)
-      if (parsed.motions.length > appliedMotions) {
-        for (const name of parsed.motions.slice(appliedMotions)) {
-          getStage()?.playMotion(name)
-        }
-        appliedMotions = parsed.motions.length
-      }
+      appliedMotions = applyStageEffects(parsed, appliedMotions)
     }
   } catch (e) {
     msg.error = e instanceof Error ? e.message : String(e)

@@ -12,6 +12,14 @@ import { loadHistory, saveHistory } from './history'
 
 const unsubs: Array<() => void> = []
 
+async function refreshMotions() {
+  try {
+    store.motions = (await ConfigService.ListMotionModels()) ?? []
+  } catch {
+    /* ignore */
+  }
+}
+
 async function refresh() {
   try {
     store.config = await ConfigService.GetView()
@@ -19,12 +27,14 @@ async function refresh() {
   } catch {
     /* ignore */
   }
+  await refreshMotions()
 }
 
 onMounted(() => {
   void loadHistory()
   void refresh()
   unsubs.push(Events.On('config:changed', () => void refresh()))
+  unsubs.push(Events.On('motion:library-changed', () => void refreshMotions()))
   unsubs.push(Events.On('chat:voice-input', () => void toggleVoiceInput()))
   unsubs.push(Events.On('chat:append', (ev) => {
     const d = ev.data as { text?: string; speak?: boolean } | null
