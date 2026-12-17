@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader'
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader'
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import { ExpressionCtrl } from './ExpressionCtrl'
 import { IdleDriver } from './IdleDriver'
@@ -54,7 +54,15 @@ export class VRMStage {
     })
     this.renderer.setClearColor(0x000000, 0)
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    // 兼容 three < r152（旧版 WebGL1 路径）：老版本没有 outputColorSpace/SRGBColorSpace，
+    // 对应字段为 outputEncoding/sRGBEncoding。
+    const rendererAny = this.renderer as unknown as Record<string, unknown>
+    const threeAny = THREE as unknown as Record<string, unknown>
+    if (threeAny.SRGBColorSpace !== undefined && 'outputColorSpace' in rendererAny) {
+      rendererAny.outputColorSpace = threeAny.SRGBColorSpace
+    } else if (threeAny.sRGBEncoding !== undefined && 'outputEncoding' in rendererAny) {
+      rendererAny.outputEncoding = threeAny.sRGBEncoding
+    }
 
     this.scene = new THREE.Scene()
     this.scene.add(this.lookTarget)
@@ -323,9 +331,13 @@ export class VRMStage {
   private applyRestPose(vrm: VRM) {
     const h = vrm.humanoid
     if (!h) return
+    // VRM 0.x 模型空间面向 -Z、左臂在 -X；VRM 1.0 面向 +Z、左臂在 +X。
+    // 同样用绕 Z 轴旋转放下手臂，两个版本方向相反。
+    const metaVersion = (vrm.meta as { metaVersion?: string } | null)?.metaVersion
+    const dir = metaVersion === '1' ? -1 : 1
     const setZ = (name: string, z: number) => {
       const node = h.getNormalizedBoneNode(name as never)
-      if (node) node.rotation.z = z
+      if (node) node.rotation.z = z * dir
     }
     setZ('leftUpperArm', 1.25)
     setZ('rightUpperArm', -1.25)
@@ -333,8 +345,8 @@ export class VRMStage {
     setZ('rightLowerArm', -0.08)
     const leftShoulder = h.getNormalizedBoneNode('leftShoulder' as never)
     const rightShoulder = h.getNormalizedBoneNode('rightShoulder' as never)
-    if (leftShoulder) leftShoulder.rotation.z = 0.06
-    if (rightShoulder) rightShoulder.rotation.z = -0.06
+    if (leftShoulder) leftShoulder.rotation.z = 0.06 * dir
+    if (rightShoulder) rightShoulder.rotation.z = -0.06 * dir
   }
 
   /** 按当前骨骼姿态计算包围盒（SkinnedMesh 需重新计算，不能用绑定姿态）。 */
@@ -342,12 +354,36 @@ export class VRMStage {
     const box = new THREE.Box3()
     if (!this.vrm) return box
     this.vrm.scene.updateMatrixWorld(true)
+    const v = new THREE.Vector3()
     this.vrm.scene.traverse((obj) => {
-      const skinned = obj as THREE.SkinnedMesh
+      const skinned = obj as THREE.SkinnedMesh & {
+        computeBoundingBox?: () => void
+        boneTransform?: (index: number, target: THREE.Vector3) => THREE.Vector3
+      }
       if (skinned.isSkinnedMesh) {
-        skinned.computeBoundingBox()
-        if (skinned.boundingBox) {
-          box.union(skinned.boundingBox.clone().applyMatrix4(skinned.matrixWorld))
+        if (typeof skinned.computeBoundingBox === 'function') {
+          skinned.computeBoundingBox()
+          if (skinned.boundingBox) {
+            box.union(skinned.boundingBox.clone().applyMatrix4(skinned.matrixWorld))
+          }
+          return
+        }
+        // three < r142 的 SkinnedMesh 没有 computeBoundingBox：采样蒙皮后的顶点估算包围盒，
+        // 避免旧版 WebGL1 兼容路径在加载模型时抛错。
+        const pos = skinned.geometry?.attributes?.position
+        if (pos && typeof skinned.boneTransform === 'function') {
+          const step = Math.max(1, Math.floor(pos.count / 2000))
+          for (let i = 0; i < pos.count; i += step) {
+            v.fromBufferAttribute(pos as never, i)
+            skinned.boneTransform(i, v)
+            box.expandByPoint(v.applyMatrix4(skinned.matrixWorld))
+          }
+          return
+        }
+        if (skinned.geometry) {
+          skinned.geometry.computeBoundingBox()
+          const bb = skinned.geometry.boundingBox
+          if (bb) box.union(bb.clone().applyMatrix4(skinned.matrixWorld))
         }
         return
       }
