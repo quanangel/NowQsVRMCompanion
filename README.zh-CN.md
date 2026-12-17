@@ -46,7 +46,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 
 - **Windows 10/11 x64**——WebView2 运行时（多数系统已预装）。
 - **Linux x64**——GTK4 + WebKitGTK 6.0 开发包（Debian/Ubuntu：`sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev`）；C 编译器（gcc/clang）。可选：`espeak-ng`（系统语音）、`wl-clipboard` / `xclip` / `xsel`（剪贴板读取）；`nowqs.screen` 插件另需 `ffmpeg`、`tesseract-ocr`（OCR）、`zenity`（另存对话框）等按需安装。
-  - **旧版 GTK3 + WebKit2GTK 4.0 系统**（如 Debian 10 buster armhf）：安装 `libgtk-3-dev libwebkit2gtk-4.0-dev libsoup2.4-dev`，用 `./scripts/build-linux-gtk3.sh` 构建（`-tags production,gtk3`）。脚本会生成临时 pkg-config 别名（`webkit2gtk-4.1` → `4.0`、`libsoup-3.0` → `2.4`），并仅修补本机 Wails beta.34 模块缓存以适配 WebKitGTK 2.38 API 与 32 位 ABI 差异（含从 `x-wails-body-b64` 请求头解码 RPC 请求体，配合 `frontend/src/wailsTransport.ts`，因为 WebKitGTK < 2.40 无法读取自定义协议 POST 体）；`go.mod` / `go.sum` 不变。前端固定 `three@0.137.0`（最后一个保留 WebGL1 骨骼矩阵 uniform 回退的版本），因此 3D 模型既能在仅支持 WebGL1 且无 `OES_texture_float` 的 WebKitGTK 2.38 上渲染，也兼容现代 WebGL2 WebView。
+  - **旧版 GTK3 + WebKit2GTK 4.0 系统**（如 Debian 10 buster armhf）：安装 `libgtk-3-dev libwebkit2gtk-4.0-dev libsoup2.4-dev`，用 `./scripts/build-linux-gtk3.sh` 构建（`-tags production,gtk3`）。脚本会生成临时 pkg-config 别名（`webkit2gtk-4.1` → `4.0`、`libsoup-3.0` → `2.4`），并仅修补本机 Wails beta.34 模块缓存以适配 WebKitGTK 2.38 API 与 32 位 ABI 差异（含从 `x-wails-body-b64` 请求头解码 RPC 请求体，配合 `frontend/src/wailsTransport.ts`，因为 WebKitGTK < 2.40 无法读取自定义协议 POST 体）；`go.mod` / `go.sum` 不变。前端固定 `three@0.137.0`（最后一个保留 WebGL1 骨骼矩阵 uniform 回退的版本），因此 3D 模型既能在仅支持 WebGL1 且无 `OES_texture_float` 的 WebKitGTK 2.38 上渲染，也兼容现代 WebGL2 WebView。X11 下窗口透明背景需要运行合成器（如 LXDE/Openbox 上安装 `xcompmgr` 并在 `~/.config/lxsession/LXDE/autostart` 添加 `@xcompmgr -n`）；没有合成器时 X 服务器会保持窗口不透明。
 - **macOS 12+**——Xcode 命令行工具（`xcode-select --install`）。系统语音（`say`）与剪贴板（`pbpaste`）内置。
 
 ```bash
