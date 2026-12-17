@@ -11,6 +11,50 @@ import { t } from '../i18n'
 
 const TARGET_FPS = 30
 
+// 旧版 three（r137）的 ImageUtils.sRGBToLinear 逐通道调用 Math.pow（且连 alpha 一起变换），
+// 在 TinkerBoard 上解码几十张贴图会明显拖慢加载。用 256 项查找表替换，只解码 RGB、保留 alpha。
+function patchLegacySrgbDecode(): void {
+  const imageUtils = (
+    THREE as unknown as {
+      ImageUtils?: { sRGBToLinear?: unknown; __nowqsLut?: boolean }
+    }
+  ).ImageUtils
+  if (!imageUtils || typeof imageUtils.sRGBToLinear !== 'function' || imageUtils.__nowqsLut) return
+  const orig = imageUtils.sRGBToLinear as (image: unknown) => unknown
+  const lut = new Uint8Array(256)
+  for (let i = 0; i < 256; i++) {
+    const c = i / 255
+    lut[i] = Math.round(
+      (c < 0.04045 ? c * 0.0773993808 : Math.pow(c * 0.9478672986 + 0.0521327014, 2.4)) * 255,
+    )
+  }
+  const patched = (image: unknown): unknown => {
+    const isCanvasImage =
+      (typeof HTMLImageElement !== 'undefined' && image instanceof HTMLImageElement) ||
+      (typeof HTMLCanvasElement !== 'undefined' && image instanceof HTMLCanvasElement) ||
+      (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap)
+    if (!isCanvasImage) return orig(image)
+    const src = image as HTMLImageElement | HTMLCanvasElement | ImageBitmap
+    const canvas = document.createElement('canvas')
+    canvas.width = src.width
+    canvas.height = src.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return orig(image)
+    ctx.drawImage(src, 0, 0, src.width, src.height)
+    const imageData = ctx.getImageData(0, 0, src.width, src.height)
+    const data = imageData.data
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = lut[data[i]]
+      data[i + 1] = lut[data[i + 1]]
+      data[i + 2] = lut[data[i + 2]]
+    }
+    ctx.putImageData(imageData, 0, 0)
+    return canvas
+  }
+  imageUtils.sRGBToLinear = patched
+  imageUtils.__nowqsLut = true
+}
+
 export class VRMStage {
   readonly renderer: THREE.WebGLRenderer
   readonly scene: THREE.Scene
@@ -58,10 +102,31 @@ export class VRMStage {
     // 对应字段为 outputEncoding/sRGBEncoding。
     const rendererAny = this.renderer as unknown as Record<string, unknown>
     const threeAny = THREE as unknown as Record<string, unknown>
+    // 旧版 three 的“传统光照”会把灯光强度再乘一次 π（r137 默认 physicallyCorrectLights=false，
+    // r152–r164 为 useLegacyLights=true），配合 MToon（BRDF_Lambert 已除以 π）会整体过曝泛白。
+    // 显式切到物理光照换算（scaleFactor=1），与新版 three 默认行为保持一致。
+    if ('physicallyCorrectLights' in rendererAny) {
+      rendererAny.physicallyCorrectLights = true
+    } else if ('useLegacyLights' in rendererAny) {
+      rendererAny.useLegacyLights = false
+    }
     if (threeAny.SRGBColorSpace !== undefined && 'outputColorSpace' in rendererAny) {
       rendererAny.outputColorSpace = threeAny.SRGBColorSpace
     } else if (threeAny.sRGBEncoding !== undefined && 'outputEncoding' in rendererAny) {
       rendererAny.outputEncoding = threeAny.sRGBEncoding
+    }
+    // WebKitGTK 2.38（WebGL1）虽宣称支持 EXT_sRGB，但 SRGB_ALPHA_EXT 纹理上传后并未真正做 sRGB 解码，
+    // 贴图被当成线性值直接参与光照/输出编码，模型会整体发灰、褪色（粉色变浅粉甚至纯白）。
+    // 在 WebGL1 下屏蔽 EXT_sRGB，让 three r137 的 WebGLTextures.verifyColorSpace 走 CPU 预解码分支。
+    if (!(this.renderer.capabilities as unknown as { isWebGL2?: boolean }).isWebGL2) {
+      const ext = rendererAny.extensions as
+        | { has?: (name: string) => boolean }
+        | undefined
+      if (ext && typeof ext.has === 'function') {
+        const origHas = ext.has.bind(ext)
+        ext.has = (name: string) => (name === 'EXT_sRGB' ? false : origHas(name))
+      }
+      patchLegacySrgbDecode()
     }
 
     this.scene = new THREE.Scene()
