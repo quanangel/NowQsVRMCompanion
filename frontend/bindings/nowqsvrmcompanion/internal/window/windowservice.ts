@@ -123,6 +123,14 @@ export function RequestTranslate(text: string): $CancellablePromise<void> {
 }
 
 /**
+ * RestoreWindows 启动后按上次退出状态恢复各面板与插件窗口（记录 177）。
+ * 恢复时按保存的位置/尺寸落位，不应用 openAtCursor/中心定位等临时定位策略。
+ */
+export function RestoreWindows(): $CancellablePromise<void> {
+    return $Call.ByID(1329812981);
+}
+
+/**
  * SetClickThrough 设置主窗口鼠标穿透并持久化（设置页/快捷键/命令面板/托盘共用同一状态）。
  */
 export function SetClickThrough(on: boolean): $CancellablePromise<void> {
@@ -223,6 +231,14 @@ export function ShowSkills(): $CancellablePromise<void> {
  */
 export function ShowTranslate(): $CancellablePromise<void> {
     return $Call.ByID(2673205959);
+}
+
+/**
+ * Snapshot 退出前刷新所有已创建窗口的位置、尺寸与开启状态并落盘（记录 177）。
+ * 由 app.OnShutdown 在主线程调用，早于窗口销毁。
+ */
+export function Snapshot(): $CancellablePromise<void> {
+    return $Call.ByID(1082189598);
 }
 
 export function ToggleChat(): $CancellablePromise<void> {
