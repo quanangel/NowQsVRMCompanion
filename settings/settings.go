@@ -31,16 +31,47 @@ type ProviderConfig struct {
 	Model   string `json:"model"`
 }
 
+// WindowConfig 记录单个窗口的位置、尺寸、开启状态与位置是否已记录（记录 177）。
+// Open 不带 omitempty：缺字段的旧配置在 Load 时以 Default 为基底合并，主窗保持默认开启；
+// 显式保存 open=false 时必须落盘，重启后才能保持隐藏。
+// Positioned 用于区分「从未记录过位置」与「用户把窗口放在 (0,0)」，前者沿用默认居中。
 type WindowConfig struct {
-	X      int `json:"x"`
-	Y      int `json:"y"`
-	Width  int `json:"width"`
-	Height int `json:"height"`
+	X          int  `json:"x"`
+	Y          int  `json:"y"`
+	Width      int  `json:"width"`
+	Height     int  `json:"height"`
+	Open       bool `json:"open"`
+	Positioned bool `json:"positioned,omitempty"`
+}
+
+// PluginWindowState 记录插件窗口（面板/子页面/设置窗）的几何、开启状态与重建所需元数据。
+type PluginWindowState struct {
+	WindowConfig
+	PluginID   string `json:"pluginId,omitempty"`
+	Title      string `json:"title,omitempty"`
+	Page       string `json:"page,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	ID         string `json:"id,omitempty"`
+	Chrome     *bool  `json:"chrome,omitempty"`
+	Fullscreen bool   `json:"fullscreen,omitempty"`
+}
+
+// WindowsSettings 各独立面板与插件窗口的持久化状态（记录 177）。
+type WindowsSettings struct {
+	Settings       WindowConfig                 `json:"settings"`
+	Plugins        WindowConfig                 `json:"plugins"`
+	Skills         WindowConfig                 `json:"skills"`
+	Translate      WindowConfig                 `json:"translate"`
+	Palette        WindowConfig                 `json:"palette"`
+	PluginPanels   map[string]PluginWindowState `json:"pluginPanels,omitempty"`
+	PluginPages    map[string]PluginWindowState `json:"pluginPages,omitempty"`
+	PluginSettings map[string]PluginWindowState `json:"pluginSettings,omitempty"`
 }
 
 type Config struct {
 	Window     WindowConfig      `json:"window"`
-	ChatWindow WindowConfig      `json:"chatWindow"` // 对话窗口几何（零值=未保存过，用默认尺寸/居中）
+	ChatWindow WindowConfig      `json:"chatWindow"` // 对话窗口几何与开启状态（零值=未保存过，用默认尺寸/居中）
+	Windows    WindowsSettings   `json:"windows"`    // 其他面板与插件窗口状态（记录 177）
 	ModelPath  string            `json:"modelPath"`
 	View      ViewSettings      `json:"view"`
 	Idle      IdleSettings      `json:"idle"`
@@ -526,6 +557,7 @@ func Default() *Config {
 			Y:      0,
 			Width:  400,
 			Height: 640,
+			Open:   true, // 旧配置缺 open 字段时合并保留 true；主窗口默认显示
 		},
 		ModelPath: "",
 		View: ViewSettings{

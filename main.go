@@ -156,15 +156,25 @@ func main() {
 		searchSvc.Warmup()
 	}()
 
-	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	// 记录 177：主窗按持久化状态恢复尺寸/位置与开启状态。
+	// 旧配置缺 open 字段时 Default 的 Open=true 在 Unmarshal 中保留，主窗仍默认显示。
+	mainW, mainH := cfg.Window.Width, cfg.Window.Height
+	if mainW <= 0 {
+		mainW = 400
+	}
+	if mainH <= 0 {
+		mainH = 640
+	}
+	mainOpts := application.WebviewWindowOptions{
 		Name:                       "companion",
 		Title:                      "NowQsVRMCompanion",
-		Width:                      cfg.Window.Width,
-		Height:                     cfg.Window.Height,
+		Width:                      mainW,
+		Height:                     mainH,
 		Frameless:                  true,
 		AlwaysOnTop:                cfg.UI.MainAlwaysOnTop,
 		DisableResize:              true,
 		DefaultContextMenuDisabled: true,
+		Hidden:                     !cfg.Window.Open,
 		BackgroundType:             application.BackgroundTypeTransparent,
 		Windows: application.WindowsWindow{
 			HiddenOnTaskbar:                   true,
@@ -175,7 +185,13 @@ func main() {
 		// 构建带 private_mac_apis tag（见 scripts/build-mac-cross.sh）。
 		Mac: application.MacWindow{Backdrop: application.MacBackdropTransparent},
 		URL: "/",
-	})
+	}
+	if cfg.Window.Positioned || cfg.Window.X != 0 || cfg.Window.Y != 0 {
+		mainOpts.InitialPosition = application.WindowXY
+		mainOpts.X = cfg.Window.X
+		mainOpts.Y = cfg.Window.Y
+	}
+	win := app.Window.NewWithOptions(mainOpts)
 	window.SetMainWindow(winSvc, win)
 	if cfg.UI.ClickThrough {
 		win.SetIgnoreMouseEvents(true)
@@ -183,19 +199,6 @@ func main() {
 
 	// 记录 126：mac 真机白底排障——运行时诊断+强制透明（其他平台空实现）。
 	platform.HookMacTransparency(win)
-
-	if cfg.Window.X != 0 || cfg.Window.Y != 0 {
-		win.SetPosition(cfg.Window.X, cfg.Window.Y)
-	}
-
-	win.OnWindowEvent(events.Common.WindowDidMove, func(e *application.WindowEvent) {
-		x, y := win.Position()
-		settings.Lock()
-		cfg.Window.X = x
-		cfg.Window.Y = y
-		settings.Unlock()
-		saveCfg()
-	})
 
 	// 记录 131：主窗 show/hide 落日志——排查「主界面退出但子界面还在」（区分隐藏/崩溃/残留）。
 	win.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
@@ -289,6 +292,16 @@ func main() {
 	platform.StartGazeLoop(app, win)
 	platform.StartIdleLoop(app, cfg)
 	shortcutSvc.ApplyShortcuts()
+
+	// 记录 177：退出前快照全部窗口位置/尺寸/开启状态；启动后按快照恢复面板与插件窗口。
+	app.OnShutdown(winSvc.Snapshot)
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		go func() {
+			// 等窗口子系统与显示器缓存就绪后再重建面板窗口。
+			time.Sleep(300 * time.Millisecond)
+			winSvc.RestoreWindows()
+		}()
+	})
 
 	runErr := app.Run()
 	// 记录 131：退出原因落日志（正常退出/错误），双击场景事后可查。

@@ -2,6 +2,8 @@ package settings
 
 import (
 	"encoding/json"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -177,5 +179,148 @@ func TestPluginActionShortcutSettings(t *testing.T) {
 	}
 	if _, ok := p.ActionShortcut("nowqs.screen", "panel"); ok {
 		t.Fatal("other actions should stay untouched")
+	}
+}
+
+func isolateConfigDir(t *testing.T) {
+	t.Helper()
+	base := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", base)
+	t.Setenv("AppData", base)
+	t.Setenv("APPDATA", base)
+	if err := os.MkdirAll(ConfigDir(), 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+}
+
+func writeConfigJSON(t *testing.T, body string) {
+	t.Helper()
+	if err := os.WriteFile(ConfigPath(), []byte(body), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+}
+
+func TestWindowDefaultsOpen(t *testing.T) {
+	cfg := Default()
+	if !cfg.Window.Open {
+		t.Fatal("main window should default to open")
+	}
+	if cfg.Window.Width != 400 || cfg.Window.Height != 640 {
+		t.Fatalf("main window default size: %dx%d", cfg.Window.Width, cfg.Window.Height)
+	}
+	if cfg.Window.Positioned {
+		t.Fatal("main window should not be positioned by default")
+	}
+	if cfg.ChatWindow.Open {
+		t.Fatal("chat window should not auto-open by default")
+	}
+	if cfg.Windows.Settings.Open || cfg.Windows.Plugins.Open || cfg.Windows.Skills.Open ||
+		cfg.Windows.Translate.Open || cfg.Windows.Palette.Open {
+		t.Fatal("panels should not auto-open by default")
+	}
+}
+
+func TestWindowLegacyConfigCompatibility(t *testing.T) {
+	isolateConfigDir(t)
+	// 旧配置没有 open / positioned 字段，也没有 windows 对象。
+	writeConfigJSON(t, `{
+		"window": {"x": 916, "y": 159, "width": 400, "height": 640},
+		"chatWindow": {"x": 10, "y": 20, "width": 860, "height": 680},
+		"ui": {"openAtCursor": true}
+	}`)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if !cfg.Window.Open {
+		t.Fatal("legacy config must keep main window open")
+	}
+	if cfg.Window.X != 916 || cfg.Window.Y != 159 || cfg.Window.Positioned {
+		t.Fatalf("legacy main geometry: %+v", cfg.Window)
+	}
+	if cfg.ChatWindow.Open {
+		t.Fatal("legacy chat window must not auto-open")
+	}
+	if cfg.ChatWindow.X != 10 || cfg.ChatWindow.Y != 20 || cfg.ChatWindow.Width != 860 || cfg.ChatWindow.Height != 680 {
+		t.Fatalf("legacy chat geometry: %+v", cfg.ChatWindow)
+	}
+	if cfg.Windows.Settings.Open || cfg.Windows.Translate.Open || cfg.Windows.Palette.Open {
+		t.Fatal("legacy missing windows block must default to closed")
+	}
+}
+
+func TestWindowExplicitStatePreservedAndRoundTrip(t *testing.T) {
+	isolateConfigDir(t)
+	writeConfigJSON(t, `{
+		"window": {"x": 0, "y": 0, "width": 400, "height": 640, "open": false, "positioned": true},
+		"chatWindow": {"x": 0, "y": 0, "width": 860, "height": 680, "open": true, "positioned": true},
+		"windows": {
+			"settings": {"x": 11, "y": 22, "width": 420, "height": 620, "open": true, "positioned": true},
+			"plugins": {"x": 33, "y": 44, "width": 460, "height": 640, "open": false, "positioned": true},
+			"translate": {"open": true},
+			"pluginPanels": {
+				"demo": {"x": 100, "y": 120, "width": 420, "height": 520, "open": true, "positioned": true, "pluginId": "demo", "title": "演示面板"}
+			},
+			"pluginPages": {
+				"demo|page|edit|1": {"x": 50, "y": 60, "width": 500, "height": 600, "open": true, "positioned": true, "pluginId": "demo", "page": "page", "kind": "edit", "id": "1", "title": "编辑", "chrome": false, "fullscreen": true}
+			},
+			"pluginSettings": {
+				"demo": {"x": 70, "y": 80, "width": 420, "height": 560, "open": true, "positioned": true, "pluginId": "demo", "title": "演示"}
+			}
+		}
+	}`)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Window.Open || !cfg.Window.Positioned {
+		t.Fatalf("explicit main hidden/positioned must be preserved: %+v", cfg.Window)
+	}
+	if !cfg.ChatWindow.Open || !cfg.ChatWindow.Positioned || cfg.ChatWindow.X != 0 || cfg.ChatWindow.Y != 0 {
+		t.Fatalf("explicit chat position (0,0) must be preserved: %+v", cfg.ChatWindow)
+	}
+	if !cfg.Windows.Settings.Open || cfg.Windows.Settings.X != 11 || cfg.Windows.Settings.Y != 22 {
+		t.Fatalf("settings state: %+v", cfg.Windows.Settings)
+	}
+	if cfg.Windows.Plugins.Open || cfg.Windows.Plugins.X != 33 {
+		t.Fatalf("plugins state: %+v", cfg.Windows.Plugins)
+	}
+	if !cfg.Windows.Translate.Open {
+		t.Fatal("translate open state should be preserved")
+	}
+	panel := cfg.Windows.PluginPanels["demo"]
+	if !panel.Open || panel.X != 100 || panel.Y != 120 || panel.Width != 420 || panel.Height != 520 ||
+		panel.PluginID != "demo" || panel.Title != "演示面板" {
+		t.Fatalf("plugin panel state: %+v", panel)
+	}
+	page := cfg.Windows.PluginPages["demo|page|edit|1"]
+	if !page.Open || page.PluginID != "demo" || page.Page != "page" || page.Kind != "edit" || page.ID != "1" ||
+		page.Chrome == nil || *page.Chrome || !page.Fullscreen || page.Title != "编辑" {
+		t.Fatalf("plugin page state: %+v", page)
+	}
+	ps := cfg.Windows.PluginSettings["demo"]
+	if !ps.Open || ps.X != 70 || ps.Title != "演示" {
+		t.Fatalf("plugin settings state: %+v", ps)
+	}
+
+	// 保存后再读取，显式 open=false 与 positioned=true 必须落盘并保留。
+	if err := Save(cfg); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	raw, err := os.ReadFile(ConfigPath())
+	if err != nil {
+		t.Fatalf("read saved: %v", err)
+	}
+	if strings.Contains(string(raw), `"positioned":false`) {
+		t.Fatal("false positioned should be omitted")
+	}
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if reloaded.Window.Open || !reloaded.Window.Positioned || reloaded.ChatWindow.Open != true ||
+		!reloaded.Windows.Settings.Open || reloaded.Windows.Plugins.Open {
+		t.Fatalf("round-trip window state mismatch: window=%+v chat=%+v windows=%+v",
+			reloaded.Window, reloaded.ChatWindow, reloaded.Windows)
 	}
 }

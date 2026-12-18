@@ -24,9 +24,14 @@ func Attach(s *WindowService, app *application.App, cfg *settings.Config, save f
 	s.save = save
 }
 
-// SetMainWindow 注入主窗（main 创建窗后调用）。
+// SetMainWindow 注入主窗（main 创建窗后调用），并挂接位置/尺寸持久化（记录 177）。
 func SetMainWindow(s *WindowService, win *application.WebviewWindow) {
+	s.mu.Lock()
 	s.win = win
+	s.mu.Unlock()
+	if win != nil {
+		s.watchPanelGeometry("main", win)
+	}
 }
 
 // MainWindow 返回主窗（仅供 shortcut 域读取鼠标穿透/显示状态，不走 bindings）。
@@ -52,10 +57,203 @@ type WindowService struct {
 	pluginSettings     map[string]*application.WebviewWindow
 	pluginSettingsBase map[string]string // 插件设置窗标题基底（插件名，数据不译）
 	pluginPageDefault  map[string]bool   // 子页面窗使用宿主默认标题的键（语言切换时重写）
-	chatGeomTimer      *time.Timer
-	paletteHideTimer   *time.Timer // 记录 151：失焦宽限自隐定时器（Wayland 焦点异步）
+	geomTimers         map[string]*time.Timer // 记录 177：各窗口几何变更防抖落盘定时器
+	closing            bool                   // 记录 177：退出快照后不再接受防抖落盘
+	paletteHideTimer   *time.Timer            // 记录 151：失焦宽限自隐定时器（Wayland 焦点异步）
 	pendingTranslate   string
 }
+
+// panelState 返回宿主内置窗口对应的持久化状态指针（调用方须持 cfg 锁或确认无并发写入）。
+func panelState(cfg *settings.Config, name string) *settings.WindowConfig {
+	if cfg == nil {
+		return nil
+	}
+	switch name {
+	case "main":
+		return &cfg.Window
+	case "chat":
+		return &cfg.ChatWindow
+	case "settings":
+		return &cfg.Windows.Settings
+	case "plugins":
+		return &cfg.Windows.Plugins
+	case "skills":
+		return &cfg.Windows.Skills
+	case "translate":
+		return &cfg.Windows.Translate
+	case "palette":
+		return &cfg.Windows.Palette
+	}
+	return nil
+}
+
+func (s *WindowService) readPanelState(name string) settings.WindowConfig {
+	settings.RLock()
+	defer settings.RUnlock()
+	if st := panelState(s.cfg, name); st != nil {
+		return *st
+	}
+	return settings.WindowConfig{}
+}
+
+// applyWindowPosition 将已记录的位置写入创建参数（创建期定位避免 Show 前 SetPosition 无效/闪烁）。
+// legacyXY 兼容旧配置仅有 x/y 非零才算保存过位置的语义。
+func applyWindowPosition(opts *application.WebviewWindowOptions, st settings.WindowConfig, legacyXY bool) {
+	if st.Positioned || (legacyXY && (st.X != 0 || st.Y != 0)) {
+		opts.InitialPosition = application.WindowXY
+		opts.X = st.X
+		opts.Y = st.Y
+	}
+}
+
+func panelSize(st settings.WindowConfig, width, height int) (int, int) {
+	if st.Width > 0 {
+		width = st.Width
+	}
+	if st.Height > 0 {
+		height = st.Height
+	}
+	return width, height
+}
+
+func (s *WindowService) persistState(mut func(cfg *settings.Config)) {
+	if s.cfg == nil {
+		return
+	}
+	settings.Lock()
+	if mut != nil {
+		mut(s.cfg)
+	}
+	settings.Unlock()
+	if s.save != nil {
+		s.save()
+	}
+}
+
+// setPanelOpen 记录宿主窗口开启状态（仅在变化时落盘）。
+func (s *WindowService) setPanelOpen(name string, open bool) {
+	if s.cfg == nil {
+		return
+	}
+	changed := false
+	settings.Lock()
+	if st := panelState(s.cfg, name); st != nil && st.Open != open {
+		st.Open = open
+		changed = true
+	}
+	settings.Unlock()
+	if changed && s.save != nil {
+		s.save()
+	}
+}
+
+// stopGeometryTimer 取消指定窗口尚未触发的几何防抖保存。
+func (s *WindowService) stopGeometryTimer(key string) {
+	s.mu.Lock()
+	if t := s.geomTimers[key]; t != nil {
+		t.Stop()
+		delete(s.geomTimers, key)
+	}
+	s.mu.Unlock()
+}
+
+// scheduleGeometrySave 防抖保存窗口位置/尺寸（拖拽期间事件密集，400ms 静默后落盘一次）。
+func (s *WindowService) scheduleGeometrySave(key string, win *application.WebviewWindow, apply func(*settings.Config, int, int, int, int)) {
+	if win == nil || apply == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		return
+	}
+	if s.geomTimers == nil {
+		s.geomTimers = map[string]*time.Timer{}
+	}
+	if t := s.geomTimers[key]; t != nil {
+		t.Stop()
+	}
+	s.geomTimers[key] = time.AfterFunc(400*time.Millisecond, func() {
+		s.mu.Lock()
+		closing := s.closing
+		delete(s.geomTimers, key)
+		s.mu.Unlock()
+		if closing {
+			return
+		}
+		s.captureWindowGeometry(win, apply)
+	})
+	s.mu.Unlock()
+}
+
+func (s *WindowService) captureWindowGeometry(win *application.WebviewWindow, apply func(*settings.Config, int, int, int, int)) {
+	if win == nil || s.cfg == nil || apply == nil {
+		return
+	}
+	x, y := win.Position()
+	ww, wh := win.Size()
+	if ww <= 0 || wh <= 0 {
+		return
+	}
+	settings.Lock()
+	apply(s.cfg, x, y, ww, wh)
+	settings.Unlock()
+	if s.save != nil {
+		s.save()
+	}
+}
+
+// watchPanelGeometry 为宿主内置窗口挂接移动/缩放持久化（记录 177）。
+func (s *WindowService) watchPanelGeometry(name string, win *application.WebviewWindow) {
+	key := "panel:" + name
+	apply := func(cfg *settings.Config, x, y, ww, wh int) {
+		st := panelState(cfg, name)
+		if st == nil {
+			return
+		}
+		st.X, st.Y = x, y
+		st.Width, st.Height = ww, wh
+		st.Positioned = true
+	}
+	fire := func(*application.WindowEvent) { s.scheduleGeometrySave(key, win, apply) }
+	win.OnWindowEvent(events.Common.WindowDidMove, fire)
+	win.OnWindowEvent(events.Common.WindowDidResize, fire)
+}
+
+func pluginPanelApply(id string) func(*settings.Config, int, int, int, int) {
+	return func(cfg *settings.Config, x, y, ww, wh int) {
+		st, ok := cfg.Windows.PluginPanels[id]
+		if !ok {
+			return
+		}
+		st.X, st.Y, st.Width, st.Height, st.Positioned = x, y, ww, wh, true
+		cfg.Windows.PluginPanels[id] = st
+	}
+}
+
+func pluginPageApply(key string) func(*settings.Config, int, int, int, int) {
+	return func(cfg *settings.Config, x, y, ww, wh int) {
+		st, ok := cfg.Windows.PluginPages[key]
+		if !ok {
+			return
+		}
+		st.X, st.Y, st.Width, st.Height, st.Positioned = x, y, ww, wh, true
+		cfg.Windows.PluginPages[key] = st
+	}
+}
+
+func pluginSettingsApply(id string) func(*settings.Config, int, int, int, int) {
+	return func(cfg *settings.Config, x, y, ww, wh int) {
+		st, ok := cfg.Windows.PluginSettings[id]
+		if !ok {
+			return
+		}
+		st.X, st.Y, st.Width, st.Height, st.Positioned = x, y, ww, wh, true
+		cfg.Windows.PluginSettings[id] = st
+	}
+}
+
+func boolPtr(v bool) *bool { return &v }
 
 func (s *WindowService) panelDefaults() application.WindowsWindow {
 	return application.WindowsWindow{
@@ -73,19 +271,22 @@ func (s *WindowService) macDefaults() application.MacWindow {
 }
 
 // ensureWindow 懒创建面板窗口（首次打开时才创建 WebView，降低常驻内存）。
+// 记录 177：创建时按持久化状态恢复尺寸与位置；隐藏窗口下次打开同样落在上次位置。
 func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	st := s.readPanelState(name)
 	var target **application.WebviewWindow
 	var opts application.WebviewWindowOptions
 
 	switch name {
 	case "settings":
 		target = &s.settingsWin
+		w, h := panelSize(st, 420, 620)
 		opts = application.WebviewWindowOptions{
 			Name: "settings", Title: i18n.T("win.settings"),
-			Width: 420, Height: 620, Frameless: true, AlwaysOnTop: false,
+			Width: w, Height: h, Frameless: true, AlwaysOnTop: false,
 			DisableResize: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
@@ -94,9 +295,10 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		}
 	case "plugins":
 		target = &s.pluginsWin
+		w, h := panelSize(st, 460, 640)
 		opts = application.WebviewWindowOptions{
 			Name: "plugins", Title: i18n.T("win.plugins"),
-			Width: 460, Height: 640, MinWidth: 360, MinHeight: 400,
+			Width: w, Height: h, MinWidth: 360, MinHeight: 400,
 			Frameless: true, AlwaysOnTop: false, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
@@ -105,9 +307,10 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		}
 	case "skills":
 		target = &s.skillsWin
+		w, h := panelSize(st, 460, 640)
 		opts = application.WebviewWindowOptions{
 			Name: "skills", Title: i18n.T("win.skills"),
-			Width: 460, Height: 640, MinWidth: 360, MinHeight: 400,
+			Width: w, Height: h, MinWidth: 360, MinHeight: 400,
 			Frameless: true, AlwaysOnTop: false, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
@@ -116,18 +319,10 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		}
 	case "chat":
 		target = &s.chatWin
-		cw, ch := 860, 680
-		settings.RLock()
-		if s.cfg.ChatWindow.Width > 0 {
-			cw = s.cfg.ChatWindow.Width
-		}
-		if s.cfg.ChatWindow.Height > 0 {
-			ch = s.cfg.ChatWindow.Height
-		}
-		settings.RUnlock()
+		w, h := panelSize(st, 860, 680)
 		opts = application.WebviewWindowOptions{
 			Name: "chat", Title: i18n.T("win.chat"),
-			Width: cw, Height: ch, MinWidth: 600, MinHeight: 480,
+			Width: w, Height: h, MinWidth: 600, MinHeight: 480,
 			Frameless: true, AlwaysOnTop: s.chatTopmost(), DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
@@ -136,9 +331,10 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		}
 	case "translate":
 		target = &s.translateWin
+		w, h := panelSize(st, 440, 480)
 		opts = application.WebviewWindowOptions{
 			Name: "translate", Title: i18n.T("win.translate"),
-			Width: 440, Height: 480, MinWidth: 320, MinHeight: 300,
+			Width: w, Height: h, MinWidth: 320, MinHeight: 300,
 			Frameless: true, AlwaysOnTop: false, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
@@ -147,9 +343,10 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		}
 	case "palette":
 		target = &s.paletteWin
+		w, h := panelSize(st, 520, 420)
 		opts = application.WebviewWindowOptions{
 			Name: "palette", Title: i18n.T("win.palette"),
-			Width: 520, Height: 420,
+			Width: w, Height: h,
 			Frameless: true, AlwaysOnTop: false, DisableResize: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
@@ -159,6 +356,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	default:
 		return nil
 	}
+	applyWindowPosition(&opts, st, name == "chat")
 
 	if *target != nil {
 		return *target
@@ -168,6 +366,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	}
 	win := s.app.Window.NewWithOptions(opts)
 	*target = win
+	s.watchPanelGeometry(name, win)
 	if name == "palette" {
 		// 记录 151：Wayland 焦点异步授予——Show/Focus 后 WebKit 可能先报 focus-out，
 		// 旧逻辑立即 Hide→「命令面板闪退」。改 800ms 宽限：期间重新获焦即取消；
@@ -179,31 +378,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 			s.cancelPaletteAutoHide()
 		})
 	}
-	if name == "chat" {
-		// 移动/缩放后持久化几何，重启恢复用户调整过的大小与位置。
-		win.OnWindowEvent(events.Common.WindowDidMove, func(*application.WindowEvent) { s.persistChatGeom(win) })
-		win.OnWindowEvent(events.Common.WindowDidResize, func(*application.WindowEvent) { s.persistChatGeom(win) })
-	}
 	return win
-}
-
-// persistChatGeom 防抖保存对话窗口几何（拖拽期间事件密集，400ms 静默后落盘一次）。
-func (s *WindowService) persistChatGeom(w *application.WebviewWindow) {
-	s.mu.Lock()
-	if s.chatGeomTimer != nil {
-		s.chatGeomTimer.Stop()
-	}
-	s.chatGeomTimer = time.AfterFunc(400*time.Millisecond, func() {
-		x, y := w.Position()
-		ww, wh := w.Size()
-		settings.Lock()
-		s.cfg.ChatWindow = settings.WindowConfig{X: x, Y: y, Width: ww, Height: wh}
-		settings.Unlock()
-		if s.save != nil {
-			s.save()
-		}
-	})
-	s.mu.Unlock()
 }
 
 // SetClickThrough 设置主窗口鼠标穿透并持久化（设置页/快捷键/命令面板/托盘共用同一状态）。
@@ -305,12 +480,14 @@ func (s *WindowService) Hide() {
 	if s.win != nil {
 		s.win.Hide()
 	}
+	s.setPanelOpen("main", false)
 }
 
 func (s *WindowService) Show() {
 	if s.win != nil {
 		s.win.Show()
 	}
+	s.setPanelOpen("main", true)
 }
 
 func (s *WindowService) ToggleVisible() {
@@ -318,9 +495,9 @@ func (s *WindowService) ToggleVisible() {
 		return
 	}
 	if s.win.IsVisible() {
-		s.win.Hide()
+		s.Hide()
 	} else {
-		s.win.Show()
+		s.Show()
 	}
 }
 
@@ -351,6 +528,7 @@ func (s *WindowService) ShowSettings() {
 	}
 	w.Show()
 	w.Focus()
+	s.setPanelOpen("settings", true)
 }
 
 // panelWin 在锁内读取面板窗口指针（ensureWindow 在锁内写入，避免快捷键并发触发时的读写竞态）。
@@ -378,11 +556,12 @@ func (s *WindowService) HideSettings() {
 	if w := s.panelWin("settings"); w != nil {
 		w.Hide()
 	}
+	s.setPanelOpen("settings", false)
 }
 
 func (s *WindowService) ToggleSettings() {
 	if w := s.panelWin("settings"); w != nil && w.IsVisible() {
-		w.Hide()
+		s.HideSettings()
 		return
 	}
 	s.ShowSettings()
@@ -396,17 +575,19 @@ func (s *WindowService) ShowPlugins() {
 	}
 	w.Show()
 	w.Focus()
+	s.setPanelOpen("plugins", true)
 }
 
 func (s *WindowService) HidePlugins() {
 	if w := s.panelWin("plugins"); w != nil {
 		w.Hide()
 	}
+	s.setPanelOpen("plugins", false)
 }
 
 func (s *WindowService) TogglePlugins() {
 	if w := s.panelWin("plugins"); w != nil && w.IsVisible() {
-		w.Hide()
+		s.HidePlugins()
 		return
 	}
 	s.ShowPlugins()
@@ -420,17 +601,19 @@ func (s *WindowService) ShowSkills() {
 	}
 	w.Show()
 	w.Focus()
+	s.setPanelOpen("skills", true)
 }
 
 func (s *WindowService) HideSkills() {
 	if w := s.panelWin("skills"); w != nil {
 		w.Hide()
 	}
+	s.setPanelOpen("skills", false)
 }
 
 func (s *WindowService) ToggleSkills() {
 	if w := s.panelWin("skills"); w != nil && w.IsVisible() {
-		w.Hide()
+		s.HideSkills()
 		return
 	}
 	s.ShowSkills()
@@ -444,18 +627,19 @@ func (s *WindowService) ShowChat() {
 	}
 	settings.RLock()
 	atCursor := s.cfg.UI.OpenAtCursor
-	px, py := s.cfg.ChatWindow.X, s.cfg.ChatWindow.Y
+	chatSt := s.cfg.ChatWindow
 	settings.RUnlock()
 	switch {
 	case atCursor:
 		s.placeNearCursor(w)
-	case px != 0 || py != 0:
-		w.SetPosition(px, py)
+	case chatSt.Positioned || chatSt.X != 0 || chatSt.Y != 0:
+		w.SetPosition(chatSt.X, chatSt.Y)
 	default:
 		w.Center()
 	}
 	w.Show()
 	w.Focus()
+	s.setPanelOpen("chat", true)
 	s.emitPanel("chat", true)
 }
 
@@ -463,6 +647,7 @@ func (s *WindowService) HideChat() {
 	if w := s.panelWin("chat"); w != nil {
 		w.Hide()
 	}
+	s.setPanelOpen("chat", false)
 	s.emitPanel("chat", false)
 }
 
@@ -507,6 +692,7 @@ func (s *WindowService) HideTranslate() {
 	if w := s.panelWin("translate"); w != nil {
 		w.Hide()
 	}
+	s.setPanelOpen("translate", false)
 	s.emitPanel("translate", false)
 }
 
@@ -521,8 +707,38 @@ func (s *WindowService) ToggleTranslate() {
 // ShowPluginPanel 打开/聚焦插件 UI 面板窗口（沙箱 iframe 承载插件页面）。
 // 参数用基础类型，避免 window 包反向依赖 plugin 包（plugin→window 单向）。
 func (s *WindowService) ShowPluginPanel(pluginID, title string, width, height int) {
+	s.showPluginPanel(pluginID, title, width, height, true)
+}
+
+func (s *WindowService) showPluginPanel(pluginID, title string, width, height int, focus bool) {
 	if pluginID == "" || s.app == nil {
 		return
+	}
+	settings.RLock()
+	st := settings.PluginWindowState{}
+	if s.cfg != nil {
+		if saved, ok := s.cfg.Windows.PluginPanels[pluginID]; ok {
+			st = saved
+		}
+	}
+	settings.RUnlock()
+	if st.Width > 0 {
+		width = st.Width
+	}
+	if st.Height > 0 {
+		height = st.Height
+	}
+	if width < 260 {
+		width = 420
+	}
+	if height < 260 {
+		height = 520
+	}
+	if strings.TrimSpace(title) == "" {
+		title = st.Title
+	}
+	if strings.TrimSpace(title) == "" {
+		title = pluginID
 	}
 	s.mu.Lock()
 	if s.pluginPanels == nil {
@@ -530,7 +746,7 @@ func (s *WindowService) ShowPluginPanel(pluginID, title string, width, height in
 	}
 	win := s.pluginPanels[pluginID]
 	if win == nil {
-		win = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
+		opts := application.WebviewWindowOptions{
 			Name: "plugin-" + pluginID, Title: title,
 			Width: width, Height: height, MinWidth: 260, MinHeight: 260,
 			Frameless: true, AlwaysOnTop: false, DefaultContextMenuDisabled: true, Hidden: true,
@@ -538,13 +754,36 @@ func (s *WindowService) ShowPluginPanel(pluginID, title string, width, height in
 			Windows:        s.panelDefaults(),
 			Mac:            s.macDefaults(),
 			URL:            "/?window=plugin-panel&plugin=" + url.QueryEscape(pluginID),
-		})
+		}
+		applyWindowPosition(&opts, st.WindowConfig, false)
+		win = s.app.Window.NewWithOptions(opts)
 		s.pluginPanels[pluginID] = win
+		key := "plugin-panel:" + pluginID
+		apply := pluginPanelApply(pluginID)
+		fire := func(*application.WindowEvent) { s.scheduleGeometrySave(key, win, apply) }
+		win.OnWindowEvent(events.Common.WindowDidMove, fire)
+		win.OnWindowEvent(events.Common.WindowDidResize, fire)
 	}
 	s.mu.Unlock()
 
 	win.Show()
-	win.Focus()
+	if focus {
+		win.Focus()
+	}
+	s.persistState(func(cfg *settings.Config) {
+		if cfg.Windows.PluginPanels == nil {
+			cfg.Windows.PluginPanels = map[string]settings.PluginWindowState{}
+		}
+		cur := cfg.Windows.PluginPanels[pluginID]
+		cur.PluginID = pluginID
+		if strings.TrimSpace(title) != "" {
+			cur.Title = title
+		}
+		cur.Width = width
+		cur.Height = height
+		cur.Open = true
+		cfg.Windows.PluginPanels[pluginID] = cur
+	})
 	s.emitPanel("plugin:"+pluginID, true)
 }
 
@@ -555,6 +794,12 @@ func (s *WindowService) HidePluginPanel(id string) {
 	if win != nil {
 		win.Hide()
 	}
+	s.persistState(func(cfg *settings.Config) {
+		if st, ok := cfg.Windows.PluginPanels[id]; ok {
+			st.Open = false
+			cfg.Windows.PluginPanels[id] = st
+		}
+	})
 	s.emitPanel("plugin:"+id, false)
 }
 
@@ -614,22 +859,49 @@ type monRect struct {
 // chrome=false 隐藏标题栏/拖角（选区覆盖层等整窗 UI）；fullscreen=true 铺满光标所在
 // 显示器（宿主按平台查询落位，Wayland 无法客户端定位时退全屏），返回落位矩形。
 func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, width, height int, chrome bool, fullscreen bool) PluginPageBounds {
+	return s.showPluginPage(pluginID, page, kind, id, title, width, height, chrome, fullscreen, false)
+}
+
+func (s *WindowService) showPluginPage(pluginID, page, kind, id, title string, width, height int, chrome bool, fullscreen bool, restore bool) PluginPageBounds {
 	bounds := PluginPageBounds{}
 	// 记录 134：Wayland 判定不能只看 WAYLAND_DISPLAY（SSH/systemd 拉起可能缺它，GDK 仍探 socket）。
 	wayland := os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("XDG_SESSION_TYPE") == "wayland"
-	log.Printf("ShowPluginPage plugin=%s page=%s fullscreen=%v wayland=%v", pluginID, page, fullscreen, wayland)
+	log.Printf("ShowPluginPage plugin=%s page=%s fullscreen=%v wayland=%v restore=%v", pluginID, page, fullscreen, wayland, restore)
 	if pluginID == "" || page == "" || s.app == nil {
 		return bounds
 	}
+	key := pluginPageKey(pluginID, page, kind, id)
+	settings.RLock()
+	st := settings.PluginWindowState{}
+	hasState := false
+	if s.cfg != nil {
+		st, hasState = s.cfg.Windows.PluginPages[key]
+	}
+	settings.RUnlock()
+	if hasState {
+		if restore && st.Chrome != nil {
+			chrome = *st.Chrome
+		}
+		if st.Width > 0 {
+			width = st.Width
+		}
+		if st.Height > 0 {
+			height = st.Height
+		}
+	}
 	if fullscreen {
-		// GDK/Win32 查询须主线程（linux cgo）；调用方均在非主线程 goroutine，InvokeSync 安全。
-		r := application.InvokeSyncWithResult(func() monRect {
-			x, y, w, h, ok := monitorUnderCursor()
-			return monRect{x, y, w, h, ok}
-		})
-		if r.ok && r.w > 0 && r.h > 0 {
-			bounds = PluginPageBounds{r.x, r.y, r.w, r.h}
-			width, height = r.w, r.h
+		if restore && hasState && st.Positioned && width > 0 && height > 0 {
+			bounds = PluginPageBounds{X: st.X, Y: st.Y, W: width, H: height}
+		} else {
+			// GDK/Win32 查询须主线程（linux cgo）；调用方均在非主线程 goroutine，InvokeSync 安全。
+			r := application.InvokeSyncWithResult(func() monRect {
+				x, y, w, h, ok := monitorUnderCursor()
+				return monRect{x, y, w, h, ok}
+			})
+			if r.ok && r.w > 0 && r.h > 0 {
+				bounds = PluginPageBounds{r.x, r.y, r.w, r.h}
+				width, height = r.w, r.h
+			}
 		}
 	}
 	if !fullscreen {
@@ -652,7 +924,7 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 			height = 1200
 		}
 	}
-	key := pluginPageKey(pluginID, page, kind, id)
+	key = pluginPageKey(pluginID, page, kind, id)
 	s.mu.Lock()
 	if s.pluginPages == nil {
 		s.pluginPages = map[string]*application.WebviewWindow{}
@@ -681,6 +953,7 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 			Mac:            s.macDefaults(),
 			URL:            pageURL,
 		}
+		applyWindowPosition(&opts, st.WindowConfig, false)
 		if fullscreen && wayland {
 			// 记录 135：创建期即全屏（StartState 在 setURL/show 前应用）——Show 后再切全屏
 			// 会触发 Wayland swapchain 重建（实机 VK_SUBOPTIMAL 整窗黑）；创建期落位无重建。
@@ -704,10 +977,17 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 		win.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
 			log.Printf("pluginpage show key=%s", key)
 		})
+		geomTimerKey := "plugin-page:" + key
+		apply := pluginPageApply(key)
+		fire := func(*application.WindowEvent) { s.scheduleGeometrySave(geomTimerKey, win, apply) }
+		win.OnWindowEvent(events.Common.WindowDidMove, fire)
+		win.OnWindowEvent(events.Common.WindowDidResize, fire)
 	}
 	s.mu.Unlock()
 	win.Show()
-	win.Focus()
+	if !restore {
+		win.Focus()
+	}
 	if fullscreen && bounds.W > 0 {
 		// 记录 134：Wayland 合成器禁止客户端定位，退而全屏（创建期 StartState 已落位，
 		// 此处对复用窗口兜底）；X11/Windows 按光标显示器矩形 SetPosition。
@@ -717,6 +997,23 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 			win.SetPosition(bounds.X, bounds.Y)
 		}
 	}
+	s.persistState(func(cfg *settings.Config) {
+		if cfg.Windows.PluginPages == nil {
+			cfg.Windows.PluginPages = map[string]settings.PluginWindowState{}
+		}
+		cur := cfg.Windows.PluginPages[key]
+		cur.PluginID = pluginID
+		cur.Page = page
+		cur.Kind = kind
+		cur.ID = id
+		cur.Title = strings.TrimSpace(title)
+		cur.Chrome = boolPtr(chrome)
+		cur.Fullscreen = fullscreen
+		cur.Width = width
+		cur.Height = height
+		cur.Open = true
+		cfg.Windows.PluginPages[key] = cur
+	})
 	s.emitPanel("plugin:"+key, true)
 	return bounds
 }
@@ -729,6 +1026,12 @@ func (s *WindowService) HidePluginPage(pluginID, page, kind, id string) {
 	if win != nil {
 		win.Hide()
 	}
+	s.persistState(func(cfg *settings.Config) {
+		if st, ok := cfg.Windows.PluginPages[key]; ok {
+			st.Open = false
+			cfg.Windows.PluginPages[key] = st
+		}
+	})
 	s.emitPanel("plugin:"+key, false)
 }
 
@@ -740,6 +1043,7 @@ func (s *WindowService) ClosePluginPage(pluginID, page, kind, id string) {
 	delete(s.pluginPages, key)
 	delete(s.pluginPageDefault, key)
 	s.mu.Unlock()
+	s.stopGeometryTimer("plugin-page:" + key)
 	if win != nil {
 		win.Close()
 		// 记录 146：Wayland beta.34 Close() 仅异步 emit WindowClosing，偶发不真正销毁窗口
@@ -748,6 +1052,13 @@ func (s *WindowService) ClosePluginPage(pluginID, page, kind, id string) {
 		// isDestroyed 早退无副作用。select/edit/pin 等子页同受益。
 		win.Hide()
 	}
+	// 保留几何与元数据（Open=false 不自动恢复），下次同键打开仍落在上次位置。
+	s.persistState(func(cfg *settings.Config) {
+		if st, ok := cfg.Windows.PluginPages[key]; ok {
+			st.Open = false
+			cfg.Windows.PluginPages[key] = st
+		}
+	})
 	s.emitPanel("plugin:"+key, false)
 }
 
@@ -787,8 +1098,28 @@ func (s *WindowService) SetPluginPageSize(pluginID, page, kind, id string, width
 
 // ShowPluginSettings 打开单个插件的独立设置窗口（懒创建，每个插件一个）。
 func (s *WindowService) ShowPluginSettings(id, title string) {
+	s.showPluginSettings(id, title, true)
+}
+
+func (s *WindowService) showPluginSettings(id, title string, focus bool) {
 	if id == "" || s.app == nil {
 		return
+	}
+	settings.RLock()
+	st := settings.PluginWindowState{}
+	if s.cfg != nil {
+		if saved, ok := s.cfg.Windows.PluginSettings[id]; ok {
+			st = saved
+		}
+	}
+	settings.RUnlock()
+	width, height := panelSize(st.WindowConfig, 420, 560)
+	winTitle := strings.TrimSpace(title)
+	if winTitle == "" {
+		winTitle = strings.TrimSpace(st.Title)
+	}
+	if winTitle == "" {
+		winTitle = id
 	}
 	s.mu.Lock()
 	if s.pluginSettings == nil {
@@ -796,29 +1127,46 @@ func (s *WindowService) ShowPluginSettings(id, title string) {
 	}
 	win := s.pluginSettings[id]
 	if win == nil {
-		winTitle := strings.TrimSpace(title)
-		if winTitle == "" {
-			winTitle = id
-		}
 		if s.pluginSettingsBase == nil {
 			s.pluginSettingsBase = map[string]string{}
 		}
 		s.pluginSettingsBase[id] = winTitle
-		win = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
+		opts := application.WebviewWindowOptions{
 			Name: "plugin-settings-" + id, Title: i18n.T("win.pluginSettings", winTitle),
-			Width: 420, Height: 560, MinWidth: 320, MinHeight: 360,
+			Width: width, Height: height, MinWidth: 320, MinHeight: 360,
 			Frameless: true, AlwaysOnTop: false, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
 			Mac:            s.macDefaults(),
 			URL:            "/?window=plugin-settings&plugin=" + url.QueryEscape(id),
-		})
+		}
+		applyWindowPosition(&opts, st.WindowConfig, false)
+		win = s.app.Window.NewWithOptions(opts)
 		s.pluginSettings[id] = win
+		key := "plugin-settings:" + id
+		apply := pluginSettingsApply(id)
+		fire := func(*application.WindowEvent) { s.scheduleGeometrySave(key, win, apply) }
+		win.OnWindowEvent(events.Common.WindowDidMove, fire)
+		win.OnWindowEvent(events.Common.WindowDidResize, fire)
 	}
 	s.mu.Unlock()
 
 	win.Show()
-	win.Focus()
+	if focus {
+		win.Focus()
+	}
+	s.persistState(func(cfg *settings.Config) {
+		if cfg.Windows.PluginSettings == nil {
+			cfg.Windows.PluginSettings = map[string]settings.PluginWindowState{}
+		}
+		cur := cfg.Windows.PluginSettings[id]
+		cur.PluginID = id
+		cur.Title = winTitle
+		cur.Width = width
+		cur.Height = height
+		cur.Open = true
+		cfg.Windows.PluginSettings[id] = cur
+	})
 }
 
 // RefreshPluginSettingsTitle 语言切换时更新已打开插件设置窗的标题基底（插件名双语跟随）。
@@ -835,6 +1183,12 @@ func (s *WindowService) RefreshPluginSettingsTitle(id, name string) {
 	s.mu.Unlock()
 	if w != nil {
 		w.SetTitle(i18n.T("win.pluginSettings", name))
+		s.persistState(func(cfg *settings.Config) {
+			if st, ok := cfg.Windows.PluginSettings[id]; ok {
+				st.Title = name
+				cfg.Windows.PluginSettings[id] = st
+			}
+		})
 	}
 }
 
@@ -845,6 +1199,12 @@ func (s *WindowService) HidePluginSettings(id string) {
 	if win != nil {
 		win.Hide()
 	}
+	s.persistState(func(cfg *settings.Config) {
+		if st, ok := cfg.Windows.PluginSettings[id]; ok {
+			st.Open = false
+			cfg.Windows.PluginSettings[id] = st
+		}
+	})
 }
 
 // ShowPalette 打开命令面板（鼠标所在屏幕居中）。
@@ -866,6 +1226,7 @@ func (s *WindowService) ShowPalette() {
 			}
 		})
 	}
+	s.setPanelOpen("palette", true)
 	s.emitPanel("palette", true)
 }
 
@@ -874,6 +1235,7 @@ func (s *WindowService) HidePalette() {
 	if w := s.panelWin("palette"); w != nil {
 		w.Hide()
 	}
+	s.setPanelOpen("palette", false)
 	s.emitPanel("palette", false)
 }
 
@@ -896,6 +1258,7 @@ func (s *WindowService) schedulePaletteAutoHide(w *application.WebviewWindow) {
 		if w.IsVisible() {
 			log.Printf("palette auto-hide (grace expired)")
 			w.Hide()
+			s.setPanelOpen("palette", false)
 			s.emitPanel("palette", false)
 		}
 	})
@@ -966,6 +1329,7 @@ func (s *WindowService) showPanel(w *application.WebviewWindow, name string) {
 	}
 	w.Show()
 	w.Focus()
+	s.setPanelOpen(name, true)
 	s.emitPanel(name, true)
 }
 
@@ -1006,4 +1370,239 @@ func (s *WindowService) placeNearCursor(w *application.WebviewWindow) {
 		}
 	}
 	w.SetPosition(x, y)
+}
+
+// winSnapshot 退出快照时读取到的单个窗口几何与可见性。
+type winSnapshot struct {
+	x, y, w, h int
+	visible    bool
+	ok         bool
+}
+
+func readWinSnapshot(win *application.WebviewWindow) winSnapshot {
+	if win == nil {
+		return winSnapshot{}
+	}
+	visible := win.IsVisible()
+	x, y := win.Position()
+	w, h := win.Size()
+	if w <= 0 || h <= 0 {
+		return winSnapshot{visible: visible}
+	}
+	return winSnapshot{x: x, y: y, w: w, h: h, visible: visible, ok: true}
+}
+
+// applyWinSnapshot 将快照写入持久化状态。未显示窗口读不到真实坐标时保留已有记录。
+func applyWinSnapshot(st *settings.WindowConfig, g winSnapshot) {
+	if st == nil {
+		return
+	}
+	st.Open = g.visible
+	if !g.ok {
+		return
+	}
+	if !g.visible && g.x == 0 && g.y == 0 && (!st.Positioned || st.X != 0 || st.Y != 0) {
+		return
+	}
+	st.X, st.Y = g.x, g.y
+	st.Width, st.Height = g.w, g.h
+	st.Positioned = true
+}
+
+// Snapshot 退出前刷新所有已创建窗口的位置、尺寸与开启状态并落盘（记录 177）。
+// 由 app.OnShutdown 在主线程调用，早于窗口销毁。
+func (s *WindowService) Snapshot() {
+	if s.cfg == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		return
+	}
+	s.closing = true
+	for k, t := range s.geomTimers {
+		if t != nil {
+			t.Stop()
+		}
+		delete(s.geomTimers, k)
+	}
+	if s.paletteHideTimer != nil {
+		s.paletteHideTimer.Stop()
+		s.paletteHideTimer = nil
+	}
+	mainWin := s.win
+	panels := map[string]*application.WebviewWindow{
+		"settings":  s.settingsWin,
+		"plugins":   s.pluginsWin,
+		"skills":    s.skillsWin,
+		"chat":      s.chatWin,
+		"translate": s.translateWin,
+		"palette":   s.paletteWin,
+	}
+	pluginPanels := make(map[string]*application.WebviewWindow, len(s.pluginPanels))
+	for id, w := range s.pluginPanels {
+		pluginPanels[id] = w
+	}
+	pluginPages := make(map[string]*application.WebviewWindow, len(s.pluginPages))
+	for key, w := range s.pluginPages {
+		pluginPages[key] = w
+	}
+	pluginSettings := make(map[string]*application.WebviewWindow, len(s.pluginSettings))
+	for id, w := range s.pluginSettings {
+		pluginSettings[id] = w
+	}
+	s.mu.Unlock()
+
+	mainSnap := readWinSnapshot(mainWin)
+	panelSnaps := make(map[string]winSnapshot, len(panels))
+	for name, w := range panels {
+		if w != nil {
+			panelSnaps[name] = readWinSnapshot(w)
+		}
+	}
+	pluginPanelSnaps := make(map[string]winSnapshot, len(pluginPanels))
+	for id, w := range pluginPanels {
+		if w != nil {
+			pluginPanelSnaps[id] = readWinSnapshot(w)
+		}
+	}
+	pluginPageSnaps := make(map[string]winSnapshot, len(pluginPages))
+	for key, w := range pluginPages {
+		if w != nil {
+			pluginPageSnaps[key] = readWinSnapshot(w)
+		}
+	}
+	pluginSettingSnaps := make(map[string]winSnapshot, len(pluginSettings))
+	for id, w := range pluginSettings {
+		if w != nil {
+			pluginSettingSnaps[id] = readWinSnapshot(w)
+		}
+	}
+
+	settings.Lock()
+	if mainWin != nil {
+		applyWinSnapshot(&s.cfg.Window, mainSnap)
+	}
+	for name, snap := range panelSnaps {
+		applyWinSnapshot(panelState(s.cfg, name), snap)
+	}
+	for id, snap := range pluginPanelSnaps {
+		if st, ok := s.cfg.Windows.PluginPanels[id]; ok {
+			applyWinSnapshot(&st.WindowConfig, snap)
+			s.cfg.Windows.PluginPanels[id] = st
+		}
+	}
+	for key, snap := range pluginPageSnaps {
+		if st, ok := s.cfg.Windows.PluginPages[key]; ok {
+			applyWinSnapshot(&st.WindowConfig, snap)
+			s.cfg.Windows.PluginPages[key] = st
+		}
+	}
+	for id, snap := range pluginSettingSnaps {
+		if st, ok := s.cfg.Windows.PluginSettings[id]; ok {
+			applyWinSnapshot(&st.WindowConfig, snap)
+			s.cfg.Windows.PluginSettings[id] = st
+		}
+	}
+	settings.Unlock()
+	if s.save != nil {
+		s.save()
+	}
+	log.Printf("window snapshot saved mainVisible=%v panels=%d pluginPanels=%d pluginPages=%d pluginSettings=%d",
+		mainSnap.visible, len(panelSnaps), len(pluginPanelSnaps), len(pluginPageSnaps), len(pluginSettingSnaps))
+}
+
+// RestoreWindows 启动后按上次退出状态恢复各面板与插件窗口（记录 177）。
+// 恢复时按保存的位置/尺寸落位，不应用 openAtCursor/中心定位等临时定位策略。
+func (s *WindowService) RestoreWindows() {
+	if s.cfg == nil || s.app == nil {
+		return
+	}
+	s.mu.Lock()
+	closing := s.closing
+	s.mu.Unlock()
+	if closing {
+		return
+	}
+
+	type panelSpec struct {
+		name string
+		open bool
+		emit bool
+	}
+	settings.RLock()
+	specs := []panelSpec{
+		{"settings", s.cfg.Windows.Settings.Open, false},
+		{"plugins", s.cfg.Windows.Plugins.Open, false},
+		{"skills", s.cfg.Windows.Skills.Open, false},
+		{"chat", s.cfg.ChatWindow.Open, true},
+		{"translate", s.cfg.Windows.Translate.Open, true},
+		{"palette", s.cfg.Windows.Palette.Open, true},
+	}
+	type pluginPanelSpec struct {
+		id, title     string
+		width, height int
+	}
+	var panelList []pluginPanelSpec
+	for id, st := range s.cfg.Windows.PluginPanels {
+		if st.Open {
+			panelList = append(panelList, pluginPanelSpec{id, st.Title, st.Width, st.Height})
+		}
+	}
+	type pluginPageSpec struct {
+		pluginID, page, kind, id, title string
+		width, height                   int
+		chrome, fullscreen              bool
+	}
+	var pageList []pluginPageSpec
+	for _, st := range s.cfg.Windows.PluginPages {
+		if !st.Open || st.PluginID == "" || st.Page == "" {
+			continue
+		}
+		chrome := true
+		if st.Chrome != nil {
+			chrome = *st.Chrome
+		}
+		pageList = append(pageList, pluginPageSpec{st.PluginID, st.Page, st.Kind, st.ID, st.Title, st.Width, st.Height, chrome, st.Fullscreen})
+	}
+	type pluginSettingsSpec struct {
+		id, title string
+	}
+	var settingList []pluginSettingsSpec
+	for id, st := range s.cfg.Windows.PluginSettings {
+		if st.Open {
+			title := st.Title
+			if title == "" {
+				title = st.PluginID
+			}
+			settingList = append(settingList, pluginSettingsSpec{id, title})
+		}
+	}
+	settings.RUnlock()
+
+	for _, sp := range specs {
+		if !sp.open {
+			continue
+		}
+		w := s.ensureWindow(sp.name)
+		if w == nil {
+			continue
+		}
+		w.Show()
+		s.setPanelOpen(sp.name, true)
+		if sp.emit {
+			s.emitPanel(sp.name, true)
+		}
+		log.Printf("window restore %s", sp.name)
+	}
+	for _, p := range panelList {
+		s.showPluginPanel(p.id, p.title, p.width, p.height, false)
+	}
+	for _, p := range pageList {
+		s.showPluginPage(p.pluginID, p.page, p.kind, p.id, p.title, p.width, p.height, p.chrome, p.fullscreen, true)
+	}
+	for _, p := range settingList {
+		s.showPluginSettings(p.id, p.title, false)
+	}
 }
