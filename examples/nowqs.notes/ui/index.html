@@ -318,10 +318,10 @@ function md(src) {
 }
 
 // ---------- 状态与路由 ----------
-let board = { notes: [], todos: [], reminders: [], prefs: { panelTopmost: true, opacity: {}, size: {} } }
+let board = { notes: [], todos: [], reminders: [], prefs: { panelTopmost: false, opacity: {}, size: {} } }
 let route = { page: 'list', kind: '', id: '' }
 let booted = false
-let pinned = true // 编辑/视图窗口自身置顶（不持久化）
+let pinned = false // 编辑/视图窗口自身置顶（不持久化）
 const $ = (id) => document.getElementById(id)
 function showErr(e) {
   const el = $('err')
@@ -371,7 +371,7 @@ async function saveSize(w, h) {
 async function refresh() {
   try {
     board = JSON.parse(await invoke('board'))
-    if (!board.prefs) board.prefs = { panelTopmost: true }
+    if (!board.prefs) board.prefs = { panelTopmost: false }
     renderNotes(); renderTodos(); renderReminds()
     if (route.page === 'view') renderView()
     if (route.page === 'list') postPin(!!board.prefs.panelTopmost)

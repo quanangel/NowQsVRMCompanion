@@ -98,12 +98,12 @@ export interface UISettings {
     "openAtCursor": boolean;
 
     /**
-     * 对话窗口置顶（默认 true，保持旧行为）
+     * 对话窗口置顶（默认 false）
      */
     "chatAlwaysOnTop": boolean;
 
     /**
-     * 主窗口置顶（默认 true，保持旧行为）
+     * 主窗口置顶（默认 false）
      */
     "mainAlwaysOnTop": boolean;
 

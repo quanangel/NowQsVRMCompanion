@@ -453,10 +453,10 @@ window.addEventListener('message', (e) => {
 post({ type: 'ready' })
 
 // ---------- 状态与路由 ----------
-let board = { shots: [], recordings: [], recording: null, prefs: { panelTopmost: true, autoPin: true, recSource: 'system', opacity: {}, size: {}, zoom: {} } }
+let board = { shots: [], recordings: [], recording: null, prefs: { panelTopmost: false, autoPin: true, recSource: 'system', opacity: {}, size: {}, zoom: {} } }
 let route = { page: 'list', kind: '', id: '' }
 let booted = false
-let pinned = true // 贴图窗自身置顶（不持久化）
+let pinned = false // 贴图窗自身置顶（不持久化）
 const $ = (id) => document.getElementById(id)
 // 与 plugin.js 保持一致的窗口边框估算
 const CHROME_W = 48
@@ -540,7 +540,7 @@ async function refresh() {
     const changed = json !== lastBoardJson
     lastBoardJson = json
     board = JSON.parse(json)
-    if (!board.prefs) board.prefs = { panelTopmost: true, autoPin: true }
+    if (!board.prefs) board.prefs = { panelTopmost: false, autoPin: true }
     if (changed) {
       renderShots()
       renderRecs()

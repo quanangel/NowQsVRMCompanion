@@ -85,7 +85,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		target = &s.settingsWin
 		opts = application.WebviewWindowOptions{
 			Name: "settings", Title: i18n.T("win.settings"),
-			Width: 420, Height: 620, Frameless: true, AlwaysOnTop: true,
+			Width: 420, Height: 620, Frameless: true, AlwaysOnTop: false,
 			DisableResize: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
@@ -97,7 +97,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		opts = application.WebviewWindowOptions{
 			Name: "plugins", Title: i18n.T("win.plugins"),
 			Width: 460, Height: 640, MinWidth: 360, MinHeight: 400,
-			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			Frameless: true, AlwaysOnTop: false, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
 			Mac:            s.macDefaults(),
@@ -108,7 +108,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		opts = application.WebviewWindowOptions{
 			Name: "skills", Title: i18n.T("win.skills"),
 			Width: 460, Height: 640, MinWidth: 360, MinHeight: 400,
-			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			Frameless: true, AlwaysOnTop: false, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
 			Mac:            s.macDefaults(),
@@ -139,7 +139,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		opts = application.WebviewWindowOptions{
 			Name: "translate", Title: i18n.T("win.translate"),
 			Width: 440, Height: 480, MinWidth: 320, MinHeight: 300,
-			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			Frameless: true, AlwaysOnTop: false, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
 			Mac:            s.macDefaults(),
@@ -150,7 +150,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		opts = application.WebviewWindowOptions{
 			Name: "palette", Title: i18n.T("win.palette"),
 			Width: 520, Height: 420,
-			Frameless: true, AlwaysOnTop: true, DisableResize: true, DefaultContextMenuDisabled: true, Hidden: true,
+			Frameless: true, AlwaysOnTop: false, DisableResize: true, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
 			Mac:            s.macDefaults(),
@@ -533,7 +533,7 @@ func (s *WindowService) ShowPluginPanel(pluginID, title string, width, height in
 		win = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
 			Name: "plugin-" + pluginID, Title: title,
 			Width: width, Height: height, MinWidth: 260, MinHeight: 260,
-			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			Frameless: true, AlwaysOnTop: false, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
 			Mac:            s.macDefaults(),
@@ -675,7 +675,7 @@ func (s *WindowService) ShowPluginPage(pluginID, page, kind, id, title string, w
 		opts := application.WebviewWindowOptions{
 			Name: "pluginpage-" + pluginID + "-" + page + "-" + kind + "-" + id, Title: winTitle,
 			Width: width, Height: height, MinWidth: 260, MinHeight: 260,
-			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			Frameless: true, AlwaysOnTop: false, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
 			Mac:            s.macDefaults(),
@@ -807,7 +807,7 @@ func (s *WindowService) ShowPluginSettings(id, title string) {
 		win = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
 			Name: "plugin-settings-" + id, Title: i18n.T("win.pluginSettings", winTitle),
 			Width: 420, Height: 560, MinWidth: 320, MinHeight: 360,
-			Frameless: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true, Hidden: true,
+			Frameless: true, AlwaysOnTop: false, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),
 			Mac:            s.macDefaults(),

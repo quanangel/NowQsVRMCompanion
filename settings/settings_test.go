@@ -68,11 +68,11 @@ func TestPersonaNormalize(t *testing.T) {
 
 func TestUIChatTopmostAndChatWindowDefaults(t *testing.T) {
 	cfg := Default()
-	if !cfg.UI.ChatAlwaysOnTop {
-		t.Fatal("chat window should default to always-on-top")
+	if cfg.UI.ChatAlwaysOnTop {
+		t.Fatal("chat window should default to not always-on-top")
 	}
-	if !cfg.UI.MainAlwaysOnTop || cfg.UI.ClickThrough {
-		t.Fatalf("main window should default to always-on-top without click-through: %+v", cfg.UI)
+	if cfg.UI.MainAlwaysOnTop || cfg.UI.ClickThrough {
+		t.Fatalf("main window should default to not always-on-top without click-through: %+v", cfg.UI)
 	}
 	if cfg.ChatWindow.Width != 0 || cfg.ChatWindow.Height != 0 {
 		t.Fatalf("chat geometry should default to zero (unsaved): %+v", cfg.ChatWindow)
@@ -81,8 +81,16 @@ func TestUIChatTopmostAndChatWindowDefaults(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"ui":{"openAtCursor":false}}`), cfg); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if !cfg.UI.ChatAlwaysOnTop || !cfg.UI.MainAlwaysOnTop || cfg.UI.OpenAtCursor || cfg.UI.ClickThrough {
+	if cfg.UI.ChatAlwaysOnTop || cfg.UI.MainAlwaysOnTop || cfg.UI.OpenAtCursor || cfg.UI.ClickThrough {
 		t.Fatalf("legacy ui merge failed: %+v", cfg.UI)
+	}
+	// 显式置顶仍需保留，不被默认值覆盖。
+	cfg = Default()
+	if err := json.Unmarshal([]byte(`{"ui":{"chatAlwaysOnTop":true,"mainAlwaysOnTop":true}}`), cfg); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if !cfg.UI.ChatAlwaysOnTop || !cfg.UI.MainAlwaysOnTop {
+		t.Fatalf("explicit topmost flags should be preserved: %+v", cfg.UI)
 	}
 }
 

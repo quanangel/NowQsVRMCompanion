@@ -43,7 +43,7 @@ const MAX_RECORDINGS = 20
 const MAX_REC_MS = 10 * 60 * 1000 // 单次录屏上限 10 分钟，防失控大文件
 
 let config = {}
-let state = { seq: 1, vseq: 1, shots: [], recordings: [], prefs: { panelTopmost: true, autoPin: true, recSource: 'system', autoAction: 'none', camDevice: '', vbOn: false, vbKey: '#00FF00', vbTol: 0.3, vbBg: '#20243c', cursorHint: false, keyHint: false, opacity: {}, size: {}, zoom: {} } }
+let state = { seq: 1, vseq: 1, shots: [], recordings: [], prefs: { panelTopmost: false, autoPin: true, recSource: 'system', autoAction: 'none', camDevice: '', vbOn: false, vbKey: '#00FF00', vbTol: 0.3, vbBg: '#20243c', cursorHint: false, keyHint: false, opacity: {}, size: {}, zoom: {} } }
 let outSeq = 1
 let busy = false
 const activeChildren = new Set() // 并发 runExe 子进程集合：退出只删自身，shutdown 全杀，免单槽互覆漏杀孤儿
@@ -62,7 +62,7 @@ function load() {
       vseq: Number(s.vseq) || 1,
       shots: Array.isArray(s.shots) ? s.shots : [],
       recordings: Array.isArray(s.recordings) ? s.recordings : [],
-      prefs: { panelTopmost: true, autoPin: true, recSource: 'system', autoAction: 'none', opacity: {}, size: {}, zoom: {}, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
+      prefs: { panelTopmost: false, autoPin: true, recSource: 'system', autoAction: 'none', opacity: {}, size: {}, zoom: {}, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
     }
   } catch { /* 首次运行 */ }
 }

@@ -21,7 +21,7 @@ let config = {}
 // i18n（中/英）：language 由 initialize 下发，ui.language-changed 事件活刷新
 let LANG = 'zh'
 const m = (zh, en) => (LANG === 'en' ? en : zh)
-let state = { seq: 1, notes: [], todos: [], reminders: [], prefs: { panelTopmost: true, opacity: {}, size: {} } }
+let state = { seq: 1, notes: [], todos: [], reminders: [], prefs: { panelTopmost: false, opacity: {}, size: {} } }
 let outSeq = 1
 let timer = null
 
@@ -38,7 +38,7 @@ function load() {
       notes: Array.isArray(s.notes) ? s.notes : [],
       todos: Array.isArray(s.todos) ? s.todos : [],
       reminders: Array.isArray(s.reminders) ? s.reminders : [],
-      prefs: { panelTopmost: true, opacity: {}, size: {}, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
+      prefs: { panelTopmost: false, opacity: {}, size: {}, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
     }
   } catch { /* 首次运行 */ }
 }
