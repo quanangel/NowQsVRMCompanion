@@ -391,7 +391,6 @@ export default {
       empty: '市场暂时没有可用插件（检查市场源或网络后刷新）。',
       noMatch: '没有符合筛选条件的插件。',
       install: '安装',
-      reinstall: '重新安装',
       installing: '安装中…',
       update: '更新',
       updating: '更新中…',

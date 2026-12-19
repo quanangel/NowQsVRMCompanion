@@ -442,19 +442,12 @@ onBeforeUnmount(() => {
             {{ marketBusyId === marketKey(p) ? t('plugins.market.updating') : t('plugins.market.update') }}
           </button>
           <button
-            v-else-if="p.compatible"
-            class="mini-btn"
-            :class="{ primary: !p.installed }"
+            v-else-if="p.compatible && !p.installed"
+            class="mini-btn primary"
             :disabled="!!marketBusyId"
             @click="installMarket(p)"
           >
-            {{
-              marketBusyId === marketKey(p)
-                ? t('plugins.market.installing')
-                : p.installed
-                  ? t('plugins.market.reinstall')
-                  : t('plugins.market.install')
-            }}
+            {{ marketBusyId === marketKey(p) ? t('plugins.market.installing') : t('plugins.market.install') }}
           </button>
           <button class="mini-btn" @click="expandedMarketId = expandedMarketId === marketKey(p) ? '' : marketKey(p)">
             {{ expandedMarketId === marketKey(p) ? t('plugins.market.hideDetails') : t('plugins.market.details') }}

@@ -15,7 +15,7 @@ async function close() {
 </script>
 
 <template>
-  <div class="settings-window">
+  <div class="settings-window plugins-window">
     <div class="settings">
       <div class="settings-header" :title="t('settings.dragHint')">
         <span class="chat-title">{{ t('plugins.title') }}</span>

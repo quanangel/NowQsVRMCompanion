@@ -391,7 +391,6 @@ export default {
       empty: 'No plugins available (check sources/network and refresh).',
       noMatch: 'No plugins match the filters.',
       install: 'Install',
-      reinstall: 'Reinstall',
       installing: 'Installing…',
       update: 'Update',
       updating: 'Updating…',

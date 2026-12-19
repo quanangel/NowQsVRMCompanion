@@ -2085,7 +2085,7 @@ select option {
   align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .market-card-title {
@@ -2093,6 +2093,7 @@ select option {
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
+  flex: 1;
   min-width: 0;
 }
 
@@ -2104,7 +2105,8 @@ select option {
 .market-card-actions {
   display: flex;
   gap: 5px;
-  flex-wrap: wrap;
+  flex: none;
+  flex-wrap: nowrap;
 }
 
 .market-badge {
@@ -3028,6 +3030,12 @@ html[data-theme="light"] .settings {
   border-radius: 18px;
   backdrop-filter: blur(20px);
   box-shadow: 0 16px 40px rgba(70, 80, 160, 0.25);
+}
+
+/* 插件管理窗口不要外圈阴影（窗口四周 10px 透明边距内会露出阴影环） */
+.plugins-window .settings,
+html[data-theme="light"] .plugins-window .settings {
+  box-shadow: none;
 }
 
 html[data-theme="light"] .settings-note {
