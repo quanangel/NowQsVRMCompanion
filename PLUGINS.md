@@ -181,6 +181,7 @@ Linux 已移植截屏、标注、OCR、翻译与录屏核心链；Windows 专属
 - `title` 支持双语，语言切换时面板窗口标题活刷新；插件 UI 经桥 `title` 消息自设的标题（如子页面）由插件在语言切换时自行重发
 - 面板以**沙箱 iframe**（`sandbox="allow-scripts allow-forms"`）承载，通过 `postMessage` 桥与宿主通信
 - **单文件 HTML**：暂不支持相对资源引用（CSS/JS 需内联或用 data URL）
+- **主题与多语言适配**：面板应监听 `init`（带 `theme`/`language`）以及 `theme`/`language` 消息并活刷新；浅色主题背景保持透明（透出宿主玻璃底），深色用 `body[data-theme="dark"]` 覆写为 `#0e111a`；切语言后除静态文案外，已渲染的动态内容也应按当前语言重渲染。参考范式见插件仓库 `plugin-template/ui/index.html`（含 focus/disabled/滚动条/浅深主题样式）
 
 ### 配置项
 
@@ -267,7 +268,7 @@ manifest 可用 `contributes.shortcuts` 声明多个动作，各自独立绑定�
 - **清单文案双语（v0.104）**：`name`/`description`/命令 `usage`/`description`/快捷键名/工具栏 `label`/`title`/面板标题/配置 `label`/`description` 支持 `{"zh":…,"en":…}` 对象（兼容纯字符串），宿主按界面语言解析并**活刷新**（见 §3「双语文案」）
 - **initialize 下发 `params.language`**（`zh`/`en`）：插件启动时据此选择自身文案词典
 - **`ui.language-changed` 事件**：语言切换时广播给所有运行中插件（payload `{"language":…}`），无需订阅即可收到；keepAlive 插件据此活刷新
-- **面板桥**：`init` 消息带 `language` 字段；语言/主题变化时宿主另发 `{"vrc":true,"type":"language","language":…}` / `{"vrc":true,"type":"theme","theme":…}`（见 §5）
+- **面板桥**：`init` 消息带 `theme`/`language` 字段；语言/主题变化时宿主另发 `{"vrc":true,"type":"language","language":…}` / `{"vrc":true,"type":"theme","theme":…}`（见 §5）；插件 UI 应监听这些消息并活刷新（静态文案 + 动态输出；浅色透明底、深色 `body[data-theme="dark"]`）
 - **插件运行时文案自维护**：命令回复/气泡/UI 动态内容由插件自维护 zh/en 词典并按 `language` 切换（范式：`let LANG='zh'; const m=(zh,en)=>…`，见插件仓库 `plugin-template`）；用户内容（便签正文等）为数据不译
 - 宿主侧错误/气泡/托盘/窗口标题已双语（共享 `i18n` 包），插件无需处理
 
