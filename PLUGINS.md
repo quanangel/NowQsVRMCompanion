@@ -60,7 +60,7 @@ rl.on('line', (line) => {
 
 打开应用 → 设置 → 插件 → 刷新，即可看到「我的第一个插件」。在对话中输入 `/hello 小伴` 或按 `Ctrl+Shift+Space` 搜索「hello」执行。
 
-> 名称/描述等文案字段支持中/英双语对象（兼容上面的纯字符串写法），见 §3「双语文案」；完整脚手架见独立插件仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/quanangel/vrm-companion-plugin) 的 `plugin-template/`。
+> 名称/描述等文案字段支持中/英双语对象（兼容上面的纯字符串写法），见 §3「双语文案」；完整脚手架见独立插件仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git) 的 `plugin-template/`。
 
 ---
 
@@ -77,7 +77,7 @@ rl.on('line', (line) => {
 - `<id>` 必须与 manifest 的 `id` 一致，仅允许 `[A-Za-z0-9._-]`
 - `entry.command` 可以是任意可执行文件路径（相对插件目录）或系统命令（如 `node`/`python`）
 - `entry.args` 是传给命令的参数
-- **运行时须已安装且在 PATH 中**：示例插件均为 Node.js sidecar（`entry.command=node`），未装 Node.js 时调用会报「找不到命令 node…」并附安装指引（Ubuntu/Debian：`sudo apt install nodejs`；deb 包已 recommends nodejs，apt 默认随装）。示例插件位于独立仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/quanangel/vrm-companion-plugin)，主程序不再内置或自动播种，需手动复制到插件目录或 zip 安装后启用
+- **运行时须已安装且在 PATH 中**：示例插件均为 Node.js sidecar（`entry.command=node`），未装 Node.js 时调用会报「找不到命令 node…」并附安装指引（Ubuntu/Debian：`sudo apt install nodejs`；deb 包已 recommends nodejs，apt 默认随装）。示例插件位于独立仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git)，主程序不再内置或自动播种，需手动复制到插件目录或 zip 安装后启用
 - **跨平台路径**：Linux 下插件目录为 `~/.config/NowQsVRMCompanion/plugins/`；macOS 下为 `~/Library/Application Support/NowQsVRMCompanion/plugins/`（下文 `%APPDATA%\NowQsVRMCompanion\` 路径同理）
 
 ### 宿主实现（贡献者）
@@ -392,13 +392,13 @@ parent.postMessage({ vrc: true, type: 'close' }, '*')
 
 **插件管理 → 插件市场** 会从市场源索引拉取插件列表，支持搜索、来源筛选、仅显示兼容插件、查看详情、一键安装/更新，并在「已安装」页提供检查更新、更新与卸载。
 
-- 默认官方源：`http://git.nowqs.top/NowQs/vrm-companion-plugin`（索引 `market/index.json`，仓库归档 `archive/main.zip`）。
+- 默认官方源：`http://git.nowqs.top/NowQs/vrm-companion-plugin.git`（索引 `market/index.json`，仓库归档 `archive/main.zip`）。
 - **市场源管理**（市场页右上按钮）：可新增、编辑、启用/停用或删除市场源，支持自定义显示名称，并可一键恢复默认源；同时可开启「打开市场时自动检查更新」。
 - 仅接受 `http`/`https` 索引 URL；每个源独立缓存（ETag 条件请求 + 上次成功结果），网络失败或离线时回退缓存并提示。
 - 多源出现同一插件 ID 时：版本号高者优先；版本相同官方源优先，其次按来源顺序靠前优先。
 - 安装/更新按 `sourceId + pluginId` 定位 `download` zip：支持仓库归档（按 `subdir` 抽取插件目录）或根目录/单层子目录含 `manifest.json` 的单插件 zip；仍校验清单 ID、`apiVersion`、平台门禁、32MB 上限与 zip-slip。
 - 卸载会停止插件进程并删除 `plugins/<id>/` 程序文件，**默认保留**插件配置（启用状态/配置项/快捷键/工具栏设置）与 `plugin-data/<id>/` 用户数据。
-- 第三方市场源索引格式见独立插件仓库的 [`market/index.json`](http://git.nowqs.top/NowQs/vrm-companion-plugin/src/branch/main/market/index.json) 与 `README.md`（`schemaVersion: 1`，条目包含双语名称/描述、版本、平台、标签、命令/权限摘要、`ref`、`subdir`、`download`、`changelog`、`minAppVersion`）。添加第三方源前请确认其可信，安装时宿主仍会做完整校验。
+- 第三方市场源索引格式见独立插件仓库的 [`market/index.json`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/market/index.json) 与 `README.md`（`schemaVersion: 1`，条目包含双语名称/描述、版本、平台、标签、命令/权限摘要、`ref`、`subdir`、`download`、`changelog`、`minAppVersion`）。添加第三方源前请确认其可信，安装时宿主仍会做完整校验。
 
 ### 方式二：目录安装
 
@@ -458,7 +458,7 @@ parent.postMessage({ vrc: true, type: 'close' }, '*')
 
 ### Node.js：带命令 + 工具栏 + 面板 + 配置 + 事件
 
-参见独立插件仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin) 的 `demo.echo/`（命令 + 工具栏 + 面板 + 配置 + 事件的完整示例）与 `plugin-template/`（最小模板）。主程序不内置示例插件，可通过插件市场一键安装、手动复制到插件目录或 zip 安装后启用。
+参见独立插件仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git) 的 `demo.echo/`（命令 + 工具栏 + 面板 + 配置 + 事件的完整示例）与 `plugin-template/`（最小模板）。主程序不内置示例插件，可通过插件市场一键安装、手动复制到插件目录或 zip 安装后启用。
 
 核心逻辑：
 

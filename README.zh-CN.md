@@ -34,7 +34,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 - **中英双语界面**——前端、Go 宿主、托盘、插件宿主消息与插件清单全部中/英活刷新（默认跟随系统）；浅色/深色主题。
 - **插件生态**——进程外 sidecar，*任意语言* 编写，stdio 上 NDJSON JSON-RPC：命令、工具栏按钮、配置 schema（secret 加密落盘）、事件钩子、插件专属全局快捷键、LLM 工具、沙箱 UI 面板；清单双语；可选 `platforms` 平台门禁；zip 安装带 zip-slip 防护。见 [PLUGINS.md](PLUGINS.md)。
 - **技能**——纯文本 `SKILL.md` 剧本按需注入提示词；内置 `find-skills`、`image-prompt`、`web-search`、`notes-todo`。见 [SKILLS.md](SKILLS.md)。
-- **插件仓库**——示例插件位于配套仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/quanangel/vrm-companion-plugin)：截屏/贴图/离线识字/屏幕翻译/录屏+编辑器（`nowqs.screen`；Windows 全功能，Linux 已移植截屏/标注/OCR/翻译/录屏核心链，摄像头/光标击键提示/滚动截屏待移植，macOS 不支持）、Markdown 便签/待办/定时提醒（`nowqs.notes`）、最小回声演示（`demo.echo`）与 `plugin-template`。主程序不再内置或自动安装，需手动复制到用户插件目录（或通过 设置 → 插件 的 zip 安装）；示例为 Node.js sidecar，需先安装 Node.js（deb 包 recommends 声明，apt 默认随装）。
+- **插件仓库**——示例插件位于配套仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git)：截屏/贴图/离线识字/屏幕翻译/录屏+编辑器（`nowqs.screen`；Windows 全功能，Linux 已移植截屏/标注/OCR/翻译/录屏核心链，摄像头/光标击键提示/滚动截屏待移植，macOS 不支持）、Markdown 便签/待办/定时提醒（`nowqs.notes`）、最小回声演示（`demo.echo`）与 `plugin-template`。主程序不再内置或自动安装，需手动复制到用户插件目录（或通过 设置 → 插件 的 zip 安装）；示例为 Node.js sidecar，需先安装 Node.js（deb 包 recommends 声明，apt 默认随装）。
 - **多窗口与热键**——对话、设置、命令面板、翻译窗、剪贴板翻译、插件面板与管理窗，全部有全局热键直达。
 - **隐私设计**——API Key 加密落盘（Windows DPAPI；Linux/macOS 用 AES-256-GCM + 每用户 `0600` 密钥文件）；插件权限显式声明；录屏击键浮显覆盖层只读、绝不写盘。
 
@@ -161,14 +161,14 @@ CI 工作流（`.github/workflows/build.yml`）已备好三平台构建+测试�
 
 ## 🧩 插件与技能
 
-插件是宿主监管下的独立可执行程序（Go / Rust / Node / Python / …）：崩溃隔离、权限门禁、空闲回收（或 `keepAlive` 常驻），单行 JSON-RPC 上限 16 MB。从 [NowQsVRMCompanionPlugin](http://git.nowqs.top/quanangel/vrm-companion-plugin) 仓库的 [`plugin-template`](http://git.nowqs.top/quanangel/vrm-companion-plugin/src/branch/main/plugin-template) 起步，或阅读 [PLUGINS.md](PLUGINS.md) 完整指南。
+插件是宿主监管下的独立可执行程序（Go / Rust / Node / Python / …）：崩溃隔离、权限门禁、空闲回收（或 `keepAlive` 常驻），单行 JSON-RPC 上限 16 MB。从 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git) 仓库的 [`plugin-template`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/plugin-template) 起步，或阅读 [PLUGINS.md](PLUGINS.md) 完整指南。
 
 | 示例 | 展示内容 |
 |------|----------|
-| [`demo.echo`](http://git.nowqs.top/quanangel/vrm-companion-plugin/src/branch/main/demo.echo) | 命令、工具栏、配置、事件、工具、UI 面板 |
-| [`nowqs.notes`](http://git.nowqs.top/quanangel/vrm-companion-plugin/src/branch/main/nowqs.notes) | 便签/待办/提醒 + 完整面板 UI |
-| [`nowqs.screen`](http://git.nowqs.top/quanangel/vrm-companion-plugin/src/branch/main/nowqs.screen) | 截屏/贴图/识字/翻译/录屏 + 编辑器 |
-| [`plugin-template`](http://git.nowqs.top/quanangel/vrm-companion-plugin/src/branch/main/plugin-template) | 双语清单 + i18n 脚手架 |
+| [`demo.echo`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/demo.echo) | 命令、工具栏、配置、事件、工具、UI 面板 |
+| [`nowqs.notes`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/nowqs.notes) | 便签/待办/提醒 + 完整面板 UI |
+| [`nowqs.screen`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/nowqs.screen) | 截屏/贴图/识字/翻译/录屏 + 编辑器 |
+| [`plugin-template`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/plugin-template) | 双语清单 + i18n 脚手架 |
 | [`examples/skill-template`](examples/skill-template/) | 技能编写起点 |
 
 ## 🗂️ 项目结构
