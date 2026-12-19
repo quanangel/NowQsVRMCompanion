@@ -6,7 +6,7 @@
 
 <p align="center">
   支持 VRM 模型的桌面伴侣 Agent——Windows / Linux / macOS：<br/>
-  桌面宠物 + 本地/云端 LLM + 语音 + 插件/技能生态。
+  桌面宠物 + 本地/云端 LLM + 语音 + 插件/技能生态
 </p>
 
 <p align="center">
@@ -14,11 +14,11 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/版本-v0.107-blue" alt="版本" />
-  <img src="https://img.shields.io/badge/平台-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey" alt="平台" />
-  <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white" alt="Go" />
-  <img src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue" />
-  <img src="https://img.shields.io/badge/Wails-v3%20beta.34-red" alt="Wails" />
+  <img src="https://img.shields.io/badge/版本-v0.107-blue?style=flat-square" alt="版本" />
+  <img src="https://img.shields.io/badge/平台-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey?style=flat-square" alt="平台" />
+  <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
+  <img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue" />
+  <img src="https://img.shields.io/badge/Wails-v3%20beta.34-red?style=flat-square" alt="Wails" />
 </p>
 
 ---
@@ -27,30 +27,34 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 
 ## ✨ 功能特性
 
-- **3D VRM 形象**——透明无边框置顶窗口；拖拽摆放、点击穿透开关；待机呼吸/眨眼/打盹；视线跟随鼠标；模型输出的情绪标签驱动表情；说话时按音频共振峰估算元音口型；可选 `.vrma` 动作片段替换内置 nod/shake/wave/cheer。任意 `.vrm` 模型放入 models 目录即可使用。
-- **双通道 LLM**——[Ollama](https://ollama.com)（本地）与任意 OpenAI 兼容端点（云端），运行时可切换并支持回退；**「仅本地」隐私锁**把全部流量锁定在本地通道；流式回复；联网搜索增强；工具调用（插件命令可作为 LLM 工具暴露给模型）。
-- **对话**——多会话历史、Markdown 渲染、图片附件、人设、命令面板（`Ctrl+Shift+Space`）与 `/斜杠` 命令。
-- **语音**——TTS：系统语音（Windows SAPI / macOS `say` / Linux `espeak-ng`）、OpenAI 兼容或 VOICEVOX；ASR：Windows SAPI 或云端 Whisper（全平台）；全局语音输入热键。
-- **中英双语界面**——前端、Go 宿主、托盘、插件宿主消息与插件清单全部中/英活刷新（默认跟随系统）；浅色/深色主题。
-- **插件生态**——进程外 sidecar，*任意语言* 编写，stdio 上 NDJSON JSON-RPC：命令、工具栏按钮、配置 schema（secret 加密落盘）、事件钩子、插件专属全局快捷键、LLM 工具、沙箱 UI 面板；清单双语；可选 `platforms` 平台门禁；zip 安装带 zip-slip 防护。见 [PLUGINS.md](PLUGINS.md)。
-- **技能**——纯文本 `SKILL.md` 剧本按需注入提示词；内置 `find-skills`、`image-prompt`、`web-search`、`notes-todo`。见 [SKILLS.md](SKILLS.md)。
-- **插件仓库**——示例插件位于配套仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git)：截屏/贴图/离线识字/屏幕翻译/录屏+编辑器（`nowqs.screen`；Windows 全功能，Linux 已移植截屏/标注/OCR/翻译/录屏核心链，摄像头/光标击键提示/滚动截屏待移植，macOS 不支持）、Markdown 便签/待办/定时提醒（`nowqs.notes`）、最小回声演示（`demo.echo`）与 `plugin-template`。主程序不再内置或自动安装，需手动复制到用户插件目录（或通过 设置 → 插件 的 zip 安装）；示例为 Node.js sidecar，需先安装 Node.js（deb 包 recommends 声明，apt 默认随装）。
-- **多窗口与热键**——对话、设置、命令面板、翻译窗、剪贴板翻译、插件面板与管理窗，全部有全局热键直达。
-- **隐私设计**——API Key 加密落盘（Windows DPAPI；Linux/macOS 用 AES-256-GCM + 每用户 `0600` 密钥文件）；插件权限显式声明；录屏击键浮显覆盖层只读、绝不写盘。
+- **3D VRM 形象**——透明无边框置顶窗口，支持拖拽摆放与点击穿透开关；待机时会呼吸、眨眼、打盹，视线跟随鼠标；模型输出的情绪标签驱动表情，说话时按音频共振峰估算元音口型；还可选用 `.vrma` 动作片段替换内置的 nod/shake/wave/cheer；任意 `.vrm` 模型放入 `models` 目录即可使用。
+- **双通道 LLM**——[Ollama](https://ollama.com)（本地）与任意 OpenAI 兼容端点（云端），运行时可切换并支持自动回退；**「仅本地」隐私锁**把全部流量锁定在本地通道；支持流式回复、联网搜索增强与工具调用（插件命令可作为 LLM 工具暴露给模型）。
+- **对话**——多会话历史、Markdown 渲染、图片附件、人设、命令面板（`Ctrl+Shift+Space`）与 `/` 斜杠命令。
+- **语音**——TTS：系统语音（Windows SAPI / macOS `say` / Linux `espeak-ng`）、OpenAI 兼容或 VOICEVOX；ASR：Windows SAPI 或云端 Whisper（全平台）；支持全局语音输入热键。
+- **中英双语界面**——前端、Go 宿主、托盘、插件宿主消息与插件清单全部支持中/英实时切换（默认跟随系统）；提供浅色/深色主题。
+- **插件生态**——进程外 sidecar，可用任意语言编写，通过 stdio 上的 NDJSON JSON-RPC 通信；支持命令、工具栏按钮、配置 schema（secret 加密落盘）、事件钩子、插件专属全局快捷键、LLM 工具与沙箱 UI 面板；清单支持双语与可选 `platforms` 平台门禁；zip 安装带 zip-slip 防护。详见 [PLUGINS.md](PLUGINS.md)。
+- **技能**——纯文本 `SKILL.md` 剧本按需注入提示词；内置 `find-skills`、`image-prompt`、`web-search`、`notes-todo`。详见 [SKILLS.md](SKILLS.md)。
+- **插件仓库**——示例插件位于配套仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git)：`nowqs.screen`（截屏/贴图/离线识字/屏幕翻译/录屏 + 编辑器；Windows 全功能，Linux 已移植截屏/标注/OCR/翻译/录屏核心链路，摄像头/光标击键提示/滚动截屏待移植，macOS 不支持）、`nowqs.notes`（Markdown 便签/待办/定时提醒）、`demo.echo`（最小回声演示）与 `plugin-template`。主程序不再内置或自动安装，需手动复制到用户插件目录（或通过 设置 → 插件 的 zip 安装）；示例均为 Node.js sidecar，需先安装 Node.js（deb 包已通过 `recommends` 声明，apt 默认随装）。
+- **多窗口与热键**——对话、设置、命令面板、翻译窗口、剪贴板翻译、插件面板与管理窗口均支持全局热键直达。
+- **隐私设计**——API Key 加密落盘（Windows DPAPI；Linux/macOS 用 AES-256-GCM + 每用户 `0600` 密钥文件）；插件权限显式声明；录屏时的击键提示浮层只读显示，绝不写盘。
 
 ## 🚀 快速开始（从源码构建）
 
-前置条件（全平台）：[Go](https://go.dev) 1.26+、[Node.js](https://nodejs.org) 18+（npm）、[Wails v3 CLI](https://v3.wails.io)（beta.34）。打包任务通过 `wails3 task …` 运行（装了独立 [go-task](https://taskfile.dev) 也可直接用 `task`）。
+前置条件（全平台）：[Go](https://go.dev) 1.26+、[Node.js](https://nodejs.org) 18+（npm）、[Wails v3 CLI](https://v3.wails.io)（beta.34）。打包任务通过 `wails3 task …` 运行（已安装独立 [go-task](https://taskfile.dev) 时也可直接使用 `task`）。
 
 各平台额外依赖：
 
 - **Windows 10/11 x64**——WebView2 运行时（多数系统已预装）。
-- **Linux x64**——GTK4 + WebKitGTK 6.0 开发包（Debian/Ubuntu：`sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev`）；C 编译器（gcc/clang）。可选：`espeak-ng`（系统语音）、`wl-clipboard` / `xclip` / `xsel`（剪贴板读取）；`nowqs.screen` 插件另需 `ffmpeg`、`tesseract-ocr`（OCR）、`zenity`（另存对话框）等按需安装。
-  - **旧版 GTK3 + WebKit2GTK 4.0 系统**（如 Debian 10 buster armhf）：安装 `libgtk-3-dev libwebkit2gtk-4.0-dev libsoup2.4-dev`，用 `./scripts/build-linux-gtk3.sh` 构建（`-tags production,gtk3`）。脚本会生成临时 pkg-config 别名（`webkit2gtk-4.1` → `4.0`、`libsoup-3.0` → `2.4`），并仅修补本机 Wails beta.34 模块缓存以适配 WebKitGTK 2.38 API 与 32 位 ABI 差异（含从 `x-wails-body-b64` 请求头解码 RPC 请求体，配合 `frontend/src/wailsTransport.ts`，因为 WebKitGTK < 2.40 无法读取自定义协议 POST 体）；`go.mod` / `go.sum` 不变。前端固定 `three@0.137.0`（最后一个保留 WebGL1 骨骼矩阵 uniform 回退的版本），因此 3D 模型既能在仅支持 WebGL1 且无 `OES_texture_float` 的 WebKitGTK 2.38 上渲染，也兼容现代 WebGL2 WebView。X11 下窗口透明背景需要运行合成器（如 LXDE/Openbox 上安装 `xcompmgr` 并在 `~/.config/lxsession/LXDE/autostart` 添加 `@xcompmgr -n`）；没有合成器时 X 服务器会保持窗口不透明。
+- **Linux x64**——GTK4 + WebKitGTK 6.0 开发包（Debian/Ubuntu：`sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev`）及 C 编译器（gcc/clang）。可选依赖：`espeak-ng`（系统语音）、`wl-clipboard` / `xclip` / `xsel`（剪贴板读取）；`nowqs.screen` 插件另需 `ffmpeg`、`tesseract-ocr`（OCR）、`zenity`（另存对话框）等，按需安装。
+  - **旧版 GTK3 + WebKit2GTK 4.0 系统**（如 Debian 10 buster armhf）：
+    - 安装 `libgtk-3-dev libwebkit2gtk-4.0-dev libsoup2.4-dev`，使用 `./scripts/build-linux-gtk3.sh` 构建（`-tags production,gtk3`）。
+    - 脚本会生成临时 pkg-config 别名（`webkit2gtk-4.1` → `4.0`、`libsoup-3.0` → `2.4`），并仅修补本机 Wails beta.34 模块缓存，以适配 WebKitGTK 2.38 API 与 32 位 ABI 差异（含从 `x-wails-body-b64` 请求头解码 RPC 请求体，配合 `frontend/src/wailsTransport.ts`，因为 WebKitGTK < 2.40 无法读取自定义协议 POST 体）；`go.mod` / `go.sum` 不变。
+    - 前端固定 `three@0.137.0`（最后一个保留 WebGL1 骨骼矩阵 uniform 回退的版本），因此 3D 模型既能在仅支持 WebGL1 且无 `OES_texture_float` 的 WebKitGTK 2.38 上渲染，也兼容现代 WebGL2 WebView。
+    - X11 下窗口透明背景需要运行合成器（如 LXDE/Openbox 上安装 `xcompmgr`，并在 `~/.config/lxsession/LXDE/autostart` 中添加 `@xcompmgr -n`）；没有合成器时，X 服务器会保持窗口不透明。
 - **macOS 12+**——Xcode 命令行工具（`xcode-select --install`）。系统语音（`say`）与剪贴板（`pbpaste`）内置。
 
 ```bash
-# 前端依赖
+# 安装前端依赖
 cd frontend && npm install && cd ..
 
 # 开发模式（热重载）
@@ -63,7 +67,7 @@ wails3 build
 wails3 task package:portable
 ```
 
-修改 Go 导出方法后需要重新生成前端绑定：
+修改 Go 导出方法后，需要重新生成前端绑定：
 
 ```bash
 wails3 generate bindings -clean=true -ts -i
@@ -71,9 +75,9 @@ wails3 generate bindings -clean=true -ts -i
 
 ## 📖 运行
 
-运行 `bin/NowQsVRMCompanion.exe`（Windows）或 `bin/NowQsVRMCompanion`（Linux/macOS）。首次启动自动创建数据目录：
+运行 `bin/NowQsVRMCompanion.exe`（Windows）或 `bin/NowQsVRMCompanion`（Linux/macOS）。首次启动会自动创建数据目录：
 
-```
+```text
 %APPDATA%\NowQsVRMCompanion\
 ├── config.json     # 设置（API Key 加密落盘）
 ├── sessions.json   # 多会话对话历史
@@ -85,9 +89,9 @@ wails3 generate bindings -clean=true -ts -i
 
 Linux 下目录为 `~/.config/NowQsVRMCompanion/`；macOS 下为 `~/Library/Application Support/NowQsVRMCompanion/`。
 
-可选：把 `.vrma` 动作片段放入 `motions\`（设置 → 形象 → 动作目录 可直接打开）。命名为 `nod.vrma`、`shake.vrma`、`wave.vrma` 或 `cheer.vrma` 会替换同名内置动作；其余文件名会作为 `[motion:名称]` 提供给模型（系统提示词最多列出前 8 个自定义动作；名称 ≤48 字且不含方括号），并可在设置列表中点按试播。
+可选：把 `.vrma` 动作片段放入 `motions/` 目录（可在 **设置 → 形象 → 动作目录** 直接打开）。命名为 `nod.vrma`、`shake.vrma`、`wave.vrma` 或 `cheer.vrma` 会替换同名内置动作；其余文件名会作为 `[motion:名称]` 提供给模型（系统提示词最多列出前 8 个自定义动作；名称须 ≤48 个字符且不含方括号），并可在设置列表中点击试播。
 
-默认全局热键（设置 → 快捷键 可改）：
+默认全局热键（可在 **设置 → 快捷键** 中修改）：
 
 | 热键 | 功能 |
 |------|------|
@@ -100,23 +104,23 @@ Linux 下目录为 `~/.config/NowQsVRMCompanion/`；macOS 下为 `~/Library/Appl
 | `Ctrl+Alt+T` | 鼠标穿透开关 |
 | `Ctrl+Alt+V` | 语音输入 |
 
-语言（`跟随系统 / 中文 / English`）与主题（`浅色 / 深色`）在 **设置 → 通用** 切换；切换即时生效于全部窗口、托盘与插件宿主消息，无需重启。
+语言（`跟随系统 / 中文 / English`）与主题（`浅色 / 深色`）可在 **设置 → 通用** 中切换，切换后立即作用于全部窗口、托盘与插件宿主消息，无需重启。
 
 ## 📦 打包
 
-先 `wails3 build`，再通过 `wails3 task …` 运行打包任务（装了 go-task 也可直接用 `task …`）。`wails3 task package` 会自动分发到当前平台的打包任务。
+先执行 `wails3 build`，再通过 `wails3 task …` 运行打包任务（已安装 go-task 时也可直接使用 `task …`）。`wails3 task package` 会自动分发到当前平台的打包任务。
 
-> **各平台打包任务须在对应平台上运行。**Linux/macOS 任务使用 Unix shell 命令（`mkdir -p`、`cp` 等），在 Windows 上会失败。Windows 机器上打 Linux 包请用 WSL2（构建依赖装在 WSL 内部）。
+> **注意：各平台打包任务须在对应平台上运行。**Linux/macOS 任务使用 Unix shell 命令（`mkdir -p`、`cp` 等），在 Windows 上会失败。在 Windows 机器上打 Linux 包请使用 WSL2（构建依赖需装在 WSL 内部）。
 
 ### Windows
 
 | 格式 | 命令 | 产物 | 状态 |
 |------|------|------|------|
 | 便携版 zip | `wails3 task package:portable` | `dist/NowQsVRMCompanion-portable.zip`（exe + 图标 + README.txt） | ✅ 已验证 |
-| NSIS 安装包 | `wails3 task windows:package` | `bin/NowQsVRMCompanion-amd64-installer.exe` | 未验证 |
-| MSIX | `wails3 task windows:package FORMAT=msix` | `bin/NowQsVRMCompanion-amd64.msix` | 未验证 |
+| NSIS 安装包 | `wails3 task windows:package` | `bin/NowQsVRMCompanion-amd64-installer.exe` | 🚧 未验证 |
+| MSIX | `wails3 task windows:package FORMAT=msix` | `bin/NowQsVRMCompanion-amd64.msix` | 🚧 未验证 |
 
-- NSIS 需要 `makensis` 在 PATH（`winget install NSIS.NSIS`）；WebView2 引导安装器自动生成；按用户安装加 `INSTALL_SCOPE=user`。
+- NSIS 需要 `makensis` 在 PATH 中（`winget install NSIS.NSIS`）；WebView2 引导安装器会自动生成；按用户安装时传入 `INSTALL_SCOPE=user`。
 - MSIX 需一次性安装打包工具：`wails3 task install:msix:tools`。
 
 ### Linux
@@ -130,7 +134,7 @@ wails3 task linux:create:rpm
 wails3 task linux:create:aur
 ```
 
-产物输出到 `bin/`；deb/rpm 元数据在 `build/linux/nfpm/nfpm.yaml`。依赖上文列出的原生构建依赖。已在 WSL2 验证构建（deb/rpm/Arch/AppImage 四种均产出）；Linux `.deb` 已在实机桌面（Ubuntu Wayland）安装并运行验证，rpm/Arch 包与 AppImage 尚未做实机运行验证（AppImage 仅做解包与内嵌二进制校验）。
+产物输出到 `bin/`；deb/rpm 元数据位于 `build/linux/nfpm/nfpm.yaml`。构建前需安装上文列出的原生依赖。已在 WSL2 中验证构建（deb/rpm/Arch/AppImage 四种均有产出）；Linux `.deb` 已在实机桌面（Ubuntu Wayland）安装并运行验证，rpm/Arch 包与 AppImage 尚未做实机运行验证（AppImage 仅做解包与内嵌二进制校验）。
 
 GTK3 二进制：先构建前端（`cd frontend && npm ci && npm run build`），再运行 `./scripts/build-linux-gtk3.sh`；默认 `nfpm.yaml` 的依赖面向 GTK4/WebKitGTK 6.0，GTK3 `.deb` 需改为声明 `libgtk-3-0` + `libwebkit2gtk-4.0-37`（Debian 10）或 `libwebkit2gtk-4.1-0`。
 
@@ -142,7 +146,7 @@ wails3 task darwin:package:dmg         # 带样式的 .dmg（素材在 build/dar
 wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
 ```
 
-正式分发需 Developer ID 签名：`wails3 task darwin:sign` / `darwin:sign:notarize`（用 `wails3 setup` 配置）。尚未发布验证。
+正式分发需使用 Developer ID 签名：`wails3 task darwin:sign` / `darwin:sign:notarize`（通过 `wails3 setup` 配置）。尚未进行发布验证。
 
 ## 🖥️ 平台支持
 
@@ -150,18 +154,18 @@ wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
 |------|---------|-------|-------|
 | VRM 形象、对话、LLM、插件、技能、多语言 | ✅ | ✅ | ✅ |
 | 系统语音 | SAPI | `espeak-ng`（需安装） | `say`（内置） |
-| 本地语音识别 | SAPI | —（用云端 Whisper） | —（用云端 Whisper） |
+| 本地语音识别 | SAPI | —（需使用云端 Whisper） | —（需使用云端 Whisper） |
 | 剪贴板读取 | ✅ | `wl-clipboard`/`xclip`/`xsel`（需安装） | `pbpaste`（内置） |
 | 视线跟随 / 空闲打盹 | ✅ | 降级关闭 | 降级关闭 |
-| 截屏/录屏/识字插件（`nowqs.screen`） | ✅ | ✅ 核心链（截屏/标注/OCR/翻译/录屏；摄像头/光标击键提示/滚动截屏待移植） | —（`platforms` 门禁） |
+| 截屏/录屏/识字插件（`nowqs.screen`） | ✅ | ✅ 核心链路（截屏/标注/OCR/翻译/录屏；摄像头/光标击键提示/滚动截屏待移植） | —（`platforms` 门禁） |
 | API Key 存储 | DPAPI | AES-GCM 密钥文件 | AES-GCM 密钥文件 |
 | 开机自启 | 注册表 Run | XDG `.desktop` | LaunchAgent |
 
-CI 工作流（`.github/workflows/build.yml`）已备好三平台构建+测试矩阵，当前未启用（远端仓库未开启 Actions）。Linux/macOS 支持为新增（v0.106+），欢迎反馈问题。
+CI 工作流（`.github/workflows/build.yml`）已备好三平台构建 + 测试矩阵，当前未启用（远端仓库未开启 Actions）。Linux/macOS 支持为新增（v0.106+），欢迎反馈问题。
 
 ## 🧩 插件与技能
 
-插件是宿主监管下的独立可执行程序（Go / Rust / Node / Python / …）：崩溃隔离、权限门禁、空闲回收（或 `keepAlive` 常驻），单行 JSON-RPC 上限 16 MB。从 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git) 仓库的 [`plugin-template`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/plugin-template) 起步，或阅读 [PLUGINS.md](PLUGINS.md) 完整指南。
+插件是宿主监管下的独立可执行程序（Go / Rust / Node / Python / …）：崩溃隔离、权限门禁、空闲回收（或 `keepAlive` 常驻），单行 JSON-RPC 消息上限 16 MB。从 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git) 仓库的 [`plugin-template`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/plugin-template) 起步，或阅读 [PLUGINS.md](PLUGINS.md) 完整指南。
 
 | 示例 | 展示内容 |
 |------|----------|
@@ -173,7 +177,7 @@ CI 工作流（`.github/workflows/build.yml`）已备好三平台构建+测试�
 
 ## 🗂️ 项目结构
 
-```
+```text
 NowQsVRMCompanion/
 ├── main.go                 # 组合根：配置、服务、窗口、托盘、生命周期装配
 ├── embeds.go               # 全部 go:embed 声明，按构造参数注入各域包
@@ -191,9 +195,7 @@ NowQsVRMCompanion/
 └── builtin-skills/         # 内置技能
 ```
 
-域包依赖保持单向（`agent → plugin → {window, shortcut}`）；跨域钩子由
-`main.go` 以包级函数注入，绝不成为导出绑定方法。服务定义在所属域包，
-生成的 bindings 因此镜像 `internal/<域>/` 路径。
+域包依赖保持单向（`agent → plugin → {window, shortcut}`）；跨域钩子由 `main.go` 以包级函数注入，不会成为导出绑定方法。服务定义在所属域包中，生成的 bindings 因此镜像 `internal/<域>/` 路径。
 
 ## 🔧 技术栈
 
@@ -213,7 +215,7 @@ NowQsVRMCompanion/
 ## 🗺️ 当前限制
 
 - 口型由音频共振峰估算元音（非文本/音素对齐）；VRMA 片段需用户自备，暂无动作录制/编辑器；系统提示词最多列出前 8 个自定义动作（其余仍可被精确的 `[motion:名称]` 标签触发）。
-- Windows 便携版与 Linux `.deb` 已在实机运行验证；rpm/Arch 包与 AppImage 仅在 WSL2 构建/校验（AppImage 仅解包校验，未 GUI 冒烟）；NSIS/MSIX 与 macOS 打包脚手架已就绪但未验证（见[打包](#-打包)）。
+- Windows 便携版与 Linux `.deb` 已在实机运行验证；rpm/Arch 包与 AppImage 仅在 WSL2 构建/校验（AppImage 仅完成解包校验，尚未进行 GUI 冒烟测试）；NSIS/MSIX 与 macOS 打包脚手架已就绪但未验证（详见[打包](#-打包)）。
 - 云端通道需自备 OpenAI 兼容端点与 API Key。
-- Linux/macOS 上：视线跟随与空闲打盹关闭；`nowqs.screen` 在 Linux 为部分移植（摄像头/光标击键提示/滚动截屏待移植），macOS 不适用；macOS 全局热键可能需辅助功能权限。
+- 在 Linux/macOS 上：视线跟随与空闲打盹关闭；`nowqs.screen` 在 Linux 为部分移植（摄像头/光标击键提示/滚动截屏待移植），macOS 不适用；macOS 全局热键可能需要在系统设置中授予辅助功能权限。
 - 移动端构建脚手架存在但非支持目标。
