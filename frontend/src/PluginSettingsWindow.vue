@@ -123,7 +123,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="settings-window">
+  <div class="settings-window plugin-settings-window">
     <div class="settings">
       <div class="settings-header" :title="t('settings.dragHint')">
         <span class="chat-title">{{ plugin?.name || t('plugins.ps.title') }}</span>

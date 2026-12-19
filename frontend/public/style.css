@@ -1475,7 +1475,8 @@ select option {
   border: 1px solid rgba(255, 255, 255, 0.65);
   border-radius: 18px;
   backdrop-filter: blur(20px);
-  box-shadow: 0 16px 40px rgba(70, 80, 160, 0.25);
+  /* 记录 187：窗口透明边距内不画外圈阴影，避免插件窗口四周出现一圈黑阴影 */
+  box-shadow: none;
   overflow: hidden;
   --wails-draggable: no-drag;
 }
@@ -2010,6 +2011,7 @@ select option {
   font-size: 11px;
   line-height: 16px;
   color: #9be3b0;
+  text-align: right;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2119,7 +2121,8 @@ select option {
   background: #141826;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 14px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  /* 记录 187：插件弹窗不显示外圈黑阴影 */
+  box-shadow: none;
   overflow: hidden;
   --wails-draggable: no-drag;
 }
@@ -3129,7 +3132,9 @@ html[data-theme="light"] .settings {
 
 /* 插件管理窗口不要外圈阴影（窗口四周 10px 透明边距内会露出阴影环） */
 .plugins-window .settings,
-html[data-theme="light"] .plugins-window .settings {
+html[data-theme="light"] .plugins-window .settings,
+.plugin-settings-window .settings,
+html[data-theme="light"] .plugin-settings-window .settings {
   box-shadow: none;
 }
 
@@ -3203,7 +3208,6 @@ html[data-theme="light"] .modal-backdrop {
 html[data-theme="light"] .modal {
   background: #fbfcff;
   border-color: rgba(30, 40, 90, 0.12);
-  box-shadow: 0 18px 48px rgba(70, 80, 160, 0.28);
 }
 
 html[data-theme="light"] .modal-head,
