@@ -34,7 +34,7 @@ NowQsVRMCompanion puts a living 3D character on your desktop: it idles, breathes
 - **Bilingual UI (中文 / English)** — front end, Go host, tray, plugin host messages and plugin manifests all live-switch between Chinese and English (follows the system by default); light/dark themes.
 - **Plugin ecosystem** — out-of-process sidecars in *any* language speaking NDJSON JSON-RPC over stdio: commands, toolbar buttons, config schemas (secrets encrypted at rest), event hooks, per-plugin global shortcuts, LLM tools, and sandboxed UI panels; bilingual manifests; optional `platforms` gating; zip install with zip-slip protection. See [PLUGINS.md](PLUGINS.md).
 - **Skills** — plain-text `SKILL.md` playbooks injected into the prompt on demand; built-ins: `find-skills`, `image-prompt`, `web-search`, `notes-todo`. See [SKILLS.md](SKILLS.md).
-- **Bundled example plugins** — screen capture / pinning / offline OCR / screen translation / screen recording with editor (`nowqs.screen`; full feature set on Windows, core capture/annotation/OCR/translate/recording chain ported to Linux, camera/cursor & keystroke overlays/scroll capture pending, unsupported on macOS), Markdown notes / todos / timed reminders (`nowqs.notes`), and a minimal echo demo (`demo.echo`). Seeded into your plugins directory automatically on first run; they are Node.js sidecars, so install Node.js first (the deb package recommends it, apt pulls it in by default).
+- **Plugin repository** — Example plugins live in the companion repository [NowQsVRMCompanionPlugin](http://git.nowqs.top/quanangel/vrm-companion-plugin): screen capture / pinning / offline OCR / screen translation / screen recording with editor (`nowqs.screen`; full feature set on Windows, core capture/annotation/OCR/translate/recording chain ported to Linux, camera/cursor & keystroke overlays/scroll capture pending, unsupported on macOS), Markdown notes / todos / timed reminders (`nowqs.notes`), a minimal echo demo (`demo.echo`), and `plugin-template`. They are not bundled or auto-seeded; install them manually into the plugins directory (or via zip in Settings → Plugins). Examples are Node.js sidecars, so install Node.js first (the deb package recommends it, apt pulls it in by default).
 - **Multi-window & hotkeys** — chat, settings, command palette, translate window, clipboard translate, plugin panels and managers, all reachable via global hotkeys.
 - **Privacy by design** — API keys encrypted at rest (Windows DPAPI; AES-256-GCM with a per-user `0600` key file on Linux/macOS); per-plugin permission declarations; recording keystroke overlays are read-only and never written to disk.
 
@@ -161,14 +161,14 @@ A CI workflow (`.github/workflows/build.yml`) with a three-platform build+test m
 
 ## 🧩 Plugins & skills
 
-Plugins are independent executables (Go / Rust / Node / Python / …) supervised by the host: crash-isolated, permission-gated, idle-reaped (or `keepAlive`), with a 16 MB single-line JSON-RPC protocol. Start from [`examples/plugin-template/`](examples/plugin-template/) or read the full guide in [PLUGINS.md](PLUGINS.md).
+Plugins are independent executables (Go / Rust / Node / Python / …) supervised by the host: crash-isolated, permission-gated, idle-reaped (or `keepAlive`), with a 16 MB single-line JSON-RPC protocol. Start from [`plugin-template`](http://git.nowqs.top/quanangel/vrm-companion-plugin/src/branch/main/plugin-template) in the [NowQsVRMCompanionPlugin](http://git.nowqs.top/quanangel/vrm-companion-plugin) repository or read the full guide in [PLUGINS.md](PLUGINS.md).
 
 | Example | What it shows |
 |---------|---------------|
-| [`examples/demo.echo`](examples/demo.echo/) | Commands, toolbar, config, events, tools, UI panel |
-| [`examples/nowqs.notes`](examples/nowqs.notes/) | Notes / todos / reminders with a full panel UI |
-| [`examples/nowqs.screen`](examples/nowqs.screen/) | Capture / pin / OCR / translate / record + editor |
-| [`examples/plugin-template`](examples/plugin-template/) | Bilingual manifest + i18n scaffolding |
+| [`demo.echo`](http://git.nowqs.top/quanangel/vrm-companion-plugin/src/branch/main/demo.echo) | Commands, toolbar, config, events, tools, UI panel |
+| [`nowqs.notes`](http://git.nowqs.top/quanangel/vrm-companion-plugin/src/branch/main/nowqs.notes) | Notes / todos / reminders with a full panel UI |
+| [`nowqs.screen`](http://git.nowqs.top/quanangel/vrm-companion-plugin/src/branch/main/nowqs.screen) | Capture / pin / OCR / translate / record + editor |
+| [`plugin-template`](http://git.nowqs.top/quanangel/vrm-companion-plugin/src/branch/main/plugin-template) | Bilingual manifest + i18n scaffolding |
 | [`examples/skill-template`](examples/skill-template/) | Skill authoring starting point |
 
 ## 🗂️ Project structure
@@ -179,7 +179,7 @@ NowQsVRMCompanion/
 ├── embeds.go               # all go:embed declarations, injected into domain packages
 ├── internal/
 │   ├── platform/           # OS glue: processes, autostart, transparency, gaze/idle, logging
-│   ├── plugin/             # plugin discovery, lifecycle, RPC, manifests, zip install, seeding
+│   ├── plugin/             # plugin discovery, lifecycle, RPC, manifests, zip install
 │   ├── window/             # windows, panels, plugin pages, window behavior
 │   ├── shortcut/           # global shortcuts (+ Wayland portal retry)
 │   ├── agent/              # LLM service facade exposed to the frontend
@@ -187,7 +187,7 @@ NowQsVRMCompanion/
 │   └── zipx/               # shared zip read/extract with safety limits
 ├── i18n/ llm/ secrets/ settings/   # shared infrastructure packages
 ├── frontend/               # Vue 3 + TypeScript UI and generated bindings
-├── examples/               # bundled example plugins
+├── examples/               # skill authoring template (plugin examples live in NowQsVRMCompanionPlugin)
 └── builtin-skills/         # bundled skills
 ```
 

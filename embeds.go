@@ -21,9 +21,5 @@ var trayIconPNG []byte
 //go:embed builtin-skills
 var builtinSkillsFS embed.FS
 
-// 内置示例插件随应用分发（与 builtin-skills 同模式）：Linux/macOS 安装包不再
-// 出现「插件列表为空」——此前示例只存在于仓库 examples/，Windows 靠手工同步。
-// nowqs.screen 清单声明 platforms=["windows"]，其他平台播种后由平台门禁降级。
-//
-//go:embed examples/demo.echo examples/nowqs.notes examples/nowqs.screen examples/plugin-template
-var builtinPluginsFS embed.FS
+// 示例插件已迁移至独立仓库 NowQsVRMCompanionPlugin（记录 178），主程序不再
+// 嵌入或自动播种插件；插件由用户手动复制到插件目录或通过 zip 安装。

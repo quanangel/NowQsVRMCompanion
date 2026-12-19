@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -432,12 +431,11 @@ func (pl *loadedPlugin) primaryButtonLabel() string {
 
 // PluginService 负责插件发现、按需启动、命令调用与状态持久化。
 type PluginService struct {
-	app       *application.App
-	win       *window.WindowService
-	cfg       *settings.Config
-	save      func()
-	dir       string
-	builtinFS fs.FS
+	app  *application.App
+	win  *window.WindowService
+	cfg  *settings.Config
+	save func()
+	dir  string
 
 	shortcuts *shortcut.ShortcutService
 
@@ -446,16 +444,14 @@ type PluginService struct {
 	order   []string
 }
 
-// NewPluginService 构造插件服务；内置示例插件 FS 由 main 注入（记录 159）。
-func NewPluginService(cfg *settings.Config, save func(), dir string, builtinFS fs.FS) *PluginService {
+// NewPluginService 构造插件服务。示例插件已拆分到独立仓库，不再内置播种（记录 178）。
+func NewPluginService(cfg *settings.Config, save func(), dir string) *PluginService {
 	s := &PluginService{
-		cfg:       cfg,
-		save:      save,
-		dir:       dir,
-		builtinFS: builtinFS,
-		plugins:   map[string]*loadedPlugin{},
+		cfg:     cfg,
+		save:    save,
+		dir:     dir,
+		plugins: map[string]*loadedPlugin{},
 	}
-	s.seedBuiltins()
 	s.discover()
 	go s.reapLoop()
 	return s

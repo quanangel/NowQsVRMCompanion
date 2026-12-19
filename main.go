@@ -94,7 +94,7 @@ func main() {
 	i18n.SetResolver(cfgSvc.EffectiveLanguage)
 	shortcutSvc := shortcut.NewShortcutService(winSvc, cfg, saveCfg)
 	asrSvc := voice.NewAsrService(cfg, gateway)
-	pluginSvc := plugin.NewPluginService(cfg, saveCfg, pluginsDir, builtinPluginsFS)
+	pluginSvc := plugin.NewPluginService(cfg, saveCfg, pluginsDir)
 	skillSvc := skill.NewSkillService(cfg, saveCfg, skillsDir, builtinSkillsFS)
 	webSearchSvc := websearch.NewWebSearchService(cfg, saveCfg)
 	llmSvc := agent.NewLLMService(gateway, pluginSvc, skillSvc, webSearchSvc)

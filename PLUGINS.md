@@ -60,7 +60,7 @@ rl.on('line', (line) => {
 
 打开应用 → 设置 → 插件 → 刷新，即可看到「我的第一个插件」。在对话中输入 `/hello 小伴` 或按 `Ctrl+Shift+Space` 搜索「hello」执行。
 
-> 名称/描述等文案字段支持中/英双语对象（兼容上面的纯字符串写法），见 §3「双语文案」；完整脚手架见 `examples/plugin-template`。
+> 名称/描述等文案字段支持中/英双语对象（兼容上面的纯字符串写法），见 §3「双语文案」；完整脚手架见独立插件仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/quanangel/vrm-companion-plugin) 的 `plugin-template/`。
 
 ---
 
@@ -77,12 +77,12 @@ rl.on('line', (line) => {
 - `<id>` 必须与 manifest 的 `id` 一致，仅允许 `[A-Za-z0-9._-]`
 - `entry.command` 可以是任意可执行文件路径（相对插件目录）或系统命令（如 `node`/`python`）
 - `entry.args` 是传给命令的参数
-- **运行时须已安装且在 PATH 中**：内置示例插件均为 Node.js sidecar（`entry.command=node`），未装 Node.js 时调用会报「找不到命令 node…」并附安装指引（Ubuntu/Debian：`sudo apt install nodejs`；deb 包已 recommends nodejs，apt 默认随装）。示例插件随应用首次运行自动播种到用户插件目录（删除后不自动恢复）
+- **运行时须已安装且在 PATH 中**：示例插件均为 Node.js sidecar（`entry.command=node`），未装 Node.js 时调用会报「找不到命令 node…」并附安装指引（Ubuntu/Debian：`sudo apt install nodejs`；deb 包已 recommends nodejs，apt 默认随装）。示例插件位于独立仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/quanangel/vrm-companion-plugin)，主程序不再内置或自动播种，需手动复制到插件目录或 zip 安装后启用
 - **跨平台路径**：Linux 下插件目录为 `~/.config/NowQsVRMCompanion/plugins/`；macOS 下为 `~/Library/Application Support/NowQsVRMCompanion/plugins/`（下文 `%APPDATA%\NowQsVRMCompanion\` 路径同理）
 
 ### 宿主实现（贡献者）
 
-宿主侧插件实现位于 `internal/plugin`（清单解析、发现、生命周期、NDJSON RPC、zip 安装与内置播种）；插件面板/子页面窗口在 `internal/window`，插件全局快捷键在 `internal/shortcut`（目标由 `main.go` 注入），LLM 工具桥在 `internal/agent`。`main.go` 仅做装配，`embeds.go` 集中 go:embed 并注入各域包。
+宿主侧插件实现位于 `internal/plugin`（清单解析、发现、生命周期、NDJSON RPC、zip 安装）；插件面板/子页面窗口在 `internal/window`，插件全局快捷键在 `internal/shortcut`（目标由 `main.go` 注入），LLM 工具桥在 `internal/agent`。`main.go` 仅做装配，`embeds.go` 集中 go:embed 并注入各域包。
 
 ---
 
@@ -122,7 +122,7 @@ rl.on('line', (line) => {
 - **活刷新**：语言切换时宿主重解析全部清单文案并发 `plugins:changed`——插件列表/插件设置窗/命令面板/工具栏按钮/面板窗口标题即时跟随，无需重启插件
 - **仍为数据不译**：`id`/`version`/命令 `name`/快捷键 `id`/加速键/配置 `default` 与 `options` 值/`entry` 路径；插件 UI 内的用户内容同样不译
 - 命令 `description` 同时作为 **LLM 工具描述**——英文界面下模型看到英文描述
-- 完整示例见 `examples/plugin-template` 与三个内置插件的 manifest
+- 完整示例见插件仓库 `NowQsVRMCompanionPlugin` 的 `plugin-template` 与三个示例插件的 manifest
 
 ### 平台声明（v0.107）
 
@@ -134,7 +134,7 @@ rl.on('line', (line) => {
 
 - 取值 `windows` / `linux` / `darwin`（匹配 `runtime.GOOS`，忽略大小写）；**缺省=全平台**
 - 不匹配当前系统时：插件在管理窗可见但标记「此插件仅支持 …」，**不启动进程**，命令/工具栏/快捷键/事件钩子/LLM 工具全部不生效
-- 内置 `nowqs.screen`（截屏/录屏/离线 OCR）声明 `["windows","linux"]`（Windows 全功能；Linux 记录 127 起截屏核心链、139 标注编辑器、144 录屏，摄像头/光标击键提示/滚动截屏待移植，见下）；`nowqs.notes`、`demo.echo` 为纯 Node 实现，全平台可用
+- 插件仓库中的 `nowqs.screen`（截屏/录屏/离线 OCR）声明 `["windows","linux"]`（Windows 全功能；Linux 记录 127 起截屏核心链、139 标注编辑器、144 录屏，摄像头/光标击键提示/滚动截屏待移植，见下）；`nowqs.notes`、`demo.echo` 为纯 Node 实现，全平台可用
 - 跨平台插件注意宿主能力差异：Linux 系统语音需 `espeak-ng`、剪贴板需 `wl-clipboard`/`xclip`/`xsel`；macOS 用系统 `say`/`pbpaste`；本地语音识别（SAPI）仅 Windows，其余平台走云端 Whisper；视线跟随/空闲打盹在非 Windows 降级关闭
 
 ### nowqs.screen 的 Linux 边界（v0.107，插件 1.23.3）
@@ -268,7 +268,7 @@ manifest 可用 `contributes.shortcuts` 声明多个动作，各自独立绑定�
 - **initialize 下发 `params.language`**（`zh`/`en`）：插件启动时据此选择自身文案词典
 - **`ui.language-changed` 事件**：语言切换时广播给所有运行中插件（payload `{"language":…}`），无需订阅即可收到；keepAlive 插件据此活刷新
 - **面板桥**：`init` 消息带 `language` 字段；语言/主题变化时宿主另发 `{"vrc":true,"type":"language","language":…}` / `{"vrc":true,"type":"theme","theme":…}`（见 §5）
-- **插件运行时文案自维护**：命令回复/气泡/UI 动态内容由插件自维护 zh/en 词典并按 `language` 切换（范式：`let LANG='zh'; const m=(zh,en)=>…`，见 `examples/plugin-template`）；用户内容（便签正文等）为数据不译
+- **插件运行时文案自维护**：命令回复/气泡/UI 动态内容由插件自维护 zh/en 词典并按 `language` 切换（范式：`let LANG='zh'; const m=(zh,en)=>…`，见插件仓库 `plugin-template`）；用户内容（便签正文等）为数据不译
 - 宿主侧错误/气泡/托盘/窗口标题已双语（共享 `i18n` 包），插件无需处理
 
 ---
@@ -444,7 +444,7 @@ parent.postMessage({ vrc: true, type: 'close' }, '*')
 
 ### Node.js：带命令 + 工具栏 + 面板 + 配置 + 事件
 
-参见仓库 `examples/demo.echo/`（命令 + 工具栏 + 面板 + 配置 + 事件的完整示例）与 `examples/plugin-template/`（最小模板）。示例插件**不随应用自动部署**，需手动复制到插件目录或 zip 安装后启用。
+参见独立插件仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/quanangel/vrm-companion-plugin) 的 `demo.echo/`（命令 + 工具栏 + 面板 + 配置 + 事件的完整示例）与 `plugin-template/`（最小模板）。主程序不内置示例插件，需手动复制到插件目录或 zip 安装后启用。
 
 核心逻辑：
 
@@ -544,6 +544,6 @@ manifest entry：`{ "command": "python", "args": ["plugin.py"] }`
 ## 参考文件
 
 - `PLUGINS.md` — 本指南（唯一的插件开发文档）
-- `examples/plugin-template/` — 模板插件（manifest + plugin.js + UI 面板）
+- `NowQsVRMCompanionPlugin/plugin-template/` — 模板插件（manifest + plugin.js + UI 面板，独立插件仓库）
 - `DEVELOPMENT.md` §12 — 插件系统架构设计
-- `examples/demo.echo/` — 完整示例插件（仓库示例，需手动安装，非随应用自动部署）
+- `NowQsVRMCompanionPlugin/demo.echo/` — 完整示例插件（需手动安装，主程序不再内置或自动播种）

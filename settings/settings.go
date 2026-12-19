@@ -73,18 +73,18 @@ type Config struct {
 	ChatWindow WindowConfig      `json:"chatWindow"` // 对话窗口几何与开启状态（零值=未保存过，用默认尺寸/居中）
 	Windows    WindowsSettings   `json:"windows"`    // 其他面板与插件窗口状态（记录 177）
 	ModelPath  string            `json:"modelPath"`
-	View      ViewSettings      `json:"view"`
-	Idle      IdleSettings      `json:"idle"`
-	Shortcuts ShortcutSettings  `json:"shortcuts"`
-	UI        UISettings        `json:"ui"`
-	Persona   PersonaSettings   `json:"persona"`
-	Plugins   PluginSettings    `json:"plugins"`
-	Skills    SkillSettings     `json:"skills"`
-	WebSearch WebSearchSettings `json:"webSearch"`
-	Autostart bool              `json:"autostart"`
-	LLM       LLMSettings       `json:"llm"`
-	Voice     VoiceSettings     `json:"voice"`
-	Translate TranslateSettings `json:"translate"`
+	View       ViewSettings      `json:"view"`
+	Idle       IdleSettings      `json:"idle"`
+	Shortcuts  ShortcutSettings  `json:"shortcuts"`
+	UI         UISettings        `json:"ui"`
+	Persona    PersonaSettings   `json:"persona"`
+	Plugins    PluginSettings    `json:"plugins"`
+	Skills     SkillSettings     `json:"skills"`
+	WebSearch  WebSearchSettings `json:"webSearch"`
+	Autostart  bool              `json:"autostart"`
+	LLM        LLMSettings       `json:"llm"`
+	Voice      VoiceSettings     `json:"voice"`
+	Translate  TranslateSettings `json:"translate"`
 }
 
 // PersonaSettings 角色人设：昵称、性格描述与用户补充设定。
@@ -134,24 +134,6 @@ type PluginSettings struct {
 	// ActionShortcuts 记录插件声明的动作快捷键（pluginID → actionID → 加速键）。
 	// 键存在=用户覆盖（空串=解绑），不存在=用 manifest 声明的默认值。
 	ActionShortcuts map[string]map[string]string `json:"actionShortcuts"`
-	// Seeded 已播种的内置示例插件，避免删除后反复恢复（与技能 Seeded 同模式）。
-	Seeded []string `json:"seeded"`
-}
-
-func (p *PluginSettings) IsSeeded(id string) bool {
-	for _, v := range p.Seeded {
-		if v == id {
-			return true
-		}
-	}
-	return false
-}
-
-func (p *PluginSettings) SetSeeded(id string) {
-	if p.IsSeeded(id) {
-		return
-	}
-	p.Seeded = append(p.Seeded, id)
 }
 
 func (p *PluginSettings) IsDisabled(id string) bool {
