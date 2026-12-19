@@ -2000,6 +2000,21 @@ select option {
 
 /* ---------- 插件市场（记录 179） ---------- */
 
+/* 记录 186：插件管理窗口底部状态栏，临时提示信息固定在窗口底部显示 */
+.plugin-statusbar {
+  flex: none;
+  min-height: 30px;
+  padding: 7px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 11px;
+  line-height: 16px;
+  color: #9be3b0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .plugins-tabs {
   display: flex;
   gap: 4px;
@@ -3120,6 +3135,11 @@ html[data-theme="light"] .plugins-window .settings {
 
 html[data-theme="light"] .settings-note {
   color: #3aa76d;
+}
+
+html[data-theme="light"] .plugin-statusbar {
+  border-top-color: rgba(30, 40, 90, 0.08);
+  background: rgba(255, 255, 255, 0.55);
 }
 
 html[data-theme="light"] .settings-tabs button {

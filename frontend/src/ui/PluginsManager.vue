@@ -13,6 +13,7 @@ import type {
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
+const emit = defineEmits<{ (e: 'note', msg: string): void }>()
 
 type Tab = 'market' | 'installed'
 const tab = ref<Tab>('market')
@@ -21,7 +22,7 @@ const plugins = ref<PluginInfo[]>([])
 const pluginError = ref('')
 const toolsEnabled = ref(false)
 const busy = ref(false)
-const note = ref('')
+let noteTimer: ReturnType<typeof setTimeout> | undefined
 const unsubs: Array<() => void> = []
 
 const marketView = ref<MarketView | null>(null)
@@ -41,9 +42,11 @@ const sourceDrafts = ref<MarketSourceInfo[]>([])
 const autoCheckDraft = ref(false)
 
 function flash(msg: string) {
-  note.value = msg
-  setTimeout(() => {
-    if (note.value === msg) note.value = ''
+  emit('note', msg)
+  if (noteTimer) clearTimeout(noteTimer)
+  noteTimer = setTimeout(() => {
+    noteTimer = undefined
+    emit('note', '')
   }, 2500)
 }
 
@@ -348,6 +351,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (noteTimer) clearTimeout(noteTimer)
   window.removeEventListener('keydown', onKeydown)
   for (const off of unsubs) off()
 })
@@ -364,7 +368,6 @@ onBeforeUnmount(() => {
       <span class="p-fb">{{ plugins.length }}</span>
     </button>
   </div>
-  <div v-if="note" class="settings-note">{{ note }}</div>
 
   <section v-if="tab === 'market'" class="sec market-panel">
     <div class="row market-toolbar">
