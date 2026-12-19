@@ -228,6 +228,19 @@ func TestLocalTextParse(t *testing.T) {
 	if err := json.Unmarshal([]byte(`123`), &e); err == nil {
 		t.Fatal("非字符串/对象应报错")
 	}
+
+	// 落盘再读回应保留双语（市场索引缓存会序列化索引）。
+	data, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rt localText
+	if err := json.Unmarshal(data, &rt); err != nil {
+		t.Fatal(err)
+	}
+	if rt.zh != "中" || rt.en != "E" || rt.Get("zh") != "中" || rt.Get("en") != "E" {
+		t.Fatalf("localText JSON 往返丢字段: json=%s got=%+v", data, rt)
+	}
 }
 
 func TestFillDisplayBilingual(t *testing.T) {

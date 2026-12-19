@@ -142,7 +142,12 @@ type marketIndexPlugin struct {
 	HasPanel      bool      `json:"hasPanel"`
 }
 
+// marketCacheVersion 缓存格式版本。旧版缓存中 localText 落盘为 {} 导致名称/描述/更新日志
+// 丢失（记录 185），读到旧版本缓存时作废并重新完整拉取索引。
+const marketCacheVersion = 2
+
 type marketCacheEntry struct {
+	Version   int         `json:"version"`
 	SourceURL string      `json:"sourceUrl"`
 	ETag      string      `json:"etag"`
 	FetchedAt string      `json:"fetchedAt"`
@@ -526,6 +531,7 @@ func (s *PluginService) fetchMarketSource(src settings.MarketSource, forceRefres
 	}
 	fetchedAt := time.Now().UTC().Format(time.RFC3339)
 	entry := &marketCacheEntry{
+		Version:   marketCacheVersion,
 		SourceURL: src.URL,
 		ETag:      resp.Header.Get("ETag"),
 		FetchedAt: fetchedAt,
@@ -652,6 +658,9 @@ func (s *PluginService) readMarketCache(sourceID string) *marketCacheEntry {
 	}
 	var entry marketCacheEntry
 	if err := json.Unmarshal(data, &entry); err != nil {
+		return nil
+	}
+	if entry.Version != marketCacheVersion {
 		return nil
 	}
 	return &entry

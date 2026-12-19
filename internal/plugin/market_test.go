@@ -272,6 +272,10 @@ func TestMarketFetchInstallUpdateUninstall(t *testing.T) {
 	if !view2.Plugins[0].Installed || view2.Plugins[0].InstalledVersion != "1.0.0" || view2.Plugins[0].UpdateAvailable {
 		t.Fatalf("installed flags after install: %+v", view2.Plugins[0])
 	}
+	// 304 走磁盘缓存回读后，双语名称/描述/更新日志不能丢（否则前端退回显示插件 ID）。
+	if view2.Plugins[0].Name != "测试插件" || view2.Plugins[0].Description != "中文描述" || view2.Plugins[0].Changelog != "更新说明" {
+		t.Fatalf("304 cached localized fields lost: %+v", view2.Plugins[0])
+	}
 
 	// 发布新版本索引与归档 -> 检查更新 -> 更新。
 	fx.setZip("v2.zip", makeZipBytes(t, map[string]string{
@@ -338,6 +342,45 @@ func TestMarketOfflineFallbackCache(t *testing.T) {
 	}
 	if len(offline.Plugins) != 1 || offline.Plugins[0].ID != "test.offline" {
 		t.Fatalf("offline plugins: %+v", offline.Plugins)
+	}
+	if offline.Plugins[0].Name != "测试插件" || offline.Plugins[0].Description != "中文描述" || offline.Plugins[0].Changelog != "更新说明" {
+		t.Fatalf("offline cached localized fields lost: %+v", offline.Plugins[0])
+	}
+}
+
+func TestMarketCacheLegacyVersionInvalidated(t *testing.T) {
+	// 旧版缓存把 localText 写成了 {}（无 version 字段），读取时应作废并完整重新拉取。
+	fx := &marketFixture{}
+	fx.setIndex(marketIndexJSON(entryFor("test.legacy", "1.0.0", "/archive/main.zip", map[string]any{"subdir": "test.legacy"})), `"v1"`)
+	srv := httptest.NewServer(fx.handler())
+	defer srv.Close()
+	s, _, _, cacheDir := newMarketTestService(t, []settings.MarketSource{
+		{ID: settings.OfficialMarketSourceID, URL: srv.URL + "/index.json", Enabled: true},
+	})
+	legacy := map[string]any{
+		"sourceUrl": srv.URL + "/index.json",
+		"etag":      `"v1"`,
+		"fetchedAt": "2026-12-19T00:00:00Z",
+		"index": map[string]any{
+			"schemaVersion": 1,
+			"plugins": []map[string]any{{
+				"id": "test.legacy", "name": map[string]any{}, "version": "1.0.0", "apiVersion": "1",
+				"description": map[string]any{}, "changelog": map[string]any{},
+				"download": srv.URL + "/archive/main.zip", "subdir": "test.legacy",
+			}},
+		},
+	}
+	raw, _ := json.Marshal(legacy)
+	if err := os.WriteFile(s.marketCachePath(settings.OfficialMarketSourceID), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	view := s.GetMarketPlugins(false)
+	if len(view.Plugins) != 1 || view.Plugins[0].Name != "测试插件" || view.Plugins[0].Description != "中文描述" {
+		t.Fatalf("legacy cache should be ignored and refetched: %+v", view.Plugins)
+	}
+	entry := s.readMarketCache(settings.OfficialMarketSourceID)
+	if entry == nil || entry.Version != marketCacheVersion || entry.Index.Plugins[0].Name.Get("zh") != "测试插件" {
+		t.Fatalf("rewritten cache entry: %+v dir=%s", entry, cacheDir)
 	}
 }
 

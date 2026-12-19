@@ -148,6 +148,19 @@ func (t *localText) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// MarshalJSON 保留双语字段（市场索引缓存落盘再读回时不能丢名称/描述/更新日志）。
+// zh/en 均空时输出 {}，与 UnmarshalJSON 的 map 分支往返一致。
+func (t localText) MarshalJSON() ([]byte, error) {
+	m := map[string]string{}
+	if t.zh != "" {
+		m["zh"] = t.zh
+	}
+	if t.en != "" {
+		m["en"] = t.en
+	}
+	return json.Marshal(m)
+}
+
 // Get 取指定语言文案：en 缺回退 zh，zh 缺回退 en。
 func (t localText) Get(lang string) string {
 	if lang == "en" {
