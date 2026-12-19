@@ -53,7 +53,7 @@ version: 1.0.0
 
 ### 内置技能
 
-应用首次启动会自动安装内置技能 **`find-skills`**（技能发现，手动）、**`image-prompt`**（图片生成提示词，自动）、**`web-search`**（联网搜索，手动）与 **`notes-todo`**（便签/待办/提醒，自动，经 `nowqs.notes` 插件工具）到：
+应用首次启动会自动安装内置技能 **`find-skills`**（技能发现，手动）、**`image-prompt`**（图片生成提示词，自动）、**`web-search`**（联网搜索，手动）与 **`notes-todo`**（便签/待办/提醒，自动，经 `nowqs.notes` / `nowqs.todos` / `nowqs.reminders` 三个插件工具）到：
 
 ```
 %APPDATA%\NowQsVRMCompanion\skills\find-skills\

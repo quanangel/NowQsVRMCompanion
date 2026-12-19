@@ -7,7 +7,7 @@ version: 1.0.0
 # 便签 / 待办 / 提醒
 
 当用户提到「记一下 / 便签 / 笔记 / 待办 / 清单 / 提醒我 / 记得叫我 / 别忘了」等意图时，
-使用 nowqs.notes 插件提供的工具。所有工具的参数都放在 `text` 字段里，值为 JSON 字符串。
+使用三个插件提供的工具：便签来自 `nowqs.notes`，待办来自 `nowqs.todos`，提醒来自 `nowqs.reminders`。所有工具的参数都放在 `text` 字段里，值为 JSON 字符串。
 
 ## 便签（正文支持 Markdown）
 
