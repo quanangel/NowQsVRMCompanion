@@ -192,6 +192,7 @@ export default {
   },
   common: {
     close: 'Close',
+    cancel: 'Cancel',
     openDir: 'Open folder',
     installZip: 'Install zip',
     installFailed: 'Install failed: {err}',
@@ -372,7 +373,6 @@ export default {
       checkUpdates: 'Check updates',
       checking: 'Checking…',
       manageSources: 'Manage sources',
-      hideSources: 'Hide sources',
       sourcesTitle: 'Market sources',
       sourcesHint: 'Add third-party sources with a schemaVersion=1 index; each source is cached independently and falls back to the last successful result offline.',
       thirdPartyHint: 'Third-party sources can offer arbitrary plugins; only add trusted sources. Installation still validates manifest ID, API version, platform, size and zip-slip.',

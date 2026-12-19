@@ -35,7 +35,8 @@ const marketSearch = ref('')
 const marketSourceFilter = ref('all')
 const marketOnlyCompatible = ref(false)
 const expandedMarketId = ref('')
-const showSources = ref(false)
+const sourcesOpen = ref(false)
+const sourcesError = ref('')
 const sourceDrafts = ref<MarketSourceInfo[]>([])
 const autoCheckDraft = ref(false)
 
@@ -139,10 +140,24 @@ async function checkUpdates() {
   }
 }
 
+async function openSources() {
+  if (savingSources.value) return
+  sourcesError.value = ''
+  // 每次打开都从已保存的设置重新填充，取消即放弃未保存修改
+  await loadMarketSettings()
+  sourcesOpen.value = true
+}
+
+function closeSources() {
+  if (savingSources.value) return
+  sourcesOpen.value = false
+  sourcesError.value = ''
+}
+
 async function saveSources() {
   if (savingSources.value) return
   savingSources.value = true
-  marketError.value = ''
+  sourcesError.value = ''
   try {
     await PluginService.SaveMarketSettings(
       sourceDrafts.value.map((s) => ({
@@ -157,9 +172,10 @@ async function saveSources() {
     )
     await loadMarketSettings()
     await loadMarket(true)
+    sourcesOpen.value = false
     flash(t('plugins.market.sourceSaved'))
   } catch (e) {
-    marketError.value = t('plugins.market.saveFailed', { err: e })
+    sourcesError.value = t('plugins.market.saveFailed', { err: e })
   } finally {
     savingSources.value = false
   }
@@ -168,7 +184,7 @@ async function saveSources() {
 async function resetSources() {
   if (savingSources.value) return
   savingSources.value = true
-  marketError.value = ''
+  sourcesError.value = ''
   try {
     const ms = await PluginService.ResetMarketSources()
     marketSettings.value = ms
@@ -177,15 +193,16 @@ async function resetSources() {
     await loadMarket(true)
     flash(t('plugins.market.resetDone'))
   } catch (e) {
-    marketError.value = t('plugins.market.saveFailed', { err: e })
+    sourcesError.value = t('plugins.market.saveFailed', { err: e })
   } finally {
     savingSources.value = false
   }
 }
 
 function addSource() {
+  sourcesError.value = ''
   if (sourceDrafts.value.length >= 16) {
-    marketError.value = t('plugins.market.sourceLimit', { n: 16 })
+    sourcesError.value = t('plugins.market.sourceLimit', { n: 16 })
     return
   }
   sourceDrafts.value.push({
@@ -196,7 +213,6 @@ function addSource() {
     official: false,
     displayName: '',
   })
-  showSources.value = true
 }
 
 function removeSource(index: number) {
@@ -315,10 +331,15 @@ async function installPluginZip(e: Event) {
   }
 }
 
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && sourcesOpen.value) closeSources()
+}
+
 onMounted(() => {
   void loadPlugins()
   void PluginService.ToolsEnabled().then((v) => (toolsEnabled.value = !!v)).catch(() => undefined)
   void initMarket()
+  window.addEventListener('keydown', onKeydown)
   unsubs.push(
     Events.On('plugins:changed', () => {
       void loadPlugins()
@@ -327,6 +348,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
   for (const off of unsubs) off()
 })
 </script>
@@ -363,43 +385,8 @@ onBeforeUnmount(() => {
       <button class="mini-btn" :disabled="checkingUpdates || !!marketBusyId" @click="checkUpdates">
         {{ checkingUpdates ? t('plugins.market.checking') : t('plugins.market.checkUpdates') }}
       </button>
-      <button class="mini-btn" :class="{ primary: showSources }" @click="showSources = !showSources">
-        {{ showSources ? t('plugins.market.hideSources') : t('plugins.market.manageSources') }}
-      </button>
+      <button class="mini-btn" @click="openSources">{{ t('plugins.market.manageSources') }}</button>
       <span v-if="marketView?.fetchedAt" class="hint">{{ marketView.fetchedAt }}</span>
-    </div>
-
-    <div v-if="showSources" class="market-sources">
-      <div class="row">
-        <span class="market-sources-title">{{ t('plugins.market.sourcesTitle') }}</span>
-        <label class="check">
-          <input v-model="autoCheckDraft" type="checkbox" />
-          {{ t('plugins.market.autoCheck') }}
-        </label>
-      </div>
-      <div class="hint">{{ t('plugins.market.sourcesHint') }}</div>
-      <div v-if="sourceDrafts.length === 0" class="hint">{{ t('plugins.market.noSources') }}</div>
-      <div v-for="(s, idx) in sourceDrafts" :key="s.id || 'new-' + idx" class="market-source-row">
-        <input v-model="s.enabled" type="checkbox" :title="t('plugins.market.enabled')" />
-        <input
-          v-model="s.name"
-          class="market-source-name"
-          :placeholder="s.official ? t('plugins.market.officialName') : t('plugins.market.sourceNamePlaceholder')"
-        />
-        <input v-model="s.url" class="market-source-url" :placeholder="t('plugins.market.sourceUrlPlaceholder')" />
-        <span v-if="s.official" class="market-badge official">{{ t('plugins.market.official') }}</span>
-        <button class="mini-btn" @click="removeSource(idx)">{{ t('plugins.market.delete') }}</button>
-      </div>
-      <div class="row">
-        <button class="mini-btn" @click="addSource">+ {{ t('plugins.market.addSource') }}</button>
-        <button class="mini-btn primary" :disabled="savingSources" @click="saveSources">
-          {{ t('plugins.market.saveSources') }}
-        </button>
-        <button class="mini-btn" :disabled="savingSources" @click="resetSources">
-          {{ t('plugins.market.resetDefaults') }}
-        </button>
-      </div>
-      <div class="hint">{{ t('plugins.market.thirdPartyHint') }}</div>
     </div>
 
     <div v-for="s in sourceWarnings" :key="'w-' + s.id" class="hint market-warning">
@@ -435,7 +422,7 @@ onBeforeUnmount(() => {
         <div class="market-card-actions">
           <button
             v-if="p.compatible && p.updateAvailable"
-            class="mini-btn primary"
+            class="mini-btn update-btn"
             :disabled="!!marketBusyId"
             @click="updateMarket(p)"
           >
@@ -510,7 +497,7 @@ onBeforeUnmount(() => {
         <span class="p-fb plugin-commands">{{ (p.commands ?? []).map((c) => '/' + c.name).join(' ') }}</span>
         <button
           v-if="updatesById[p.id]"
-          class="mini-btn primary"
+          class="mini-btn update-btn"
           :disabled="busy || !!marketBusyId"
           @click="updateMarket(updatesById[p.id])"
         >
@@ -538,4 +525,55 @@ onBeforeUnmount(() => {
     </div>
     <div class="hint">{{ t('plugins.footerHint') }}</div>
   </section>
+
+  <Teleport to="body">
+    <div v-if="sourcesOpen" class="modal-backdrop" @click.self="closeSources">
+      <div class="modal sources-modal" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <span class="modal-title">{{ t('plugins.market.sourcesTitle') }}</span>
+          <button class="icon-btn" :title="t('common.close')" :disabled="savingSources" @click="closeSources">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <label class="check">
+            <input v-model="autoCheckDraft" type="checkbox" />
+            {{ t('plugins.market.autoCheck') }}
+          </label>
+          <div class="hint">{{ t('plugins.market.sourcesHint') }}</div>
+          <div v-if="sourceDrafts.length === 0" class="hint">{{ t('plugins.market.noSources') }}</div>
+          <div v-for="(s, idx) in sourceDrafts" :key="s.id || 'new-' + idx" class="market-source-row">
+            <input v-model="s.enabled" type="checkbox" :title="t('plugins.market.enabled')" />
+            <input
+              v-model="s.name"
+              class="market-source-name"
+              :placeholder="s.official ? t('plugins.market.officialName') : t('plugins.market.sourceNamePlaceholder')"
+            />
+            <input v-model="s.url" class="market-source-url" :placeholder="t('plugins.market.sourceUrlPlaceholder')" />
+            <span v-if="s.official" class="market-badge official">{{ t('plugins.market.official') }}</span>
+            <button class="mini-btn" @click="removeSource(idx)">{{ t('plugins.market.delete') }}</button>
+          </div>
+          <div class="row">
+            <button class="mini-btn" :disabled="savingSources" @click="addSource">
+              + {{ t('plugins.market.addSource') }}
+            </button>
+          </div>
+          <div v-if="sourcesError" class="hint market-warning">{{ sourcesError }}</div>
+          <div class="hint">{{ t('plugins.market.thirdPartyHint') }}</div>
+        </div>
+        <div class="modal-foot">
+          <button class="mini-btn" :disabled="savingSources" @click="resetSources">
+            {{ t('plugins.market.resetDefaults') }}
+          </button>
+          <span class="grow"></span>
+          <button class="mini-btn" :disabled="savingSources" @click="closeSources">
+            {{ t('common.cancel') }}
+          </button>
+          <button class="mini-btn primary" :disabled="savingSources" @click="saveSources">
+            {{ t('plugins.market.saveSources') }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
 </template>

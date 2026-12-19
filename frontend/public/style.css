@@ -99,6 +99,17 @@ select option {
   border-color: rgba(122, 162, 255, 0.45);
 }
 
+/* 更新按钮与安装按钮区分：深色主题用暖橙色 */
+.mini-btn.update-btn {
+  color: #ffd9ad;
+  background: rgba(255, 176, 92, 0.22);
+  border-color: rgba(255, 176, 92, 0.45);
+}
+
+.mini-btn.update-btn:hover {
+  background: rgba(255, 176, 92, 0.32);
+}
+
 .mini-btn:disabled {
   opacity: 0.45;
   cursor: default;
@@ -2072,6 +2083,68 @@ select option {
   min-width: 0;
 }
 
+/* 弹窗（插件市场源管理等） */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(4, 6, 12, 0.5);
+  --wails-draggable: no-drag;
+}
+
+.modal {
+  width: min(680px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #141826;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+  --wails-draggable: no-drag;
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.modal-title {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e8eaf2;
+}
+
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.modal-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sources-modal .market-source-name {
+  width: 130px;
+}
+
 .market-card {
   gap: 5px;
 }
@@ -2436,6 +2509,13 @@ html[data-theme="light"] .mini-btn.primary {
   background: linear-gradient(135deg, #6a7bff, #8b5cf6);
   border: none;
   box-shadow: 0 2px 8px rgba(124, 92, 255, 0.35);
+}
+
+html[data-theme="light"] .mini-btn.update-btn {
+  color: #fff;
+  background: linear-gradient(135deg, #f59e0b, #f97316);
+  border: none;
+  box-shadow: 0 2px 8px rgba(249, 115, 22, 0.32);
 }
 
 html[data-theme="light"] .tool-btn {
@@ -3094,6 +3174,25 @@ html[data-theme="light"] .plugins-tabs button.active {
   color: #1c2333;
   background: rgba(106, 111, 240, 0.14);
   border-color: rgba(106, 111, 240, 0.3);
+}
+
+html[data-theme="light"] .modal-backdrop {
+  background: rgba(30, 40, 90, 0.28);
+}
+
+html[data-theme="light"] .modal {
+  background: #fbfcff;
+  border-color: rgba(30, 40, 90, 0.12);
+  box-shadow: 0 18px 48px rgba(70, 80, 160, 0.28);
+}
+
+html[data-theme="light"] .modal-head,
+html[data-theme="light"] .modal-foot {
+  border-color: rgba(30, 40, 90, 0.08);
+}
+
+html[data-theme="light"] .modal-title {
+  color: #1c2333;
 }
 
 html[data-theme="light"] .market-card-name {

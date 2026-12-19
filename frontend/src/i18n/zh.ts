@@ -192,6 +192,7 @@ export default {
   },
   common: {
     close: '关闭',
+    cancel: '取消',
     openDir: '打开目录',
     installZip: '安装 zip',
     installFailed: '安装失败：{err}',
@@ -372,8 +373,7 @@ export default {
       checkUpdates: '检查更新',
       checking: '检查中…',
       manageSources: '市场源管理',
-      hideSources: '收起市场源',
-      sourcesTitle: '市场源',
+      sourcesTitle: '市场源管理',
       sourcesHint: '可添加兼容 schemaVersion=1 索引的第三方源；各源独立缓存，离线时回退上次成功结果。',
       thirdPartyHint: '第三方源可能提供任意插件，请只添加可信来源；安装时仍会校验清单 ID、API 版本、平台、大小与 zip-slip。',
       addSource: '添加源',
