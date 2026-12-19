@@ -441,14 +441,14 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <div class="market-card-desc">{{ p.description }}</div>
-      <div class="market-card-meta">
-        <span v-if="p.author">{{ t('plugins.market.author') }}: {{ p.author }}</span>
-        <span>{{ t('plugins.market.platforms') }}: {{ platformsLabel(p) }}</span>
-        <span v-if="(p.tags ?? []).length">{{ (p.tags ?? []).join(' · ') }}</span>
-      </div>
       <div v-if="!p.compatible && p.incompatibleReason" class="hint market-warning">{{ p.incompatibleReason }}</div>
       <div v-if="expandedMarketId === marketKey(p)" class="market-details">
+        <div v-if="p.description" class="market-card-desc">{{ p.description }}</div>
+        <div class="market-card-meta">
+          <span v-if="p.author">{{ t('plugins.market.author') }}: {{ p.author }}</span>
+          <span>{{ t('plugins.market.platforms') }}: {{ platformsLabel(p) }}</span>
+          <span v-if="(p.tags ?? []).length">{{ (p.tags ?? []).join(' · ') }}</span>
+        </div>
         <div v-if="p.changelog"><b>{{ t('plugins.market.changelog') }}</b>: {{ p.changelog }}</div>
         <div v-if="(p.commands ?? []).length">
           <b>{{ t('plugins.market.commands') }}</b>: {{ (p.commands ?? []).map((c) => '/' + c).join(' ') }}
