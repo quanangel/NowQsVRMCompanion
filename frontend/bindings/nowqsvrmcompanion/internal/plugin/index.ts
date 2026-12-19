@@ -7,6 +7,12 @@ export {
 };
 
 export type {
+    MarketInstallResult,
+    MarketPlugin,
+    MarketSettings,
+    MarketSourceInfo,
+    MarketSourceStatus,
+    MarketView,
     PluginCommand,
     PluginCommandEntry,
     PluginConfigFieldEntry,

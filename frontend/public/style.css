@@ -1987,6 +1987,197 @@ select option {
   margin-left: auto;
 }
 
+/* ---------- 插件市场（记录 179） ---------- */
+
+.plugins-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.plugins-tabs button {
+  flex: 1;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: #9aa3ba;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.plugins-tabs button.active {
+  color: #e8eaf2;
+  background: rgba(122, 162, 255, 0.22);
+  border-color: rgba(122, 162, 255, 0.45);
+}
+
+.plugins-tab-badge {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #ff8a65;
+  color: #1b1f2a;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+.market-panel {
+  gap: 8px;
+}
+
+.market-toolbar .market-search {
+  flex: 1;
+  min-width: 120px;
+}
+
+.market-source-filter {
+  max-width: 150px;
+}
+
+.market-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.market-sources-title {
+  font-size: 12px;
+  color: #aab6d4;
+  font-weight: 600;
+}
+
+.market-source-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.market-source-name {
+  width: 110px;
+  flex: none;
+  min-width: 0;
+}
+
+.market-source-url {
+  flex: 1;
+  min-width: 0;
+}
+
+.market-card {
+  gap: 5px;
+}
+
+.market-card.incompatible {
+  opacity: 0.75;
+}
+
+.market-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.market-card-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.market-card-name {
+  font-weight: 600;
+  color: #e8eaf2;
+}
+
+.market-card-actions {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.market-badge {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.market-badge.source {
+  background: rgba(122, 162, 255, 0.16);
+  color: #b8c9ff;
+}
+
+.market-badge.installed {
+  background: rgba(122, 200, 160, 0.2);
+  color: #a8e6c5;
+}
+
+.market-badge.update {
+  background: rgba(255, 190, 120, 0.2);
+  color: #ffd9ad;
+}
+
+.market-badge.official {
+  background: rgba(122, 162, 255, 0.22);
+  color: #c8d6ff;
+}
+
+.market-badge.danger {
+  background: rgba(255, 120, 120, 0.18);
+  color: #ffb4b4;
+}
+
+.market-card-desc {
+  font-size: 12px;
+  color: #c3cadc;
+  line-height: 1.45;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.market-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10px;
+  color: #8891a8;
+}
+
+.market-details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11px;
+  color: #c3cadc;
+  line-height: 1.45;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.market-warning {
+  color: #ffb4b4;
+}
+
+.mini-btn.danger {
+  color: #ffb4b4;
+  border-color: rgba(255, 120, 120, 0.25);
+}
+
 .field {
   display: flex;
   align-items: center;
@@ -2883,6 +3074,66 @@ html[data-theme="light"] .hint {
 
 html[data-theme="light"] .plugin-card {
   border-color: rgba(30, 40, 90, 0.08);
+}
+
+html[data-theme="light"] .plugins-tabs button {
+  color: #5a6378;
+  background: rgba(30, 40, 90, 0.05);
+  border-color: rgba(30, 40, 90, 0.08);
+}
+
+html[data-theme="light"] .plugins-tabs button.active {
+  color: #1c2333;
+  background: rgba(106, 111, 240, 0.14);
+  border-color: rgba(106, 111, 240, 0.3);
+}
+
+html[data-theme="light"] .market-card-name {
+  color: #1c2333;
+}
+
+html[data-theme="light"] .market-card-desc,
+html[data-theme="light"] .market-details {
+  color: #3c4356;
+}
+
+html[data-theme="light"] .market-sources {
+  background: rgba(255, 255, 255, 0.5);
+  border-color: rgba(30, 40, 90, 0.08);
+}
+
+html[data-theme="light"] .market-sources-title {
+  color: #1c2333;
+}
+
+html[data-theme="light"] .market-badge.source {
+  background: rgba(106, 111, 240, 0.12);
+  color: #4a55c8;
+}
+
+html[data-theme="light"] .market-badge.installed {
+  background: rgba(60, 160, 100, 0.14);
+  color: #2f7d4f;
+}
+
+html[data-theme="light"] .market-badge.update {
+  background: rgba(220, 140, 40, 0.16);
+  color: #9a5b0e;
+}
+
+html[data-theme="light"] .market-badge.official {
+  background: rgba(106, 111, 240, 0.14);
+  color: #4a55c8;
+}
+
+html[data-theme="light"] .market-badge.danger,
+html[data-theme="light"] .market-warning {
+  color: #c0392b;
+}
+
+html[data-theme="light"] .mini-btn.danger {
+  color: #c0392b;
+  border-color: rgba(192, 57, 43, 0.25);
 }
 
 html[data-theme="light"] .provider-item.on {

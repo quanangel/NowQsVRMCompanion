@@ -1,12 +1,21 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Events } from '@wailsio/runtime'
 import * as PluginService from '../../bindings/nowqsvrmcompanion/internal/plugin/pluginservice'
 import * as WindowService from '../../bindings/nowqsvrmcompanion/internal/window/windowservice'
-import type { PluginInfo } from '../../bindings/nowqsvrmcompanion/internal/plugin/models'
+import type {
+  MarketPlugin,
+  MarketSettings,
+  MarketSourceInfo,
+  MarketView,
+  PluginInfo,
+} from '../../bindings/nowqsvrmcompanion/internal/plugin/models'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
+
+type Tab = 'market' | 'installed'
+const tab = ref<Tab>('market')
 
 const plugins = ref<PluginInfo[]>([])
 const pluginError = ref('')
@@ -15,11 +24,62 @@ const busy = ref(false)
 const note = ref('')
 const unsubs: Array<() => void> = []
 
+const marketView = ref<MarketView | null>(null)
+const marketSettings = ref<MarketSettings | null>(null)
+const marketLoading = ref(false)
+const marketError = ref('')
+const marketBusyId = ref('')
+const checkingUpdates = ref(false)
+const savingSources = ref(false)
+const marketSearch = ref('')
+const marketSourceFilter = ref('all')
+const marketOnlyCompatible = ref(false)
+const expandedMarketId = ref('')
+const showSources = ref(false)
+const sourceDrafts = ref<MarketSourceInfo[]>([])
+const autoCheckDraft = ref(false)
+
 function flash(msg: string) {
   note.value = msg
   setTimeout(() => {
     if (note.value === msg) note.value = ''
   }, 2500)
+}
+
+function cloneSources(list: MarketSourceInfo[] | null | undefined): MarketSourceInfo[] {
+  return (list ?? []).map((s) => ({ ...s }))
+}
+
+function marketKey(p: MarketPlugin): string {
+  return `${p.sourceId}:${p.id}`
+}
+
+const marketPlugins = computed<MarketPlugin[]>(() => marketView.value?.plugins ?? [])
+const updateCount = computed(() => marketPlugins.value.filter((p) => p.updateAvailable).length)
+const updatesById = computed<Record<string, MarketPlugin>>(() => {
+  const out: Record<string, MarketPlugin> = {}
+  for (const p of marketPlugins.value) {
+    if (p.updateAvailable) out[p.id] = p
+  }
+  return out
+})
+const sourceWarnings = computed(() => (marketView.value?.sources ?? []).filter((s) => s.enabled && (!s.ok || !!s.error)))
+const filteredMarketPlugins = computed<MarketPlugin[]>(() => {
+  const q = marketSearch.value.trim().toLowerCase()
+  return marketPlugins.value.filter((p) => {
+    if (marketSourceFilter.value !== 'all' && p.sourceId !== marketSourceFilter.value) return false
+    if (marketOnlyCompatible.value && !p.compatible) return false
+    if (!q) return true
+    const haystack = [p.name, p.id, p.description, p.author, ...(p.tags ?? []), ...(p.commands ?? [])]
+      .join(' ')
+      .toLowerCase()
+    return haystack.includes(q)
+  })
+})
+
+function platformsLabel(p: MarketPlugin): string {
+  const list = p.platforms ?? []
+  return list.length > 0 ? list.join(' / ') : t('plugins.market.allPlatforms')
 }
 
 async function loadPlugins(refresh = false) {
@@ -28,6 +88,165 @@ async function loadPlugins(refresh = false) {
     plugins.value = (refresh ? await PluginService.Reload() : await PluginService.ListPlugins()) ?? []
   } catch (e) {
     pluginError.value = t('plugins.readFailed', { err: e })
+  }
+}
+
+async function loadMarket(force = false) {
+  marketLoading.value = true
+  marketError.value = ''
+  try {
+    marketView.value = await PluginService.GetMarketPlugins(force)
+  } catch (e) {
+    marketError.value = t('plugins.market.loadFailed', { err: e })
+  } finally {
+    marketLoading.value = false
+  }
+}
+
+async function loadMarketSettings() {
+  try {
+    const ms = await PluginService.GetMarketSettings()
+    marketSettings.value = ms
+    sourceDrafts.value = cloneSources(ms.sources)
+    autoCheckDraft.value = !!ms.autoCheckUpdates
+  } catch (e) {
+    marketError.value = t('plugins.market.loadFailed', { err: e })
+  }
+}
+
+async function initMarket() {
+  await loadMarketSettings()
+  await loadMarket(!!autoCheckDraft.value)
+}
+
+async function refreshMarket() {
+  await loadMarket(true)
+}
+
+async function checkUpdates() {
+  if (checkingUpdates.value) return
+  checkingUpdates.value = true
+  marketError.value = ''
+  try {
+    const view = await PluginService.CheckPluginUpdates()
+    marketView.value = view
+    const n = (view?.plugins ?? []).filter((p) => p.updateAvailable).length
+    flash(n > 0 ? t('plugins.market.updatesFound', { n }) : t('plugins.market.upToDate'))
+  } catch (e) {
+    marketError.value = t('plugins.market.loadFailed', { err: e })
+  } finally {
+    checkingUpdates.value = false
+  }
+}
+
+async function saveSources() {
+  if (savingSources.value) return
+  savingSources.value = true
+  marketError.value = ''
+  try {
+    await PluginService.SaveMarketSettings(
+      sourceDrafts.value.map((s) => ({
+        id: s.id,
+        name: s.name,
+        url: s.url,
+        enabled: s.enabled,
+        official: s.official,
+        displayName: s.displayName,
+      })),
+      autoCheckDraft.value,
+    )
+    await loadMarketSettings()
+    await loadMarket(true)
+    flash(t('plugins.market.sourceSaved'))
+  } catch (e) {
+    marketError.value = t('plugins.market.saveFailed', { err: e })
+  } finally {
+    savingSources.value = false
+  }
+}
+
+async function resetSources() {
+  if (savingSources.value) return
+  savingSources.value = true
+  marketError.value = ''
+  try {
+    const ms = await PluginService.ResetMarketSources()
+    marketSettings.value = ms
+    sourceDrafts.value = cloneSources(ms.sources)
+    autoCheckDraft.value = !!ms.autoCheckUpdates
+    await loadMarket(true)
+    flash(t('plugins.market.resetDone'))
+  } catch (e) {
+    marketError.value = t('plugins.market.saveFailed', { err: e })
+  } finally {
+    savingSources.value = false
+  }
+}
+
+function addSource() {
+  if (sourceDrafts.value.length >= 16) {
+    marketError.value = t('plugins.market.sourceLimit', { n: 16 })
+    return
+  }
+  sourceDrafts.value.push({
+    id: '',
+    name: '',
+    url: '',
+    enabled: true,
+    official: false,
+    displayName: '',
+  })
+  showSources.value = true
+}
+
+function removeSource(index: number) {
+  sourceDrafts.value.splice(index, 1)
+}
+
+async function installMarket(p: MarketPlugin) {
+  if (marketBusyId.value) return
+  marketBusyId.value = marketKey(p)
+  marketError.value = ''
+  try {
+    const res = await PluginService.InstallFromMarket(p.sourceId, p.id)
+    await Promise.all([loadPlugins(true), loadMarket(false)])
+    flash(t('plugins.market.installedToast', { name: p.name || p.id, version: res.version }))
+  } catch (e) {
+    marketError.value = t('plugins.market.actionFailed', { err: e })
+  } finally {
+    marketBusyId.value = ''
+  }
+}
+
+async function updateMarket(p: MarketPlugin) {
+  if (marketBusyId.value) return
+  marketBusyId.value = marketKey(p)
+  marketError.value = ''
+  try {
+    const res = await PluginService.UpdatePlugin(p.sourceId, p.id)
+    await Promise.all([loadPlugins(true), loadMarket(false)])
+    flash(t('plugins.market.updatedToast', { name: p.name || p.id, version: res.version }))
+  } catch (e) {
+    marketError.value = t('plugins.market.actionFailed', { err: e })
+  } finally {
+    marketBusyId.value = ''
+  }
+}
+
+async function uninstallPlugin(p: PluginInfo) {
+  if (busy.value || marketBusyId.value) return
+  if (!window.confirm(t('plugins.confirmUninstall', { name: p.name || p.id }))) return
+  busy.value = true
+  pluginError.value = ''
+  try {
+    await PluginService.UninstallPlugin(p.id)
+    await loadPlugins()
+    await loadMarket(false)
+    flash(t('plugins.market.uninstalledToast', { name: p.name || p.id }))
+  } catch (e) {
+    pluginError.value = t('plugins.market.uninstallFailed', { err: e })
+  } finally {
+    busy.value = false
   }
 }
 
@@ -87,6 +306,7 @@ async function installPluginZip(e: Event) {
     }
     const id = await PluginService.InstallZipBase64(file.name, btoa(bin))
     await loadPlugins(true)
+    await loadMarket(false)
     flash(t('plugins.installed', { id }))
   } catch (err) {
     pluginError.value = t('common.installFailed', { err })
@@ -98,9 +318,10 @@ async function installPluginZip(e: Event) {
 onMounted(() => {
   void loadPlugins()
   void PluginService.ToolsEnabled().then((v) => (toolsEnabled.value = !!v)).catch(() => undefined)
+  void initMarket()
   unsubs.push(
     Events.On('plugins:changed', () => {
-      if (plugins.value.length > 0) void loadPlugins()
+      void loadPlugins()
     }),
   )
 })
@@ -111,9 +332,160 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="sec">
+  <div class="plugins-tabs">
+    <button :class="{ active: tab === 'market' }" @click="tab = 'market'">
+      {{ t('plugins.tabMarket') }}
+      <span v-if="updateCount > 0" class="plugins-tab-badge">{{ updateCount }}</span>
+    </button>
+    <button :class="{ active: tab === 'installed' }" @click="tab = 'installed'">
+      {{ t('plugins.tabInstalled') }}
+      <span class="p-fb">{{ plugins.length }}</span>
+    </button>
+  </div>
+  <div v-if="note" class="settings-note">{{ note }}</div>
+
+  <section v-if="tab === 'market'" class="sec market-panel">
+    <div class="row market-toolbar">
+      <input v-model="marketSearch" class="market-search" :placeholder="t('plugins.market.searchPlaceholder')" />
+      <select v-model="marketSourceFilter" class="market-source-filter">
+        <option value="all">{{ t('plugins.market.sourceFilterAll') }}</option>
+        <option v-for="s in marketView?.sources ?? []" :key="s.id" :value="s.id">{{ s.name }}</option>
+      </select>
+      <label class="check">
+        <input v-model="marketOnlyCompatible" type="checkbox" />
+        {{ t('plugins.market.onlyCompatible') }}
+      </label>
+    </div>
+    <div class="row">
+      <button class="mini-btn" :disabled="marketLoading || !!marketBusyId" @click="refreshMarket">
+        {{ t('settings.refresh') }}
+      </button>
+      <button class="mini-btn" :disabled="checkingUpdates || !!marketBusyId" @click="checkUpdates">
+        {{ checkingUpdates ? t('plugins.market.checking') : t('plugins.market.checkUpdates') }}
+      </button>
+      <button class="mini-btn" :class="{ primary: showSources }" @click="showSources = !showSources">
+        {{ showSources ? t('plugins.market.hideSources') : t('plugins.market.manageSources') }}
+      </button>
+      <span v-if="marketView?.fetchedAt" class="hint">{{ marketView.fetchedAt }}</span>
+    </div>
+
+    <div v-if="showSources" class="market-sources">
+      <div class="row">
+        <span class="market-sources-title">{{ t('plugins.market.sourcesTitle') }}</span>
+        <label class="check">
+          <input v-model="autoCheckDraft" type="checkbox" />
+          {{ t('plugins.market.autoCheck') }}
+        </label>
+      </div>
+      <div class="hint">{{ t('plugins.market.sourcesHint') }}</div>
+      <div v-if="sourceDrafts.length === 0" class="hint">{{ t('plugins.market.noSources') }}</div>
+      <div v-for="(s, idx) in sourceDrafts" :key="s.id || 'new-' + idx" class="market-source-row">
+        <input v-model="s.enabled" type="checkbox" :title="t('plugins.market.enabled')" />
+        <input
+          v-model="s.name"
+          class="market-source-name"
+          :placeholder="s.official ? t('plugins.market.officialName') : t('plugins.market.sourceNamePlaceholder')"
+        />
+        <input v-model="s.url" class="market-source-url" :placeholder="t('plugins.market.sourceUrlPlaceholder')" />
+        <span v-if="s.official" class="market-badge official">{{ t('plugins.market.official') }}</span>
+        <button class="mini-btn" @click="removeSource(idx)">{{ t('plugins.market.delete') }}</button>
+      </div>
+      <div class="row">
+        <button class="mini-btn" @click="addSource">+ {{ t('plugins.market.addSource') }}</button>
+        <button class="mini-btn primary" :disabled="savingSources" @click="saveSources">
+          {{ t('plugins.market.saveSources') }}
+        </button>
+        <button class="mini-btn" :disabled="savingSources" @click="resetSources">
+          {{ t('plugins.market.resetDefaults') }}
+        </button>
+      </div>
+      <div class="hint">{{ t('plugins.market.thirdPartyHint') }}</div>
+    </div>
+
+    <div v-for="s in sourceWarnings" :key="'w-' + s.id" class="hint market-warning">
+      {{
+        s.ok
+          ? t('plugins.market.cacheWarning', { name: s.name, err: s.error })
+          : t('plugins.market.sourceFailed', { name: s.name, err: s.error })
+      }}
+    </div>
+    <div v-if="marketError" class="hint market-warning">{{ marketError }}</div>
+
+    <div v-if="marketLoading" class="hint">{{ t('plugins.market.loading') }}</div>
+    <div v-else-if="filteredMarketPlugins.length === 0" class="hint">
+      {{ marketPlugins.length === 0 ? t('plugins.market.empty') : t('plugins.market.noMatch') }}
+    </div>
+    <div
+      v-for="p in filteredMarketPlugins"
+      :key="marketKey(p)"
+      class="plugin-card market-card"
+      :class="{ incompatible: !p.compatible }"
+    >
+      <div class="market-card-head">
+        <div class="market-card-title">
+          <span class="market-card-name">{{ p.name || p.id }}</span>
+          <span class="p-fb">v{{ p.version }}</span>
+          <span class="market-badge source">{{ p.sourceName }}</span>
+          <span v-if="p.installed" class="market-badge installed">{{ t('plugins.market.installed') }}</span>
+          <span v-if="p.updateAvailable" class="market-badge update">
+            {{ t('plugins.market.updateAvailable', { version: p.version }) }}
+          </span>
+          <span v-if="!p.compatible" class="market-badge danger">{{ t('plugins.market.incompatible') }}</span>
+        </div>
+        <div class="market-card-actions">
+          <button
+            v-if="p.compatible && p.updateAvailable"
+            class="mini-btn primary"
+            :disabled="!!marketBusyId"
+            @click="updateMarket(p)"
+          >
+            {{ marketBusyId === marketKey(p) ? t('plugins.market.updating') : t('plugins.market.update') }}
+          </button>
+          <button
+            v-else-if="p.compatible"
+            class="mini-btn"
+            :class="{ primary: !p.installed }"
+            :disabled="!!marketBusyId"
+            @click="installMarket(p)"
+          >
+            {{
+              marketBusyId === marketKey(p)
+                ? t('plugins.market.installing')
+                : p.installed
+                  ? t('plugins.market.reinstall')
+                  : t('plugins.market.install')
+            }}
+          </button>
+          <button class="mini-btn" @click="expandedMarketId = expandedMarketId === marketKey(p) ? '' : marketKey(p)">
+            {{ expandedMarketId === marketKey(p) ? t('plugins.market.hideDetails') : t('plugins.market.details') }}
+          </button>
+        </div>
+      </div>
+      <div class="market-card-desc">{{ p.description }}</div>
+      <div class="market-card-meta">
+        <span v-if="p.author">{{ t('plugins.market.author') }}: {{ p.author }}</span>
+        <span>{{ t('plugins.market.platforms') }}: {{ platformsLabel(p) }}</span>
+        <span v-if="(p.tags ?? []).length">{{ (p.tags ?? []).join(' · ') }}</span>
+      </div>
+      <div v-if="!p.compatible && p.incompatibleReason" class="hint market-warning">{{ p.incompatibleReason }}</div>
+      <div v-if="expandedMarketId === marketKey(p)" class="market-details">
+        <div v-if="p.changelog"><b>{{ t('plugins.market.changelog') }}</b>: {{ p.changelog }}</div>
+        <div v-if="(p.commands ?? []).length">
+          <b>{{ t('plugins.market.commands') }}</b>: {{ (p.commands ?? []).map((c) => '/' + c).join(' ') }}
+        </div>
+        <div v-if="(p.permissions ?? []).length">
+          <b>{{ t('plugins.market.permissions') }}</b>: {{ (p.permissions ?? []).join(', ') }}
+        </div>
+        <div class="hint">
+          ID: {{ p.id }} · {{ t('plugins.market.source') }}: {{ p.sourceName }}
+          <span v-if="p.minAppVersion"> · {{ t('plugins.market.minAppVersion', { version: p.minAppVersion }) }}</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section v-else class="sec">
     <h3>{{ t('plugins.section') }}</h3>
-    <div v-if="note" class="settings-note">{{ note }}</div>
     <div class="row">
       <label class="check">
         <input type="checkbox" v-model="toolsEnabled" :disabled="busy" @change="saveToolsEnabled" />
@@ -143,12 +515,32 @@ onBeforeUnmount(() => {
           <span class="p-fb">v{{ p.version }}</span>
         </label>
         <span class="p-fb plugin-commands">{{ (p.commands ?? []).map((c) => '/' + c.name).join(' ') }}</span>
+        <button
+          v-if="updatesById[p.id]"
+          class="mini-btn primary"
+          :disabled="busy || !!marketBusyId"
+          @click="updateMarket(updatesById[p.id])"
+        >
+          {{
+            marketBusyId === marketKey(updatesById[p.id])
+              ? t('plugins.market.updating')
+              : t('plugins.market.update')
+          }}
+        </button>
         <button v-if="p.panel" class="mini-btn" :disabled="busy" @click="openPluginPanel(p)">{{ t('plugins.panel') }}</button>
-        <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="openPluginSettings(p)">{{ t('plugins.settings') }}</button>
+        <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="openPluginSettings(p)">
+          {{ t('plugins.settings') }}
+        </button>
+        <button class="mini-btn danger" :disabled="busy || !!marketBusyId" @click="uninstallPlugin(p)">
+          {{ t('plugins.market.uninstall') }}
+        </button>
+      </div>
+      <div v-if="updatesById[p.id]" class="hint">
+        {{ t('plugins.market.updateHint', { version: updatesById[p.id].version }) }}
       </div>
     </div>
-    <div v-if="pluginError" class="hint" style="color: #ffb4b4">{{ pluginError }}</div>
-    <div v-for="p in plugins.filter((x) => x.error)" :key="p.id + '-err'" class="hint" style="color: #ffb4b4">
+    <div v-if="pluginError" class="hint market-warning">{{ pluginError }}</div>
+    <div v-for="p in plugins.filter((x) => x.error)" :key="p.id + '-err'" class="hint market-warning">
       {{ t('common.itemError', { name: p.name || p.id, err: p.error }) }}
     </div>
     <div class="hint">{{ t('plugins.footerHint') }}</div>

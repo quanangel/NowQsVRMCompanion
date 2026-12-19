@@ -37,6 +37,13 @@ export function BroadcastLanguage(): $CancellablePromise<void> {
 }
 
 /**
+ * CheckPluginUpdates 强制刷新市场索引并返回带 updateAvailable 标记的列表。
+ */
+export function CheckPluginUpdates(): $CancellablePromise<$models.MarketView> {
+    return $Call.ByID(1120259191);
+}
+
+/**
  * DispatchEvent 向正在运行且订阅了该事件的插件广播（异步，2s 超时）。
  */
 export function DispatchEvent(name: string, payload: { [_ in string]?: any } | null): $CancellablePromise<void> {
@@ -58,11 +65,33 @@ export function GetCommands(): $CancellablePromise<$models.PluginCommandEntry[] 
 }
 
 /**
+ * GetMarketPlugins 拉取全部启用的市场源（ETag 条件请求 + 离线缓存回退），合并去重后返回。
+ * forceRefresh=true 跳过 If-None-Match 强制重新下载索引；网络失败仍会回退到已有缓存。
+ */
+export function GetMarketPlugins(forceRefresh: boolean): $CancellablePromise<$models.MarketView> {
+    return $Call.ByID(4187742456, forceRefresh);
+}
+
+/**
+ * GetMarketSettings 返回当前市场源配置（含官方默认地址与展示名）。
+ */
+export function GetMarketSettings(): $CancellablePromise<$models.MarketSettings> {
+    return $Call.ByID(2627520421);
+}
+
+/**
  * GetToolbarItems 返回启用且被用户允许显示在主界面按钮组的插件按钮。
  * 每个插件最多返回 1 个按钮（取第一条 toolbar 声明），避免同一插件占用多个位置。
  */
 export function GetToolbarItems(): $CancellablePromise<$models.PluginToolbarItem[] | null> {
     return $Call.ByID(371275533);
+}
+
+/**
+ * InstallFromMarket 从指定市场源安装（或覆盖重装）插件。
+ */
+export function InstallFromMarket(sourceID: string, pluginID: string): $CancellablePromise<$models.MarketInstallResult> {
+    return $Call.ByID(3773885831, sourceID, pluginID);
 }
 
 /**
@@ -122,6 +151,20 @@ export function Reload(): $CancellablePromise<$models.PluginInfo[] | null> {
 }
 
 /**
+ * ResetMarketSources 恢复默认官方源（保留自动检查开关）。
+ */
+export function ResetMarketSources(): $CancellablePromise<$models.MarketSettings> {
+    return $Call.ByID(1796906883);
+}
+
+/**
+ * SaveMarketSettings 校验并保存市场源列表与自动检查开关。空 ID/非法 ID/重复 ID 会分配新的 src-* ID。
+ */
+export function SaveMarketSettings(inputs: $models.MarketSourceInfo[] | null, autoCheckUpdates: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3732159240, inputs, autoCheckUpdates);
+}
+
+/**
  * SavePluginConfig 保存插件配置（secret 字段用 DPAPI 加密，留空保持原值）。
  */
 export function SavePluginConfig(id: string, values: { [_ in string]?: string } | null): $CancellablePromise<void> {
@@ -175,4 +218,18 @@ export function ToolBridge(): $CancellablePromise<[llm$0.ToolDef[] | null, llm$0
  */
 export function ToolsEnabled(): $CancellablePromise<boolean> {
     return $Call.ByID(4140511964);
+}
+
+/**
+ * UninstallPlugin 卸载插件目录并停止其进程；保留插件配置与 plugin-data/<id>/ 用户数据。
+ */
+export function UninstallPlugin(id: string): $CancellablePromise<void> {
+    return $Call.ByID(377225097, id);
+}
+
+/**
+ * UpdatePlugin 将已安装插件更新到市场源中的最新版本。
+ */
+export function UpdatePlugin(sourceID: string, pluginID: string): $CancellablePromise<$models.MarketInstallResult> {
+    return $Call.ByID(3658039146, sourceID, pluginID);
 }

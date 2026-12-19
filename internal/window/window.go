@@ -295,10 +295,10 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		}
 	case "plugins":
 		target = &s.pluginsWin
-		w, h := panelSize(st, 460, 640)
+		w, h := panelSize(st, 560, 660)
 		opts = application.WebviewWindowOptions{
 			Name: "plugins", Title: i18n.T("win.plugins"),
-			Width: w, Height: h, MinWidth: 360, MinHeight: 400,
+			Width: w, Height: h, MinWidth: 380, MinHeight: 420,
 			Frameless: true, AlwaysOnTop: false, DefaultContextMenuDisabled: true, Hidden: true,
 			BackgroundType: application.BackgroundTypeTransparent,
 			Windows:        s.panelDefaults(),

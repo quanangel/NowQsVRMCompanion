@@ -122,6 +122,26 @@ func (p *PersonaSettings) Normalize() {
 	}
 }
 
+// 官方插件市场源（记录 179）：索引位于独立插件仓库的 market/index.json。
+const (
+	OfficialMarketSourceID = "official"
+	OfficialMarketURL      = "http://git.nowqs.top/NowQs/vrm-companion-plugin/raw/branch/main/market/index.json"
+)
+
+// MarketSource 插件市场源。URL 指向 schemaVersion=1 的市场索引；Name 为空时官方源按当前语言显示，
+// 第三方源回退为 URL 主机名。
+type MarketSource struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Enabled bool   `json:"enabled"`
+}
+
+// DefaultMarketSources 返回默认市场源列表（仅官方源，启用）。
+func DefaultMarketSources() []MarketSource {
+	return []MarketSource{{ID: OfficialMarketSourceID, Name: "", URL: OfficialMarketURL, Enabled: true}}
+}
+
 // PluginSettings 插件的启用状态与配置值（默认全部启用，禁用项列入 Disabled）。
 type PluginSettings struct {
 	Disabled     []string                     `json:"disabled"`
@@ -134,6 +154,20 @@ type PluginSettings struct {
 	// ActionShortcuts 记录插件声明的动作快捷键（pluginID → actionID → 加速键）。
 	// 键存在=用户覆盖（空串=解绑），不存在=用 manifest 声明的默认值。
 	ActionShortcuts map[string]map[string]string `json:"actionShortcuts"`
+	// MarketSources 插件市场源（记录 179）。nil=旧配置未写过，按默认官方源处理；
+	// 显式 [] 表示用户删除了全部源，不再自动补回。
+	MarketSources    []MarketSource `json:"marketSources"`
+	AutoCheckUpdates bool           `json:"autoCheckUpdates"`
+}
+
+// MarketSourcesList 返回市场源副本；nil 视为默认官方源。
+func (p *PluginSettings) MarketSourcesList() []MarketSource {
+	if p.MarketSources == nil {
+		return DefaultMarketSources()
+	}
+	out := make([]MarketSource, len(p.MarketSources))
+	copy(out, p.MarketSources)
+	return out
 }
 
 func (p *PluginSettings) IsDisabled(id string) bool {
@@ -567,6 +601,7 @@ func Default() *Config {
 			Name:        DefaultPersonaName,
 			Personality: DefaultPersonaPersonality,
 		},
+		Plugins:   PluginSettings{MarketSources: DefaultMarketSources()},
 		Skills:    SkillSettings{Disabled: []string{}, Seeded: []string{}},
 		WebSearch: WebSearchSettings{Enabled: true},
 		LLM: LLMSettings{
@@ -638,6 +673,9 @@ func Load() (*Config, error) {
 	cfg.Shortcuts.Normalize()
 	cfg.Persona.Normalize()
 	cfg.UI.Normalize()
+	if cfg.Plugins.MarketSources == nil {
+		cfg.Plugins.MarketSources = DefaultMarketSources()
+	}
 	return cfg, nil
 }
 

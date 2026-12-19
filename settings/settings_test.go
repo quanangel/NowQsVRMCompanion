@@ -324,3 +324,68 @@ func TestWindowExplicitStatePreservedAndRoundTrip(t *testing.T) {
 			reloaded.Window, reloaded.ChatWindow, reloaded.Windows)
 	}
 }
+
+func TestMarketSourcesDefaultsAndLegacyConfig(t *testing.T) {
+	cfg := Default()
+	if len(cfg.Plugins.MarketSources) != 1 {
+		t.Fatalf("default market sources: %+v", cfg.Plugins.MarketSources)
+	}
+	src := cfg.Plugins.MarketSources[0]
+	if src.ID != OfficialMarketSourceID || src.URL != OfficialMarketURL || !src.Enabled {
+		t.Fatalf("default official source: %+v", src)
+	}
+	if cfg.Plugins.AutoCheckUpdates {
+		t.Fatal("autoCheckUpdates should default to false")
+	}
+
+	// 旧配置没有 plugins.marketSources 字段：应保留默认官方源。
+	isolateConfigDir(t)
+	writeConfigJSON(t, `{"plugins":{"disabled":["x"],"toolsEnabled":true}}`)
+	loaded, err := Load()
+	if err != nil {
+		t.Fatalf("load legacy: %v", err)
+	}
+	if len(loaded.Plugins.MarketSources) != 1 || loaded.Plugins.MarketSources[0].URL != OfficialMarketURL {
+		t.Fatalf("legacy config should get default official source: %+v", loaded.Plugins.MarketSources)
+	}
+	if !loaded.Plugins.ToolsEnabled || !loaded.Plugins.IsDisabled("x") {
+		t.Fatalf("legacy plugin settings lost: %+v", loaded.Plugins)
+	}
+
+	// 显式空数组表示用户删除了全部源，加载时不得自动补回官方源。
+	isolateConfigDir(t)
+	writeConfigJSON(t, `{"plugins":{"marketSources":[],"autoCheckUpdates":true}}`)
+	loaded, err = Load()
+	if err != nil {
+		t.Fatalf("load empty sources: %v", err)
+	}
+	if loaded.Plugins.MarketSources == nil || len(loaded.Plugins.MarketSources) != 0 {
+		t.Fatalf("explicit empty marketSources must stay empty: %+v", loaded.Plugins.MarketSources)
+	}
+	if !loaded.Plugins.AutoCheckUpdates {
+		t.Fatal("explicit autoCheckUpdates must be preserved")
+	}
+}
+
+func TestMarketSourcesRoundTrip(t *testing.T) {
+	isolateConfigDir(t)
+	cfg := Default()
+	cfg.Plugins.MarketSources = []MarketSource{
+		{ID: OfficialMarketSourceID, Name: "官方", URL: OfficialMarketURL, Enabled: true},
+		{ID: "src-1", Name: "第三方", URL: "https://example.com/market/index.json", Enabled: false},
+	}
+	cfg.Plugins.AutoCheckUpdates = true
+	if err := Save(cfg); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if len(reloaded.Plugins.MarketSources) != 2 || !reloaded.Plugins.AutoCheckUpdates {
+		t.Fatalf("round-trip market settings mismatch: %+v", reloaded.Plugins)
+	}
+	if reloaded.Plugins.MarketSources[1].Name != "第三方" || reloaded.Plugins.MarketSources[1].Enabled {
+		t.Fatalf("custom source mismatch: %+v", reloaded.Plugins.MarketSources[1])
+	}
+}

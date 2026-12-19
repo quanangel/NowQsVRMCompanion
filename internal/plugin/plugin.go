@@ -442,15 +442,20 @@ type PluginService struct {
 	mu      sync.Mutex
 	plugins map[string]*loadedPlugin
 	order   []string
+
+	// 插件市场（记录 179）：操作串行锁与索引缓存目录。
+	marketMu  sync.Mutex
+	marketDir string
 }
 
 // NewPluginService 构造插件服务。示例插件已拆分到独立仓库，不再内置播种（记录 178）。
 func NewPluginService(cfg *settings.Config, save func(), dir string) *PluginService {
 	s := &PluginService{
-		cfg:     cfg,
-		save:    save,
-		dir:     dir,
-		plugins: map[string]*loadedPlugin{},
+		cfg:       cfg,
+		save:      save,
+		dir:       dir,
+		plugins:   map[string]*loadedPlugin{},
+		marketDir: filepath.Join(settings.ConfigDir(), "plugin-market"),
 	}
 	s.discover()
 	go s.reapLoop()
