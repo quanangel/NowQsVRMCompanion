@@ -72,4 +72,4 @@ wails3 generate bindings -clean=true -ts -i
 
 - 所有用户可见文案走 i18n 词典（`t(...)`），不写硬编码中/英串；开发日志（console.warn 等）用英文字面量、不入库词典。
 - en 复数用 pipe 复数形式 + `t(key, named, plural)` 第三参。
-- 插件面板桥协议见仓库根 [PLUGINS.md](../PLUGINS.md) §5（init/theme/language/result 等消息）。
+- 插件面板桥协议见插件仓库 [NowQsVRMCompanionPlugin/PLUGINS.md](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/PLUGINS.md) §5（init/theme/language/result 等消息；插件开发文档已迁至插件仓库，本仓库根 `PLUGINS.md` 仅保留跳转入口）。

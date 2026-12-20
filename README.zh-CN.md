@@ -32,7 +32,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 - **对话**——多会话历史、Markdown 渲染、图片附件、人设、命令面板（`Ctrl+Shift+Space`）与 `/` 斜杠命令。
 - **语音**——TTS：系统语音（Windows SAPI / macOS `say` / Linux `espeak-ng`）、OpenAI 兼容或 VOICEVOX；ASR：Windows SAPI 或云端 Whisper（全平台）；支持全局语音输入热键。
 - **中英双语界面**——前端、Go 宿主、托盘、插件宿主消息与插件清单全部支持中/英实时切换（默认跟随系统）；提供浅色/深色主题。
-- **插件生态**——进程外 sidecar，可用任意语言编写，通过 stdio 上的 NDJSON JSON-RPC 通信；支持命令、工具栏按钮、配置 schema（secret 加密落盘）、事件钩子、插件专属全局快捷键、LLM 工具与沙箱 UI 面板；清单支持双语与可选 `platforms` 平台门禁。插件管理提供「插件市场 + 已安装」双页签，支持官方/自定义市场源、按源缓存与离线回退、一键安装/更新/卸载（卸载保留配置与插件数据）、zip 安装与 zip-slip 防护。详见 [PLUGINS.md](PLUGINS.md)。
+- **插件生态**——进程外 sidecar，可用任意语言编写，通过 stdio 上的 NDJSON JSON-RPC 通信；支持命令、工具栏按钮、配置 schema（secret 加密落盘）、事件钩子、插件专属全局快捷键、LLM 工具与沙箱 UI 面板；清单支持双语与可选 `platforms` 平台门禁。插件管理提供「插件市场 + 已安装」双页签，支持官方/自定义市场源、按源缓存与离线回退、一键安装/更新/卸载（卸载保留配置与插件数据）、zip 安装与 zip-slip 防护。详见插件仓库的 [PLUGINS.md](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/PLUGINS.md)。
 - **技能**——纯文本 `SKILL.md` 剧本按需注入提示词；内置 `find-skills`、`image-prompt`、`web-search`、`notes-todo`。详见 [SKILLS.md](SKILLS.md)。
 - **插件仓库**——示例插件位于配套仓库 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git)：`nowqs.screen`（截屏/贴图/离线识字/屏幕翻译/录屏 + 编辑器；Windows 全功能，Linux 已移植截屏/标注/OCR/翻译/录屏核心链路，摄像头/光标击键提示/滚动截屏待移植，macOS 不支持）、`nowqs.notes`（Markdown 便签）、`nowqs.todos`（待办清单）、`nowqs.reminders`（定时提醒）、`demo.echo`（最小回声演示）与 `plugin-template`。主程序不再内置或自动安装，可在 **插件管理 → 插件市场** 一键安装（官方索引由插件仓库 `market/index.json` 提供），或在 **已安装** 页用 zip 安装/手动复制到用户插件目录；示例均为 Node.js sidecar，需先安装 Node.js（deb 包已通过 `recommends` 声明，apt 默认随装）。
 - **多窗口与热键**——对话、设置、命令面板、翻译窗口、剪贴板翻译、插件面板与管理窗口均支持全局热键直达。
@@ -83,7 +83,7 @@ wails3 generate bindings -clean=true -ts -i
 ├── sessions.json   # 多会话对话历史
 ├── models\         # .vrm 模型
 ├── motions\        # .vrma 动作片段（nod/shake/wave/cheer 同名会替换内置动作）
-├── plugins\        # 插件（见 PLUGINS.md）
+├── plugins\        # 插件（开发指南见插件仓库 PLUGINS.md）
 └── skills\         # 技能（见 SKILLS.md）
 ```
 
@@ -167,7 +167,7 @@ CI 工作流（`.github/workflows/build.yml`）已备好三平台构建 + 测试
 
 ## 🧩 插件与技能
 
-插件是宿主监管下的独立可执行程序（Go / Rust / Node / Python / …）：崩溃隔离、权限门禁、空闲回收（或 `keepAlive` 常驻），单行 JSON-RPC 消息上限 16 MB。从 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git) 仓库的 [`plugin-template`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/plugin-template) 起步，或阅读 [PLUGINS.md](PLUGINS.md) 完整指南。
+插件是宿主监管下的独立可执行程序（Go / Rust / Node / Python / …）：崩溃隔离、权限门禁、空闲回收（或 `keepAlive` 常驻），单行 JSON-RPC 消息上限 16 MB。从 [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git) 仓库的 [`plugin-template`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/plugin-template) 起步，或阅读插件仓库的 [PLUGINS.md](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/PLUGINS.md) 完整指南。
 
 主程序的 **插件管理** 窗口提供「插件市场 + 已安装」双页签：插件市场默认读取插件仓库的 `market/index.json` 官方索引，也支持添加自定义市场源，按源缓存并在离线时回退；已安装页可检查更新、更新、卸载（保留配置与 `plugin-data`）以及 zip 安装。
 
@@ -213,7 +213,7 @@ NowQsVRMCompanion/
 
 ## 📚 文档
 
-- [PLUGINS.md](PLUGINS.md)——插件清单 schema、RPC 协议、生命周期、权限
+- [PLUGINS.md](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/PLUGINS.md)——插件清单 schema、RPC 协议、生命周期、权限（维护于插件仓库 `NowQsVRMCompanionPlugin`）
 - [SKILLS.md](SKILLS.md)——技能格式与内置技能
 - [frontend/README.md](frontend/README.md)——前端结构、窗口路由、主题/多语言
 - `DEVELOPMENT.md`——主设计文档与实现记录（位于上级工作区目录，不在本仓库内）
