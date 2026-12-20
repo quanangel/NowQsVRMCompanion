@@ -92,6 +92,9 @@ export function HideTranslate(): $CancellablePromise<void> {
     return $Call.ByID(360533184);
 }
 
+/**
+ * IsClickThrough 返回手动整窗穿透配置（而非瞬时的透明区域自动穿透样式）。
+ */
 export function IsClickThrough(): $CancellablePromise<boolean> {
     return $Call.ByID(692198807);
 }
@@ -135,6 +138,14 @@ export function RestoreWindows(): $CancellablePromise<void> {
  */
 export function SetClickThrough(on: boolean): $CancellablePromise<void> {
     return $Call.ByID(3189250971, on);
+}
+
+/**
+ * SetMainHitMask 接收主窗口交互掩码（base64 位图，行优先低位优先，1=可接收鼠标）。
+ * 记录 191：前端按模型轮廓与可见控件生成，宿主据此让透明区域鼠标穿透。
+ */
+export function SetMainHitMask(cols: number, rows: number, data: string): $CancellablePromise<void> {
+    return $Call.ByID(4151542716, cols, rows, data);
 }
 
 /**

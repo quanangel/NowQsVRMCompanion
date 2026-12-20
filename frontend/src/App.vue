@@ -14,6 +14,7 @@ import { playWav, stopPlayback } from './voice/player'
 import Toolbar from './ui/Toolbar.vue'
 import ChatBubble from './ui/ChatBubble.vue'
 import { t } from './i18n'
+import { HIT_CELL, bytesToBase64, dilateInto, gridSize, maskBytes, setMaskBit } from './hitMask'
 
 const WIN_W = 400
 const WIN_H = 640
@@ -28,6 +29,45 @@ const unsubs: Array<() => void> = []
 let downX = 0
 let downY = 0
 let gazeSeen = false
+let maskTimer = 0
+let lastMaskKey = ''
+
+// 主窗交互掩码：模型可见像素（外扩 1 格）+ 工具按钮/气泡/提示等可见 DOM 控件。
+// 透明区域交给宿主按平台原生方式穿透；未上报前宿主保持整窗可交互。
+function buildHitMask() {
+  const { cols, rows } = gridSize(window.innerWidth || WIN_W, window.innerHeight || WIN_H)
+  const bits = new Uint8Array(maskBytes(cols, rows))
+  const model = stage?.getHitMask()
+  if (model && model.cols === cols && model.rows === rows) {
+    dilateInto(bits, cols, rows, model.bits, 1)
+  }
+  const controls = document.querySelectorAll('.toolbar .tool-btn, .bubble, .toast')
+  controls.forEach((el) => {
+    const r = el.getBoundingClientRect()
+    if (r.width <= 0 || r.height <= 0) return
+    const x0 = Math.max(0, Math.floor((r.left - 1) / HIT_CELL))
+    const y0 = Math.max(0, Math.floor((r.top - 1) / HIT_CELL))
+    const x1 = Math.min(cols - 1, Math.ceil((r.right + 1) / HIT_CELL) - 1)
+    const y1 = Math.min(rows - 1, Math.ceil((r.bottom + 1) / HIT_CELL) - 1)
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) setMaskBit(bits, cols, x, y)
+    }
+  })
+  return { cols, rows, bits }
+}
+
+async function pushHitMask() {
+  const { cols, rows, bits } = buildHitMask()
+  const data = bytesToBase64(bits)
+  const key = `${cols}x${rows}:${data}`
+  if (key === lastMaskKey) return
+  try {
+    await WindowService.SetMainHitMask(cols, rows, data)
+    lastMaskKey = key
+  } catch {
+    /* 宿主暂不可用：下一轮重试 */
+  }
+}
 
 function onCanvasPointerDown(e: PointerEvent) {
   downX = e.screenX
@@ -305,11 +345,15 @@ onMounted(() => {
   }))
   unsubs.push(Events.On('ui:reset-position', () => void placeWindow(true)))
 
-void placeWindow()
+  maskTimer = window.setInterval(() => void pushHitMask(), 150)
+  void pushHitMask()
+
+  void placeWindow()
   void bootstrap()
 })
 
 onBeforeUnmount(() => {
+  if (maskTimer) window.clearInterval(maskTimer)
   for (const off of unsubs) off()
   removeMouse?.()
   stage?.destroy()

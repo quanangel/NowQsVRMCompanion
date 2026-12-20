@@ -1,6 +1,8 @@
 package window
 
 import (
+	"encoding/base64"
+	"fmt"
 	"log"
 	"net/url"
 	"os"
@@ -389,13 +391,41 @@ func (s *WindowService) SetClickThrough(on bool) {
 	if s.save != nil {
 		s.save()
 	}
+	platform.SetMainClickThrough(on)
 	if s.win != nil {
 		s.win.SetIgnoreMouseEvents(on)
+	}
+	if runtime.GOOS == "linux" && s.app != nil {
+		application.InvokeSync(platform.RefreshMainHitRegion)
 	}
 	if s.app != nil {
 		s.app.Event.Emit("ui:click-through-changed", on)
 		s.app.Event.Emit("config:changed", struct{}{})
 	}
+}
+
+// SetMainHitMask 接收主窗口交互掩码（base64 位图，行优先低位优先，1=可接收鼠标）。
+// 记录 191：前端按模型轮廓与可见控件生成，宿主据此让透明区域鼠标穿透。
+func (s *WindowService) SetMainHitMask(cols, rows int, data string) error {
+	if s.win == nil {
+		return fmt.Errorf("main window not ready")
+	}
+	if cols <= 0 || rows <= 0 || cols > 512 || rows > 512 {
+		return fmt.Errorf("invalid hit mask size %dx%d", cols, rows)
+	}
+	want := (cols*rows + 7) / 8
+	bits, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return fmt.Errorf("invalid hit mask encoding: %w", err)
+	}
+	if len(bits) != want {
+		return fmt.Errorf("invalid hit mask length %d, want %d", len(bits), want)
+	}
+	platform.SetMainHitMask(cols, rows, bits)
+	if runtime.GOOS == "linux" && s.app != nil {
+		application.InvokeSync(platform.RefreshMainHitRegion)
+	}
+	return nil
 }
 
 // chatTopmost 读取对话置顶配置（调用方持 s.mu；锁顺序 服务锁→cfgMu）。
@@ -424,9 +454,13 @@ func (s *WindowService) ApplyUI() {
 	if win != nil {
 		win.SetAlwaysOnTop(on)
 	}
+	platform.SetMainClickThrough(ct)
 	if main != nil {
 		main.SetAlwaysOnTop(mainOn)
 		main.SetIgnoreMouseEvents(ct)
+	}
+	if runtime.GOOS == "linux" && s.app != nil {
+		application.InvokeSync(platform.RefreshMainHitRegion)
 	}
 	if s.app != nil {
 		s.app.Event.Emit("ui:click-through-changed", ct)
@@ -469,11 +503,11 @@ func (s *WindowService) RefreshTitles() {
 	}
 }
 
+// IsClickThrough 返回手动整窗穿透配置（而非瞬时的透明区域自动穿透样式）。
 func (s *WindowService) IsClickThrough() bool {
-	if s.win == nil {
-		return false
-	}
-	return s.win.IsIgnoreMouseEvents()
+	settings.RLock()
+	defer settings.RUnlock()
+	return s.cfg != nil && s.cfg.UI.ClickThrough
 }
 
 func (s *WindowService) Hide() {

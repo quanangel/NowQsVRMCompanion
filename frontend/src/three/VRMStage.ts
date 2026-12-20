@@ -8,8 +8,11 @@ import { MotionPlayer } from './MotionPlayer'
 import { LipSync, type MouthShape } from './LipSync'
 import { AnimationPlayer } from './AnimationPlayer'
 import { t } from '../i18n'
+import { HIT_CELL, maskBytes, setMaskBit, type HitMaskData } from '../hitMask'
 
 const TARGET_FPS = 30
+const HIT_MASK_INTERVAL = 200
+const HIT_MASK_ALPHA = 12
 
 export class VRMStage {
   readonly renderer: THREE.WebGLRenderer
@@ -44,6 +47,14 @@ export class VRMStage {
   private lastFrame = 0
   private running = false
   private resizeObserver: ResizeObserver | null = null
+
+  // 主窗透明区域穿透用的模型轮廓位图：在渲染同帧从 WebGL 画布降采样读取 alpha。
+  private hitCols = 0
+  private hitRows = 0
+  private hitBits = new Uint8Array(0)
+  private lastMaskAt = 0
+  private maskCanvas: HTMLCanvasElement | null = null
+  private maskCtx: CanvasRenderingContext2D | null = null
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -119,6 +130,7 @@ export class VRMStage {
 
     this.scene.add(vrm.scene)
     this.vrm = vrm
+    this.lastMaskAt = 0
 
     this.applyRestPose(vrm)
     vrm.update(0)
@@ -156,6 +168,13 @@ export class VRMStage {
       pitch: v.pitch ?? 0,
     }
     if (this.fitBox) this.frameCamera(this.fitBox)
+    this.lastMaskAt = 0
+  }
+
+  /** 最近一次采样的模型轮廓交互掩码（供 App 合并 DOM 控件矩形后上报宿主）。 */
+  getHitMask(): HitMaskData | null {
+    if (this.hitCols <= 0 || this.hitRows <= 0) return null
+    return { cols: this.hitCols, rows: this.hitRows, bits: this.hitBits }
   }
 
   /** 加载完成后的问候：开心表情 + 挥手（有 wave.vrma 时优先用动作文件）。 */
@@ -323,6 +342,53 @@ export class VRMStage {
     this.expr?.update(dt)
     this.vrm?.update(dt)
     this.renderer.render(this.scene, this.camera)
+    this.sampleHitMask(performance.now())
+  }
+
+  private sampleHitMask(now: number) {
+    const vw = window.innerWidth || this.canvas.clientWidth || 1
+    const vh = window.innerHeight || this.canvas.clientHeight || 1
+    const cols = Math.max(1, Math.ceil(vw / HIT_CELL))
+    const rows = Math.max(1, Math.ceil(vh / HIT_CELL))
+    if (cols !== this.hitCols || rows !== this.hitRows) {
+      this.hitCols = cols
+      this.hitRows = rows
+      this.hitBits = new Uint8Array(maskBytes(cols, rows))
+      this.maskCanvas = null
+      this.maskCtx = null
+      this.lastMaskAt = 0
+    }
+    if (now - this.lastMaskAt < HIT_MASK_INTERVAL) return
+    this.lastMaskAt = now
+    const bits = new Uint8Array(maskBytes(cols, rows))
+    if (!this.vrm) {
+      this.hitBits = bits
+      return
+    }
+    try {
+      if (!this.maskCanvas) {
+        this.maskCanvas = document.createElement('canvas')
+        this.maskCtx = this.maskCanvas.getContext('2d')
+      }
+      if (!this.maskCtx) return
+      if (this.maskCanvas.width !== cols || this.maskCanvas.height !== rows) {
+        this.maskCanvas.width = cols
+        this.maskCanvas.height = rows
+      }
+      this.maskCtx.clearRect(0, 0, cols, rows)
+      this.maskCtx.drawImage(this.canvas, 0, 0, cols, rows)
+      const data = this.maskCtx.getImageData(0, 0, cols, rows).data
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          if (data[(y * cols + x) * 4 + 3] >= HIT_MASK_ALPHA) {
+            setMaskBit(bits, cols, x, y)
+          }
+        }
+      }
+    } catch {
+      // 画布读取失败时按全透明处理（仅保留 DOM 控件可交互）
+    }
+    this.hitBits = bits
   }
 
   private updateLookTarget() {
@@ -445,6 +511,7 @@ export class VRMStage {
 
   private disposeVRM() {
     if (!this.vrm) return
+    this.lastMaskAt = 0
     this.motionGen++
     this.motionSeq++
     this.anim?.dispose()

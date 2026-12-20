@@ -18,7 +18,7 @@ export default {
     mainAlwaysOnTop: '主窗口置顶',
     clickThrough: '主窗口鼠标穿透',
     autostart: '开机自启',
-    clickThroughHint: '穿透开启后鼠标点击穿过主窗口；快捷键与命令面板仍可切换',
+    clickThroughHint: '关闭时透明区域自动穿透，仅角色与可见控件可点击；开启后整个主窗口穿透；快捷键与命令面板仍可切换',
     windowsHint: '两个窗口均可拖动、调整大小，内容自适应布局',
     wipeHistory: '清空对话历史',
     shortcuts: '快捷键',

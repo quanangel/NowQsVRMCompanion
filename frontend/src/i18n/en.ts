@@ -18,7 +18,7 @@ export default {
     mainAlwaysOnTop: 'Keep main window on top',
     clickThrough: 'Main window click-through',
     autostart: 'Start with Windows',
-    clickThroughHint: 'With click-through on, mouse clicks pass through the main window; hotkeys and the palette still work',
+    clickThroughHint: 'When off, transparent areas pass clicks through and only the avatar and visible controls are clickable; when on, the whole main window passes clicks through. Hotkeys and the palette still work',
     windowsHint: 'Both windows can be dragged and resized; content adapts to the layout',
     wipeHistory: 'Clear chat history',
     shortcuts: 'Hotkeys',

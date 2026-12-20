@@ -196,6 +196,9 @@ func main() {
 	if cfg.UI.ClickThrough {
 		win.SetIgnoreMouseEvents(true)
 	}
+	// 记录 191：主窗透明区域自动穿透（前端上报交互掩码；手动整窗穿透仍由 ClickThrough 控制）。
+	platform.SetMainClickThrough(cfg.UI.ClickThrough)
+	platform.StartMainHitRegion(win)
 
 	// 记录 126：mac 真机白底排障——运行时诊断+强制透明（其他平台空实现）。
 	platform.HookMacTransparency(win)
@@ -207,6 +210,7 @@ func main() {
 		// 窗口显示后在主线程注入 display 级 CSS 清背景（transparent_linux.go；其他平台空实现）。
 		if runtime.GOOS == "linux" {
 			application.InvokeSync(platform.ApplyLinuxTransparentCSS)
+			application.InvokeSync(platform.RefreshMainHitRegion)
 		}
 	})
 	win.OnWindowEvent(events.Common.WindowHide, func(*application.WindowEvent) {
