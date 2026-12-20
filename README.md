@@ -23,18 +23,18 @@
 
 ---
 
-NowQsVRMCompanion puts a living 3D character on your desktop: she breathes, blinks, and dozes on standby, follows your mouse with her gaze, and talks with you through a local or cloud LLM — with voice, emotion, and an extensible plugin/skill ecosystem. Everything runs in a transparent, always-on-top, click-through window that stays out of your way while you work.
+NowQsVRMCompanion puts a living 3D character on your desktop: she breathes, blinks, and dozes on standby, follows your mouse with her gaze, and talks with you through a local or cloud LLM — with voice, emotion, and an extensible plugin/skill ecosystem. The window is transparent and always-on-top, and mouse input over transparent areas passes through to whatever is underneath, so only the visible avatar and visible controls respond and she stays out of your way while you work.
 
 ## ✨ Features
 
-- **3D VRM avatar** — Transparent, borderless, always-on-top window with drag-to-position and a click-through toggle; idle breathing/blinking/dozing and mouse-following gaze; emotion tags emitted by the model drive facial expressions, and vowel mouth shapes are estimated from audio formants while speaking; optional `.vrma` motion clips can replace the built-in nod/shake/wave/cheer; drop any `.vrm` model into the `models` directory to use it.
+- **3D VRM avatar** — Transparent, borderless, always-on-top window with drag-to-position and automatic click-through on transparent areas (only visible model pixels and visible toolbar/bubble/toast controls receive the mouse), plus a full-window click-through toggle (`Ctrl+Alt+T`); idle breathing/blinking/dozing and mouse-following gaze; emotion tags emitted by the model drive facial expressions, and vowel mouth shapes are estimated from audio formants while speaking; optional `.vrma` motion clips can replace the built-in nod/shake/wave/cheer; drop any `.vrm` model into the `models` directory to use it.
 - **Dual-channel LLM** — [Ollama](https://ollama.com) (local) and any OpenAI-compatible endpoint (cloud), switchable at runtime with automatic fallback; the **"Local only" privacy lock** confines all traffic to the local channel; streaming replies, web-search augmentation, and tool calling (plugin commands can be exposed to the model as LLM tools).
 - **Chat** — Multi-session history, Markdown rendering, image attachments, personas, command palette (`Ctrl+Shift+Space`), and `/` slash commands.
 - **Voice** — TTS: system voices (Windows SAPI / macOS `say` / Linux `espeak-ng`), OpenAI-compatible endpoints, or VOICEVOX; ASR: Windows SAPI or cloud Whisper (all platforms); global voice-input hotkey.
 - **Bilingual UI (Chinese/English)** — Frontend, Go host, tray, plugin-host messages, and plugin manifests all support live Chinese/English switching (follows the system by default); light/dark themes.
-- **Plugin ecosystem** — Out-of-process sidecars in any language, communicating over NDJSON JSON-RPC on stdio; commands, toolbar buttons, config schemas (secrets encrypted at rest), event hooks, plugin-scoped global shortcuts, LLM tools, and sandboxed UI panels; bilingual manifests and an optional `platforms` gate; zip installation with zip-slip protection. See [PLUGINS.md](PLUGINS.md).
+- **Plugin ecosystem** — Out-of-process sidecars in any language, communicating over NDJSON JSON-RPC on stdio; commands, toolbar buttons, config schemas (secrets encrypted at rest), event hooks, plugin-scoped global shortcuts, LLM tools, and sandboxed UI panels; bilingual manifests and an optional `platforms` gate. Plugin management offers a two-tab **Plugin Market + Installed** UI with official/custom market sources, per-source caching with offline fallback, one-click install/update/uninstall (uninstall keeps config and plugin data), zip installation, and zip-slip protection. See [PLUGINS.md](PLUGINS.md).
 - **Skills** — Plain-text `SKILL.md` playbooks injected into the prompt on demand; built-in `find-skills`, `image-prompt`, `web-search`, and `notes-todo`. See [SKILLS.md](SKILLS.md).
-- **Plugin repository** — Example plugins live in the companion repository [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git): `nowqs.screen` (screenshot/sticky-image/offline OCR/screen translation/screen recording + editor; full feature set on Windows, core pipeline of screenshot/annotation/OCR/translation/recording ported to Linux, with camera/key-press overlay/scrolling capture still to be ported, unsupported on macOS), `nowqs.notes` (Markdown notes), `nowqs.todos` (todo lists), `nowqs.reminders` (timed reminders), `demo.echo` (minimal echo demo), and `plugin-template`. They are not bundled or auto-seeded; install them manually into the plugins directory (or via zip in Settings → Plugins). Examples are Node.js sidecars, so install Node.js first (the deb package declares it via `recommends`, so apt installs it by default).
+- **Plugin repository** — Example plugins live in the companion repository [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git): `nowqs.screen` (screenshot/sticky-image/offline OCR/screen translation/screen recording + editor; full feature set on Windows, core pipeline of screenshot/annotation/OCR/translation/recording ported to Linux, with camera/key-press overlay/scrolling capture still to be ported, unsupported on macOS), `nowqs.notes` (Markdown notes), `nowqs.todos` (todo lists), `nowqs.reminders` (timed reminders), `demo.echo` (minimal echo demo), and `plugin-template`. They are not bundled or auto-seeded; install them from **Plugin Manager → Plugin Market** (the official index is the repository's `market/index.json`), or via zip/manual copy in **Installed**. Examples are Node.js sidecars, so install Node.js first (the deb package declares it via `recommends`, so apt installs it by default).
 - **Multi-window & hotkeys** — Chat, settings, command palette, translation window, clipboard translation, plugin panels, and the management window are all reachable via global hotkeys.
 - **Privacy by design** — API keys encrypted at rest (Windows DPAPI; AES-256-GCM with a per-user `0600` key file on Linux/macOS); explicit plugin permissions; the key-press overlay shown during screen recording is display-only and never written to disk.
 
@@ -101,10 +101,12 @@ Default global hotkeys (editable in **Settings → Shortcuts**):
 | `Ctrl+Alt+S` | Settings |
 | `Ctrl+Alt+F` | Translation window |
 | `Ctrl+Alt+X` | Clipboard translation |
-| `Ctrl+Alt+T` | Toggle click-through |
+| `Ctrl+Alt+T` | Toggle full-window click-through |
 | `Ctrl+Alt+V` | Voice input |
 
 Language (`Follow system / 中文 / English`) and theme (`Light / Dark`) can be switched in **Settings → General**; changes take effect immediately across all windows, the tray, and plugin-host messages, with no restart required.
+
+**Mouse interaction** — Transparent areas of the main window do not intercept the mouse, so clicks and wheel events reach the window underneath; visible model areas react to clicks and can be dragged to move the window, while toolbar buttons, bubbles, and toasts remain clickable. Use `Ctrl+Alt+T` or the tray menu to turn on full-window click-through when you want the whole window to ignore the mouse. Hovering over transparent areas is not delivered to the main window either, but gaze following still reads the global cursor position.
 
 ## 📦 Packaging
 
@@ -167,6 +169,8 @@ The CI workflow (`.github/workflows/build.yml`) already defines a three-platform
 
 Plugins are standalone executables supervised by the host (Go / Rust / Node / Python / …): crash isolation, permission gating, idle reclamation (or `keepAlive` to stay resident), and a 16 MB limit per JSON-RPC line. Start from [`plugin-template`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/plugin-template) in the [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git) repository or read the full [PLUGINS.md](PLUGINS.md) guide.
 
+Plugin management provides a two-tab **Plugin Market + Installed** window: the market reads the official index from the plugin repository's `market/index.json` by default and supports custom market sources with per-source caching and offline fallback; the Installed tab can check for updates, update, uninstall (keeping config and `plugin-data`), and install from zip.
+
 | Example | Demonstrates |
 |---------|--------------|
 | [`demo.echo`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/demo.echo) | Commands, toolbar, config, events, tools, UI panel |
@@ -184,7 +188,7 @@ NowQsVRMCompanion/
 ├── main.go                 # Composition root: config, services, windows, tray, lifecycle wiring
 ├── embeds.go               # All go:embed declarations, injected into domain packages via constructors
 ├── internal/
-│   ├── platform/           # Platform glue: process, autostart, transparency, gaze/idle, logging
+│   ├── platform/           # Platform glue: process, autostart, transparency, transparent-area click-through/hit region, gaze/idle, logging
 │   ├── plugin/             # Plugin discovery, lifecycle, RPC, manifests, zip install
 │   ├── window/             # Windows, panels, plugin sub-pages, window behavior
 │   ├── shortcut/           # Global shortcuts (incl. Wayland portal retry)

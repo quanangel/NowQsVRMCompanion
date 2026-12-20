@@ -10,7 +10,8 @@ frontend/
 ├── src/
 │   ├── main.ts                   # 唯一入口：按 ?window= 懒加载窗口 + 注入主题/语言
 │   ├── i18n/                     # vue-i18n@11：zh.ts 基准词典 / en.ts 对齐 / index.ts
-│   ├── App.vue                   # 主窗口（VRM 渲染 + 工具栏 + 气泡 + 跨窗口 stage 事件监听）
+│   ├── App.vue                   # 主窗口（VRM 渲染 + 工具栏 + 气泡 + 交互掩码上报 + 跨窗口 stage 事件监听）
+│   ├── hitMask.ts                # 主窗交互掩码位图工具（4px 网格、膨胀、base64）
 │   ├── SettingsWindow.vue / ui/SettingsPanel.vue
 │   ├── ChatWindow.vue / ui/ChatPanel.vue
 │   ├── TranslateWindow.vue / ui/TranslatePanel.vue
@@ -46,6 +47,12 @@ frontend/
 - **VRMA 动作库**：`three/AnimationPlayer.ts` 用 GLTFLoader + `VRMAnimationLoaderPlugin` 解析 `.vrma` 并 `createVRMAnimationClip` 适配当前骨架（AnimationMixer、LoopOnce、0.25s fade、结束恢复 normalized 姿态与表情基线）。主窗 `App.vue` 调 `ConfigService.ListMotionModels` / `ReadMotionModel` 后 `stage.setMotionLibrary(list, read)` 注入；`VRMStage.playMotion` 中同名 `.vrma` 优先于内置 nod/shake/wave/cheer，加载失败自动回退程序化动作。
 - **跨窗口舞台事件**：对话在独立 `ChatWindow` 运行，`ChatWindow.vue` 载入 `ListMotionModels` 并订阅 `motion:library-changed`；`agent/core.ts` 解析情绪/动作后广播 `stage:emotion` / `stage:motion`，主窗 `App.vue` 监听并调用 `stage.setEmotion` / `stage.playMotion`。设置页动作库刷新广播 `motion:library-changed`，点按试播广播 `motion:preview`（由主窗执行）。
 - **口型**：`voice/player.ts` 播放 TTS WAV 时通过 `onViseme` 回调驱动 `stage.setMouthShapes`；`voice/visemes.ts` 对解码 AudioBuffer 做离线短时 FFT（1024 点/10ms hop/Hann 窗）并按 F1/F2 共振峰估算 aa/ee/ih/oh/ou 时间轴（RMS 阈值静音闭嘴）；无时间轴时回退 `AnalyserNode` RMS + 频段口型。
+
+## 主窗透明区域点击穿透（记录 191）
+
+- `three/VRMStage.ts` 在 `renderFrame` 同帧每 200ms 将 WebGL 画布降采样到离屏 2D canvas，取 alpha≥12 的像素生成模型可见位图（`getHitMask()`）；加载/释放模型或 `setView` 时重置采样计时，无模型时清空位图。
+- `App.vue` 每 150ms 汇总 `buildHitMask()`：以 `hitMask.ts` 的 `HIT_CELL=4` 网格将模型位图外扩 1 格（`dilateInto`），再 OR 入可见 `.toolbar .tool-btn`/`.bubble`/`.toast` 的 `getBoundingClientRect()` 矩形；仅在掩码变化时把位图 base64 后调用 `WindowService.SetMainHitMask(cols, rows, data)`，并在卸载时清理定时器。
+- 宿主 Windows 按全局光标位置动态切换整窗穿透，Linux GTK3 将位图设为 X11 输入形状；前端尚未上报掩码时宿主保持整窗可交互，手动 `ui.clickThrough`（`Ctrl+Alt+T`）仍控制整窗穿透。
 
 ## 开发
 
