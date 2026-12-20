@@ -207,6 +207,13 @@ export function StopAll(): $CancellablePromise<void> {
 }
 
 /**
+ * TogglePanel 切换插件声明的 UI 面板：可见则关闭，否则打开/聚焦。
+ */
+export function TogglePanel(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1948121550, id);
+}
+
+/**
  * ToolBridge 生成插件命令对应的工具定义与执行器。
  */
 export function ToolBridge(): $CancellablePromise<[llm$0.ToolDef[] | null, llm$0.ToolExecutor]> {

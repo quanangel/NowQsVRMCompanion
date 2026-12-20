@@ -256,6 +256,13 @@ export function TogglePluginPanel(pluginID: string, title: string, width: number
     return $Call.ByID(2763238005, pluginID, title, width, height);
 }
 
+/**
+ * TogglePluginSettings 设置窗口开关：可见则隐藏，否则打开/聚焦。
+ */
+export function TogglePluginSettings(id: string, title: string): $CancellablePromise<void> {
+    return $Call.ByID(1773572728, id, title);
+}
+
 export function TogglePlugins(): $CancellablePromise<void> {
     return $Call.ByID(2073569682);
 }

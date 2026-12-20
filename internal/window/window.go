@@ -55,8 +55,8 @@ type WindowService struct {
 	pluginPanels       map[string]*application.WebviewWindow
 	pluginPages        map[string]*application.WebviewWindow
 	pluginSettings     map[string]*application.WebviewWindow
-	pluginSettingsBase map[string]string // 插件设置窗标题基底（插件名，数据不译）
-	pluginPageDefault  map[string]bool   // 子页面窗使用宿主默认标题的键（语言切换时重写）
+	pluginSettingsBase map[string]string      // 插件设置窗标题基底（插件名，数据不译）
+	pluginPageDefault  map[string]bool        // 子页面窗使用宿主默认标题的键（语言切换时重写）
 	geomTimers         map[string]*time.Timer // 记录 177：各窗口几何变更防抖落盘定时器
 	closing            bool                   // 记录 177：退出快照后不再接受防抖落盘
 	paletteHideTimer   *time.Timer            // 记录 151：失焦宽限自隐定时器（Wayland 焦点异步）
@@ -1099,6 +1099,22 @@ func (s *WindowService) SetPluginPageSize(pluginID, page, kind, id string, width
 // ShowPluginSettings 打开单个插件的独立设置窗口（懒创建，每个插件一个）。
 func (s *WindowService) ShowPluginSettings(id, title string) {
 	s.showPluginSettings(id, title, true)
+}
+
+// TogglePluginSettings 设置窗口开关：可见则隐藏，否则打开/聚焦。
+func (s *WindowService) TogglePluginSettings(id, title string) {
+	if id == "" || s.app == nil {
+		return
+	}
+	s.mu.Lock()
+	win := s.pluginSettings[id]
+	visible := win != nil && win.IsVisible()
+	s.mu.Unlock()
+	if visible {
+		s.HidePluginSettings(id)
+		return
+	}
+	s.ShowPluginSettings(id, title)
 }
 
 func (s *WindowService) showPluginSettings(id, title string, focus bool) {

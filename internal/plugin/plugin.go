@@ -1435,6 +1435,34 @@ func (s *PluginService) OpenPanel(id string) error {
 	return nil
 }
 
+// TogglePanel 切换插件声明的 UI 面板：可见则关闭，否则打开/聚焦。
+func (s *PluginService) TogglePanel(id string) error {
+	s.mu.Lock()
+	pl, ok := s.plugins[id]
+	var panel *PluginPanelInfo
+	disabled := false
+	if ok {
+		panel = pl.info.Panel
+		disabled = s.cfg.Plugins.IsDisabled(id) || pl.hasError()
+	}
+	s.mu.Unlock()
+
+	if !ok {
+		return i18n.E("err.pluginNotFound", id)
+	}
+	if disabled {
+		return i18n.E("plugin.errDisabledOrErr")
+	}
+	if panel == nil {
+		return i18n.E("plugin.errNoPanelManifest")
+	}
+	if s.win == nil {
+		return i18n.E("err.winSvc")
+	}
+	s.win.TogglePluginPanel(panel.PluginID, panel.Title, panel.Width, panel.Height)
+	return nil
+}
+
 // StopAll 停止全部插件进程（应用退出时调用）。
 func (s *PluginService) StopAll() {
 	s.mu.Lock()

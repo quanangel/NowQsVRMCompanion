@@ -269,17 +269,17 @@ async function uninstallPlugin(p: PluginInfo) {
   }
 }
 
-async function openPluginSettings(p: PluginInfo) {
+async function togglePluginSettings(p: PluginInfo) {
   try {
-    await WindowService.ShowPluginSettings(p.id, p.name)
+    await WindowService.TogglePluginSettings(p.id, p.name)
   } catch (e) {
     pluginError.value = t('plugins.openSettingsFailed', { err: e })
   }
 }
 
-async function openPluginPanel(p: PluginInfo) {
+async function togglePluginPanel(p: PluginInfo) {
   try {
-    await PluginService.OpenPanel(p.id)
+    await PluginService.TogglePanel(p.id)
   } catch (e) {
     pluginError.value = t('plugins.openPanelFailed', { err: e })
   }
@@ -510,8 +510,8 @@ onBeforeUnmount(() => {
               : t('plugins.market.update')
           }}
         </button>
-        <button v-if="p.panel" class="mini-btn" :disabled="busy" @click="openPluginPanel(p)">{{ t('plugins.panel') }}</button>
-        <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="openPluginSettings(p)">
+        <button v-if="p.panel" class="mini-btn" :disabled="busy" @click="togglePluginPanel(p)">{{ t('plugins.panel') }}</button>
+        <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="togglePluginSettings(p)">
           {{ t('plugins.settings') }}
         </button>
         <button class="mini-btn danger" :disabled="busy || !!marketBusyId" @click="uninstallPlugin(p)">
