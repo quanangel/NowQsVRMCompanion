@@ -129,58 +129,8 @@ jobs:
           path: release/*
           if-no-files-found: error
 
-  build-macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.26"
-          cache-dependency-path: go.sum
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install Wails v3 CLI
-        shell: bash
-        run: |
-          for attempt in 1 2 3; do
-            if go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.34; then
-              exit 0
-            fi
-            echo "go install failed (attempt $attempt), retrying..."
-            sleep 10
-          done
-          exit 1
-
-      - name: Frontend dependencies
-        run: npm ci
-        working-directory: frontend
-
-      - name: Build and package macOS app
-        run: wails3 task darwin:package
-
-      - name: Go tests
-        run: go test ./...
-
-      - name: Stage release assets
-        run: |
-          mkdir -p release
-          ARCH="$(uname -m)"
-          ditto -c -k --keepParent bin/NowQsVRMCompanion.app "release/NowQsVRMCompanion-macos-${ARCH}.zip"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-macos
-          path: release/*
-          if-no-files-found: error
-
   publish:
-    needs: [build-windows, build-linux, build-macos]
+    needs: [build-windows, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -203,8 +153,8 @@ jobs:
             ### 下载 / Downloads
             - **Windows**: `NowQsVRMCompanion.exe`（便携版）或 `NowQsVRMCompanion-portable.zip`（含图标与说明）
             - **Linux x86_64**（GTK4 / WebKitGTK 6.0）: `NowQsVRMCompanion-linux-amd64`、`NowQsVRMCompanion.deb`、`NowQsVRMCompanion.rpm`、`NowQsVRMCompanion.pkg.tar.zst`、`nowqsvrmcompanion-x86_64.AppImage`
-            - **macOS**: `NowQsVRMCompanion-macos-*.zip`（ad-hoc 签名）
             - **Linux armhf**（Debian 10 / TinkerBoard，GTK3）: `NowQsVRMCompanion_<version>-1_armhf.deb`（目标机本地构建后手动上传 / built on TinkerBoard and uploaded manually）
+            - **macOS**: 暂未包含 / not included in this release（可本地 `wails3 task darwin:package` 构建）
 
-            > 安装包未做代码签名；macOS 首次打开可能需要右键 → 打开。rpm/Arch 包、AppImage、NSIS/MSIX 尚未做实机验证，详见 README。
+            > 安装包未做代码签名；rpm/Arch 包、AppImage、NSIS/MSIX 尚未做实机验证，详见 README。
           files: artifacts/*
