@@ -150,6 +150,10 @@ wails3 task darwin:package:universal   # Universal .app (arm64 + amd64)
 
 Formal distribution requires Developer ID signing: `wails3 task darwin:sign` / `darwin:sign:notarize` (configured via `wails3 setup`). Not yet verified for release.
 
+### Releases
+
+Releases follow the Gitea push-mirror → GitHub flow: create a `v*` tag locally and push it to Gitea (`git tag -a v0.107.0 -m "..." && git push origin v0.107.0`). Once Gitea mirrors the tag to GitHub, `.github/workflows/release.yml` builds Windows / Linux / macOS artifacts and creates the GitHub Release, uploading the exe, portable zip, four Linux formats and the macOS zip. The TinkerBoard armhf GTK3 `.deb` is built on the target device and uploaded manually as a Release asset. CI builds and tests run via `.github/workflows/build.yml` on push/PR.
+
 ## 🖥️ Platform Support
 
 | Capability | Windows | Linux | macOS |
@@ -163,7 +167,7 @@ Formal distribution requires Developer ID signing: `wails3 task darwin:sign` / `
 | API key storage | DPAPI | AES-GCM key file | AES-GCM key file |
 | Launch at login | Registry Run | XDG `.desktop` | LaunchAgent |
 
-The CI workflow (`.github/workflows/build.yml`) already defines a three-platform build + test matrix, but it is currently disabled (Actions are not enabled on the remote repository). Linux/macOS support is new (v0.106+); bug reports are welcome.
+CI workflows: `.github/workflows/build.yml` runs the three-platform build + test matrix on push/PR; `.github/workflows/release.yml` builds and publishes a GitHub Release when a `v*` tag is pushed. Linux/macOS support is new (v0.106+); bug reports are welcome.
 
 ## 🧩 Plugins and Skills
 

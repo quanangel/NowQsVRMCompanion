@@ -150,6 +150,10 @@ wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
 
 正式分发需使用 Developer ID 签名：`wails3 task darwin:sign` / `darwin:sign:notarize`（通过 `wails3 setup` 配置）。尚未进行发布验证。
 
+### 发布
+
+发布使用「Gitea 推送镜像 → GitHub」流程：在本地创建 `v*` 标签并推送到 Gitea（`git tag -a v0.107.0 -m "..." && git push origin v0.107.0`）。Gitea 将标签同步到 GitHub 后，`.github/workflows/release.yml` 自动在 Windows / Linux / macOS 构建并创建 GitHub Release，上传 exe、便携 zip、Linux 四格式与 macOS zip。TinkerBoard 的 armhf GTK3 `.deb` 需在目标机构建后手动上传到 Release 附件。CI 构建与测试由 `.github/workflows/build.yml` 在 push/PR 时运行。
+
 ## 🖥️ 平台支持
 
 | 能力 | Windows | Linux | macOS |
@@ -163,7 +167,7 @@ wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
 | API Key 存储 | DPAPI | AES-GCM 密钥文件 | AES-GCM 密钥文件 |
 | 开机自启 | 注册表 Run | XDG `.desktop` | LaunchAgent |
 
-CI 工作流（`.github/workflows/build.yml`）已备好三平台构建 + 测试矩阵，当前未启用（远端仓库未开启 Actions）。Linux/macOS 支持为新增（v0.106+），欢迎反馈问题。
+CI 工作流：`.github/workflows/build.yml` 在 push/PR 时运行三平台构建 + 测试矩阵；`.github/workflows/release.yml` 在推送 `v*` 标签时自动构建并发布 GitHub Release。Linux/macOS 支持为新增（v0.106+），欢迎反馈问题。
 
 ## 🧩 插件与技能
 
