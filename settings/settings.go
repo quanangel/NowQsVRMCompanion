@@ -123,10 +123,16 @@ func (p *PersonaSettings) Normalize() {
 }
 
 // 官方插件市场源（记录 179）：索引位于独立插件仓库的 market/index.json。
+// 记录 201 起指向正式发布仓库 GitHub；旧开发仓库地址在 Load 时自动迁移。
 const (
 	OfficialMarketSourceID = "official"
-	OfficialMarketURL      = "http://git.nowqs.top/NowQs/vrm-companion-plugin/raw/branch/main/market/index.json"
+	OfficialMarketURL      = "https://raw.githubusercontent.com/quanangel/NowQsVRMCompanionPlugin/main/market/index.json"
 )
+
+var legacyOfficialMarketURLs = map[string]bool{
+	"http://git.nowqs.top/NowQs/vrm-companion-plugin/raw/branch/main/market/index.json":  true,
+	"https://git.nowqs.top/NowQs/vrm-companion-plugin/raw/branch/main/market/index.json": true,
+}
 
 // MarketSource 插件市场源。URL 指向 schemaVersion=1 的市场索引；Name 为空时官方源按当前语言显示，
 // 第三方源回退为 URL 主机名。
@@ -675,6 +681,12 @@ func Load() (*Config, error) {
 	cfg.UI.Normalize()
 	if cfg.Plugins.MarketSources == nil {
 		cfg.Plugins.MarketSources = DefaultMarketSources()
+	}
+	for i := range cfg.Plugins.MarketSources {
+		src := &cfg.Plugins.MarketSources[i]
+		if src.ID == OfficialMarketSourceID && legacyOfficialMarketURLs[strings.TrimSpace(src.URL)] {
+			src.URL = OfficialMarketURL
+		}
 	}
 	return cfg, nil
 }

@@ -367,6 +367,29 @@ func TestMarketSourcesDefaultsAndLegacyConfig(t *testing.T) {
 	}
 }
 
+func TestMarketSourcesLegacyOfficialURLMigrates(t *testing.T) {
+	isolateConfigDir(t)
+	writeConfigJSON(t, `{"plugins":{"marketSources":[{"id":"official","name":"官方","url":"http://git.nowqs.top/NowQs/vrm-companion-plugin/raw/branch/main/market/index.json","enabled":true},{"id":"src-1","name":"第三方","url":"https://example.com/market/index.json","enabled":false}],"autoCheckUpdates":true}}`)
+	loaded, err := Load()
+	if err != nil {
+		t.Fatalf("load legacy market source: %v", err)
+	}
+	if len(loaded.Plugins.MarketSources) != 2 {
+		t.Fatalf("market sources count: %+v", loaded.Plugins.MarketSources)
+	}
+	official := loaded.Plugins.MarketSources[0]
+	if official.ID != OfficialMarketSourceID || official.URL != OfficialMarketURL || official.Name != "官方" || !official.Enabled {
+		t.Fatalf("legacy official source should migrate to GitHub: %+v", official)
+	}
+	custom := loaded.Plugins.MarketSources[1]
+	if custom.URL != "https://example.com/market/index.json" || custom.Enabled {
+		t.Fatalf("custom source must stay unchanged: %+v", custom)
+	}
+	if !loaded.Plugins.AutoCheckUpdates {
+		t.Fatal("explicit autoCheckUpdates must be preserved")
+	}
+}
+
 func TestMarketSourcesRoundTrip(t *testing.T) {
 	isolateConfigDir(t)
 	cfg := Default()
