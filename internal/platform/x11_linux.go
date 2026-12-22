@@ -28,10 +28,20 @@ typedef int (*nowqs_qinfo_fn)(Display*, Window, NowQsScreenSaverInfo*);
 static nowqs_qext_fn nowqs_xss_qext = NULL;
 static nowqs_qinfo_fn nowqs_xss_qinfo = NULL;
 
+// 记录 202：XInitThreads 必须在任何 Xlib 调用之前执行。GTK/GDK 启动阶段会先
+// XGetDefault 并创建 XrmDatabase；若此处等到首次打开第二连接才懒初始化线程锁，
+// 此前创建的 XrmDatabase.linfo.lock 从未初始化（malloc 垃圾值），随后 XInitThreads
+// 打开全局 _XLockMutex_fn，主线程下一次 XGetDefault/XrmQGetResource 便会去锁该垃圾
+// 指针而 SIGSEGV（目标机寄存器 r0=0x6d610065）。用构造函数在进程启动、任何 Go/GTK
+// 初始化之前完成 XInitThreads，确保之后所有 Display/XrmDatabase 的锁都被正确创建。
+__attribute__((constructor))
+static void nowqs_x11_init_threads(void) {
+	XInitThreads();
+}
+
 // nowqs_x11_display 打开并复用一个 X11 连接；调用方须持有 x11Mu。
 static Display* nowqs_x11_display(void) {
 	if (nowqs_display) return nowqs_display;
-	XInitThreads();
 	nowqs_display = XOpenDisplay(NULL);
 	return nowqs_display;
 }
@@ -77,8 +87,8 @@ import "C"
 
 import "sync"
 
-// x11Mu 串行化本包对共享 X11 Display 的访问：Xlib 要求多线程使用前初始化
-// 线程锁（XInitThreads），且同一 Display 不能跨线程同时操作。
+// x11Mu 串行化本包对共享 X11 Display 的访问：Xlib 线程锁已由 C 构造函数在
+// 进程启动时初始化（记录 202），且同一 Display 不能跨线程同时操作。
 var x11Mu sync.Mutex
 
 // CursorPos 返回全局光标（X11 根窗口物理像素）。
