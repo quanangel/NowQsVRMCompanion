@@ -32,15 +32,15 @@ NowQsVRMCompanion puts a living 3D character on your desktop: she breathes, blin
 - **Chat** — Multi-session history, Markdown rendering, image attachments, personas, command palette (`Ctrl+Shift+Space`), and `/` slash commands.
 - **Voice** — TTS: system voices (Windows SAPI / macOS `say` / Linux `espeak-ng`), OpenAI-compatible endpoints, or VOICEVOX; ASR: Windows SAPI or cloud Whisper (all platforms); global voice-input hotkey.
 - **Bilingual UI (Chinese/English)** — Frontend, Go host, tray, plugin-host messages, and plugin manifests all support live Chinese/English switching (follows the system by default); light/dark themes.
-- **Plugin ecosystem** — Out-of-process sidecars in any language, communicating over NDJSON JSON-RPC on stdio; commands, toolbar buttons, config schemas (secrets encrypted at rest), event hooks, plugin-scoped global shortcuts, LLM tools, and sandboxed UI panels; bilingual manifests and an optional `platforms` gate. Plugin management offers a two-tab **Plugin Market + Installed** UI with official/custom market sources, per-source caching with offline fallback, one-click install/update/uninstall (uninstall keeps config and plugin data), zip installation, and zip-slip protection. See [PLUGINS.md](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/PLUGINS.md) (English) or [PLUGINS.zh-CN.md](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/PLUGINS.zh-CN.md) (简体中文) in the plugin repository.
+- **Plugin repository** — Out-of-process sidecars in any language, communicating over NDJSON JSON-RPC on stdio; commands, toolbar buttons, config schemas (secrets encrypted at rest), event hooks, plugin-scoped global shortcuts, LLM tools, and sandboxed UI panels; bilingual manifests and an optional `platforms` gate. Plugin management offers a two-tab **Plugin Market + Installed** UI with official/custom market sources, per-source caching with offline fallback, one-click install/update/uninstall (uninstall keeps config and plugin data), zip installation, and zip-slip protection. See the plugin repository [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git).
 - **Skills** — Plain-text `SKILL.md` playbooks injected into the prompt on demand; built-in `find-skills`, `image-prompt`, `web-search`, and `notes-todo`. See [SKILLS.md](SKILLS.md).
-- **Plugin repository** — Example plugins live in the companion repository [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git): `nowqs.screen` (screenshot/sticky-image/offline OCR/screen translation/screen recording + editor; full feature set on Windows, core pipeline of screenshot/annotation/OCR/translation/recording ported to Linux, with camera/key-press overlay/scrolling capture still to be ported, unsupported on macOS), `nowqs.notes` (Markdown notes), `nowqs.todos` (todo lists), `nowqs.reminders` (timed reminders), `demo.echo` (minimal echo demo), and `plugin-template`. They are not bundled or auto-seeded; install them from **Plugin Manager → Plugin Market** (the official index is the repository's `market/index.json`), or via zip/manual copy in **Installed**. Examples are Node.js sidecars, so install Node.js first (the deb package declares it via `recommends`, so apt installs it by default).
+- **Plugin ecosystem** — `nowqs.screen` (screenshot/sticky-image/offline OCR/screen translation/screen recording + editor; full feature set on Windows, core pipeline of screenshot/annotation/OCR/translation/recording ported to Linux, with camera/key-press overlay/scrolling capture still to be ported, unsupported on macOS), `nowqs.notes` (Markdown notes), `nowqs.todos` (todo lists), `nowqs.reminders` (timed reminders), `demo.echo` (minimal echo demo), and `plugin-template`. They are not bundled or auto-seeded; install them with one click in **Plugin Manager → Plugin Market** (the official index is provided by the plugin repository's `market/index.json`), or via zip install/manual copy to the user plugin directory in **Installed**. The examples are Node.js sidecars, so install Node.js first (the deb package declares it via `recommends`, so apt installs it by default).
 - **Multi-window & hotkeys** — Chat, settings, command palette, translation window, clipboard translation, plugin panels, and the management window are all reachable via global hotkeys.
 - **Privacy by design** — API keys encrypted at rest (Windows DPAPI; AES-256-GCM with a per-user `0600` key file on Linux/macOS); explicit plugin permissions; the key-press overlay shown during screen recording is display-only and never written to disk.
 
 ## 🚀 Quick Start (Build from Source)
 
-Prerequisites (all platforms): [Go](https://go.dev) 1.26+, [Node.js](https://nodejs.org) 18+ (npm), [Wails v3 CLI](https://v3.wails.io) (beta.34). Packaging tasks run via `wails3 task …` (an independent [go-task](https://taskfile.dev) installation also lets you use `task` directly).
+Prerequisites (all platforms): [Go](https://go.dev) 1.26+, [Node.js](https://nodejs.org) 18+ (npm), [Wails v3 CLI](https://v3.wails.io) (beta.34).
 
 Platform-specific dependencies:
 
@@ -167,19 +167,9 @@ The CI workflow (`.github/workflows/build.yml`) already defines a three-platform
 
 ## 🧩 Plugins and Skills
 
-Plugins are standalone executables supervised by the host (Go / Rust / Node / Python / …): crash isolation, permission gating, idle reclamation (or `keepAlive` to stay resident), and a 16 MB limit per JSON-RPC line. Start from [`plugin-template`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/plugin-template) in the [NowQsVRMCompanionPlugin](http://git.nowqs.top/NowQs/vrm-companion-plugin.git) repository or read the full [PLUGINS.md](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/PLUGINS.md) guide (English; [简体中文](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/PLUGINS.zh-CN.md)) in the plugin repository.
+Plugins are standalone executables supervised by the host (Go / Rust / Node / Python / …): crash isolation, permission gating, idle reclamation (or `keepAlive` to stay resident), and a 16 MB limit per JSON-RPC line. Start from `plugin-template` in the plugin repository, or read the full [PLUGINS.md](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/PLUGINS.md) guide in the plugin repository.
 
 Plugin management provides a two-tab **Plugin Market + Installed** window: the market reads the official index from the plugin repository's `market/index.json` by default and supports custom market sources with per-source caching and offline fallback; the Installed tab can check for updates, update, uninstall (keeping config and `plugin-data`), and install from zip.
-
-| Example | Demonstrates |
-|---------|--------------|
-| [`demo.echo`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/demo.echo) | Commands, toolbar, config, events, tools, UI panel |
-| [`nowqs.notes`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/nowqs.notes) | Markdown notes + full panel UI (edit/preview/standalone windows) |
-| [`nowqs.todos`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/nowqs.todos) | Todo lists (due dates/priorities/completion) + panel UI |
-| [`nowqs.reminders`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/nowqs.reminders) | Timed reminders (due bubble/chat notify, optional speech) + panel UI |
-| [`nowqs.screen`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/nowqs.screen) | Screenshot/sticky image/OCR/translation/recording + editor |
-| [`plugin-template`](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/plugin-template) | Bilingual manifest + i18n scaffolding |
-| [`examples/skill-template`](examples/skill-template/) | Starting point for authoring skills |
 
 ## 🗂️ Project Structure
 
@@ -213,11 +203,10 @@ Domain package dependencies remain unidirectional (`agent → plugin → {window
 
 ## 📚 Documentation
 
-- [PLUGINS.md](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/PLUGINS.md) ([简体中文](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/PLUGINS.zh-CN.md)) — plugin manifest schema, RPC protocol, lifecycle, permissions (maintained in the `NowQsVRMCompanionPlugin` repository)
+- [PLUGINS.md](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/PLUGINS.md) — plugin manifest schema, RPC protocol, lifecycle, permissions (maintained in the `NowQsVRMCompanionPlugin` repository)
 - [NowQsVRMCompanionPlugin README](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/README.md) ([简体中文](http://git.nowqs.top/NowQs/vrm-companion-plugin.git/src/branch/main/README.zh-CN.md)) — official plugins, installation, market index, UI theme/localization
 - [SKILLS.md](SKILLS.md) — skill format and built-in skills
 - [frontend/README.md](frontend/README.md) — frontend structure, window routing, themes/i18n
-- `DEVELOPMENT.md` — main design document and implementation notes (in the parent workspace directory, not in this repository)
 
 ## 🗺️ Known Limitations
 
