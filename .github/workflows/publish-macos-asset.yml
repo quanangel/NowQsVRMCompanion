@@ -1,6 +1,7 @@
 name: publish-macos-asset
 
 # bootstrap workflow: attaches the universal macOS package to v0.108.0
+# uses macos-15-intel to avoid macOS arm64 runner capacity backlogs
 on:
   workflow_dispatch:
     inputs:
@@ -19,7 +20,7 @@ permissions:
 
 jobs:
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
