@@ -24,3 +24,13 @@ func firstQuoted(s string) string {
 	}
 	return s[i+1 : i+1+j]
 }
+
+// firstLanguageFromDefaults 解析 `defaults read` 输出：
+// AppleLanguages 数组取第一个引号字符串（`"zh-Hans-CN"`），
+// AppleLocale 等单值输出（如 `zh_CN`）去掉引号与空白后返回。
+func firstLanguageFromDefaults(s string) string {
+	if q := firstQuoted(s); q != "" {
+		return strings.TrimSpace(q)
+	}
+	return strings.Trim(strings.TrimSpace(s), "\"'() \r\n\t")
+}

@@ -35,3 +35,19 @@ func TestFirstQuoted(t *testing.T) {
 		t.Fatalf("firstQuoted = %q, want empty", got)
 	}
 }
+
+func TestFirstLanguageFromDefaults(t *testing.T) {
+	cases := map[string]string{
+		"(\n    \"zh-Hans-CN\"\n)":            "zh-Hans-CN",
+		"(\n    \"en-US\",\n    \"zh-CN\"\n)": "en-US",
+		"zh_CN\n":                             "zh_CN",
+		"\"zh-Hans\"\n":                       "zh-Hans",
+		"(zh-Hans-CN)\n":                      "zh-Hans-CN",
+		"":                                    "",
+	}
+	for in, want := range cases {
+		if got := firstLanguageFromDefaults(in); got != want {
+			t.Errorf("firstLanguageFromDefaults(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
