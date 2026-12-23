@@ -15,3 +15,20 @@ export interface AppConfigView {
     "voice": settings$0.VoiceSettings;
     "translate": settings$0.TranslateSettings;
 }
+
+/**
+ * AppInfo 供设置「关于」页展示的只读应用与运行环境信息。
+ */
+export interface AppInfo {
+    "version": string;
+    "pluginApi": string;
+    "platform": string;
+    "arch": string;
+    "goVersion": string;
+    "wailsVersion": string;
+    "configDir": string;
+    "logPath": string;
+    "pluginsDir": string;
+    "modelsDir": string;
+    "motionsDir": string;
+}

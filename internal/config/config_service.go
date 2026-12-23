@@ -2,16 +2,36 @@ package config
 
 import (
 	"encoding/base64"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
 
 	"nowqsvrmcompanion/i18n"
+	"nowqsvrmcompanion/internal/appmeta"
 	"nowqsvrmcompanion/internal/platform"
 	"nowqsvrmcompanion/secrets"
 	"nowqsvrmcompanion/settings"
 )
+
+// AppInfo 供设置「关于」页展示的只读应用与运行环境信息。
+type AppInfo struct {
+	Version      string `json:"version"`
+	PluginAPI    string `json:"pluginApi"`
+	Platform     string `json:"platform"`
+	Arch         string `json:"arch"`
+	GoVersion    string `json:"goVersion"`
+	WailsVersion string `json:"wailsVersion"`
+	ConfigDir    string `json:"configDir"`
+	LogPath      string `json:"logPath"`
+	PluginsDir   string `json:"pluginsDir"`
+	ModelsDir    string `json:"modelsDir"`
+	MotionsDir   string `json:"motionsDir"`
+}
 
 type AppConfigView struct {
 	ModelPath string                     `json:"modelPath"`
@@ -232,6 +252,95 @@ func (s *ConfigService) OpenModelsDir() error {
 
 func (s *ConfigService) ModelsDir() string {
 	return s.modelsDir
+}
+
+// GetAppInfo 返回设置「关于」页所需的应用版本、运行环境与本地目录信息。
+func (s *ConfigService) GetAppInfo() AppInfo {
+	dir := settings.ConfigDir()
+	wailsVersion := ""
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		for _, dep := range bi.Deps {
+			if dep.Path == "github.com/wailsapp/wails/v3" {
+				wailsVersion = dep.Version
+				break
+			}
+		}
+	}
+	if wailsVersion == "" {
+		wailsVersion = "v3.0.0-beta.34"
+	}
+	return AppInfo{
+		Version:      appmeta.Version,
+		PluginAPI:    appmeta.PluginAPIVersion,
+		Platform:     runtime.GOOS,
+		Arch:         runtime.GOARCH,
+		GoVersion:    runtime.Version(),
+		WailsVersion: wailsVersion,
+		ConfigDir:    dir,
+		LogPath:      filepath.Join(dir, "app.log"),
+		PluginsDir:   filepath.Join(dir, "plugins"),
+		ModelsDir:    s.modelsDir,
+		MotionsDir:   s.motionsDir,
+	}
+}
+
+// OpenConfigDir 打开用户配置目录。
+func (s *ConfigService) OpenConfigDir() error {
+	dir := settings.ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return i18n.E("err.openFailed", err)
+	}
+	if err := platform.OpenPath(dir); err != nil {
+		return i18n.E("err.openFailed", err)
+	}
+	return nil
+}
+
+// OpenPluginsDir 打开用户插件目录。
+func (s *ConfigService) OpenPluginsDir() error {
+	dir := filepath.Join(settings.ConfigDir(), "plugins")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return i18n.E("err.openFailed", err)
+	}
+	if err := platform.OpenPath(dir); err != nil {
+		return i18n.E("err.openFailed", err)
+	}
+	return nil
+}
+
+// OpenLogFile 打开 app.log；日志尚未生成时退化为打开配置目录。
+func (s *ConfigService) OpenLogFile() error {
+	p := filepath.Join(settings.ConfigDir(), "app.log")
+	if st, err := os.Stat(p); err == nil && !st.IsDir() {
+		if err := platform.OpenFile(p); err != nil {
+			return i18n.E("err.openFailed", err)
+		}
+		return nil
+	}
+	return s.OpenConfigDir()
+}
+
+// OpenURL 仅允许打开本项目的 GitHub 官方链接，避免前端被注入任意 URL。
+func (s *ConfigService) OpenURL(raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, "github.com") {
+		return i18n.E("err.openFailed", fmt.Errorf("unsupported url"))
+	}
+	p := strings.TrimSuffix(u.Path, "/")
+	allowed := false
+	for _, prefix := range []string{"/quanangel/NowQsVRMCompanion", "/quanangel/NowQsVRMCompanionPlugin"} {
+		if p == prefix || strings.HasPrefix(p, prefix+"/") {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return i18n.E("err.openFailed", fmt.Errorf("unsupported url"))
+	}
+	if err := platform.OpenPath(u.String()); err != nil {
+		return i18n.E("err.openFailed", err)
+	}
+	return nil
 }
 
 func (s *ConfigService) SaveVoice(vs settings.VoiceSettings) error {

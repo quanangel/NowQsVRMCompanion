@@ -26,6 +26,13 @@ export function EffectiveLanguage(): $CancellablePromise<string> {
     return $Call.ByID(3078728397);
 }
 
+/**
+ * GetAppInfo 返回设置「关于」页所需的应用版本、运行环境与本地目录信息。
+ */
+export function GetAppInfo(): $CancellablePromise<$models.AppInfo> {
+    return $Call.ByID(4144661557);
+}
+
 export function GetView(): $CancellablePromise<$models.AppConfigView> {
     return $Call.ByID(4159386143);
 }
@@ -62,6 +69,20 @@ export function MotionsDir(): $CancellablePromise<string> {
     return $Call.ByID(2240931808);
 }
 
+/**
+ * OpenConfigDir 打开用户配置目录。
+ */
+export function OpenConfigDir(): $CancellablePromise<void> {
+    return $Call.ByID(2609679179);
+}
+
+/**
+ * OpenLogFile 打开 app.log；日志尚未生成时退化为打开配置目录。
+ */
+export function OpenLogFile(): $CancellablePromise<void> {
+    return $Call.ByID(1003666310);
+}
+
 export function OpenModelsDir(): $CancellablePromise<void> {
     return $Call.ByID(2084964291);
 }
@@ -71,6 +92,20 @@ export function OpenModelsDir(): $CancellablePromise<void> {
  */
 export function OpenMotionsDir(): $CancellablePromise<void> {
     return $Call.ByID(2200019336);
+}
+
+/**
+ * OpenPluginsDir 打开用户插件目录。
+ */
+export function OpenPluginsDir(): $CancellablePromise<void> {
+    return $Call.ByID(2759581193);
+}
+
+/**
+ * OpenURL 仅允许打开本项目的 GitHub 官方链接，避免前端被注入任意 URL。
+ */
+export function OpenURL(raw: string): $CancellablePromise<void> {
+    return $Call.ByID(4098350755, raw);
 }
 
 /**

@@ -258,8 +258,10 @@ func pluginSettingsApply(id string) func(*settings.Config, int, int, int, int) {
 func boolPtr(v bool) *bool { return &v }
 
 func (s *WindowService) panelDefaults() application.WindowsWindow {
+	// 记录 207：除主窗外，设置/插件/技能/对话/翻译/命令面板与插件窗口都在任务栏显示，
+	// 便于用户切换与管理；主窗作为桌面宠物仍由 main.go 的 HiddenOnTaskbar 隐藏。
 	return application.WindowsWindow{
-		HiddenOnTaskbar:                   true,
+		HiddenOnTaskbar:                   false,
 		DisableFramelessWindowDecorations: true,
 		WindowDidMoveDebounceMS:           400,
 	}

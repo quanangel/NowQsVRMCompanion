@@ -11,6 +11,7 @@ import * as ShortcutService from '../../bindings/nowqsvrmcompanion/internal/shor
 import * as AsrService from '../../bindings/nowqsvrmcompanion/internal/voice/asrservice'
 import * as WebSearchService from '../../bindings/nowqsvrmcompanion/internal/websearch/websearchservice'
 import { startRecording, stopRecording } from '../voice/recorder'
+import type { AppInfo } from '../../bindings/nowqsvrmcompanion/internal/config/models'
 import type { ProviderConfig } from '../../bindings/nowqsvrmcompanion/settings/models'
 import type { VoiceInfo, VoicevoxStyleInfo, AsrRecognizer } from '../../bindings/nowqsvrmcompanion/internal/voice/models'
 import { speak } from '../voice/tts'
@@ -25,7 +26,7 @@ const ASR_MODELS = ['whisper-1', 'FunAudioLLM/SenseVoiceSmall', 'gpt-4o-mini-tra
 
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
 
-const { t, te } = useI18n()
+const { t, te, locale } = useI18n()
 
 const busy = ref(false)
 const note = ref('')
@@ -39,19 +40,82 @@ const autostart = ref(false)
 const apiKeyInput = ref('')
 
 // 分类页签：每页只展示本类节，避免十几节排成一条长滚动列
-const tab = ref<'llm' | 'voice' | 'avatar' | 'persona' | 'general'>('llm')
+const tab = ref<'llm' | 'voice' | 'avatar' | 'persona' | 'general' | 'about'>('llm')
 const tabs = [
   { id: 'llm', label: 'settings.tabs.llm' },
   { id: 'voice', label: 'settings.tabs.voice' },
   { id: 'avatar', label: 'settings.tabs.avatar' },
   { id: 'persona', label: 'settings.tabs.persona' },
   { id: 'general', label: 'settings.tabs.general' },
+  { id: 'about', label: 'settings.tabs.about' },
 ] as const
 const bodyEl = ref<HTMLElement | null>(null)
+const appInfo = ref<AppInfo | null>(null)
+let appInfoLoading = false
+
+async function loadAppInfo() {
+  if (appInfo.value || appInfoLoading) return
+  appInfoLoading = true
+  try {
+    appInfo.value = await ConfigService.GetAppInfo()
+  } catch (e) {
+    flash(t('settings.about.infoFailed', { err: e }))
+  } finally {
+    appInfoLoading = false
+  }
+}
+
+const aboutLinks = computed(() => [
+  { label: t('settings.about.linkRepo'), url: 'https://github.com/quanangel/NowQsVRMCompanion' },
+  { label: t('settings.about.linkReleases'), url: 'https://github.com/quanangel/NowQsVRMCompanion/releases' },
+  { label: t('settings.about.linkIssues'), url: 'https://github.com/quanangel/NowQsVRMCompanion/issues' },
+  { label: t('settings.about.linkPlugins'), url: 'https://github.com/quanangel/NowQsVRMCompanionPlugin' },
+  {
+    label: t('settings.about.linkPluginGuide'),
+    url:
+      locale.value.startsWith('zh')
+        ? 'https://github.com/quanangel/NowQsVRMCompanionPlugin/blob/main/PLUGINS.zh-CN.md'
+        : 'https://github.com/quanangel/NowQsVRMCompanionPlugin/blob/main/PLUGINS.md',
+  },
+])
+
+async function openAboutLink(url: string) {
+  try {
+    await ConfigService.OpenURL(url)
+  } catch (e) {
+    flash(t('settings.about.openFailed', { err: e }))
+  }
+}
+
+async function openConfigDir() {
+  try {
+    await ConfigService.OpenConfigDir()
+  } catch (e) {
+    flash(t('settings.about.openFailed', { err: e }))
+  }
+}
+
+async function openLogFile() {
+  try {
+    await ConfigService.OpenLogFile()
+  } catch (e) {
+    flash(t('settings.about.openFailed', { err: e }))
+  }
+}
+
+async function openPluginsDir() {
+  try {
+    await ConfigService.OpenPluginsDir()
+  } catch (e) {
+    flash(t('settings.about.openFailed', { err: e }))
+  }
+}
+
 watch(tab, () => {
   void nextTick(() => {
     if (bodyEl.value) bodyEl.value.scrollTop = 0
   })
+  if (tab.value === 'about') void loadAppInfo()
 })
 
 // 人设草稿：多行文本用显式「保存」提交，避免每次失焦都写盘。
@@ -74,6 +138,7 @@ watch(
     if (recognizers.value.length === 0) void loadRecognizers()
     void WebSearchService.Enabled().then((v) => (webSearchEnabled.value = !!v)).catch(() => undefined)
     void ConfigService.IsAutostart().then((v) => (autostart.value = !!v)).catch(() => undefined)
+    if (tab.value === 'about') void loadAppInfo()
     if (store.config.voice.provider === 'voicevox') void loadVoicevoxStyles()
     fixAsrProvider()
   },
@@ -1196,6 +1261,81 @@ async function pickAvatarFile() {
               /> {{ t('settings.autoSpeak') }}
             </label>
           </div>
+        </section>
+
+        <section v-show="tab === 'about'" class="sec about-hero">
+          <div class="about-brand">
+            <span class="about-name">{{ t('settings.about.appName') }}</span>
+            <span class="about-version">v{{ appInfo?.version || '—' }}</span>
+          </div>
+          <div class="about-desc">{{ t('settings.about.tagline') }}</div>
+        </section>
+
+        <section v-show="tab === 'about'" class="sec">
+          <h3>{{ t('settings.about.versionInfo') }}</h3>
+          <div class="about-rows">
+            <div class="about-row">
+              <span class="about-label">{{ t('settings.about.version') }}</span>
+              <span class="about-value">{{ appInfo ? `v${appInfo.version}` : t('settings.about.loading') }}</span>
+            </div>
+            <div class="about-row">
+              <span class="about-label">{{ t('settings.about.platform') }}</span>
+              <span class="about-value">{{ appInfo ? `${appInfo.platform} / ${appInfo.arch}` : t('settings.about.loading') }}</span>
+            </div>
+            <div class="about-row">
+              <span class="about-label">{{ t('settings.about.runtime') }}</span>
+              <span class="about-value">{{ appInfo ? `${appInfo.goVersion} · Wails ${appInfo.wailsVersion}` : t('settings.about.loading') }}</span>
+            </div>
+            <div class="about-row">
+              <span class="about-label">{{ t('settings.about.pluginApi') }}</span>
+              <span class="about-value">{{ t('settings.about.pluginApiValue') }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section v-show="tab === 'about'" class="sec">
+          <h3>{{ t('settings.about.links') }}</h3>
+          <div class="about-links">
+            <button
+              v-for="lk in aboutLinks"
+              :key="lk.url"
+              class="mini-btn"
+              @click="openAboutLink(lk.url)"
+            >{{ lk.label }}</button>
+          </div>
+        </section>
+
+        <section v-show="tab === 'about'" class="sec">
+          <h3>{{ t('settings.about.data') }}</h3>
+          <div class="about-rows">
+            <div class="about-row">
+              <span class="about-label">{{ t('settings.about.configDir') }}</span>
+              <span class="about-value about-path" :title="appInfo?.configDir">{{ appInfo?.configDir || '—' }}</span>
+            </div>
+            <div class="row">
+              <button class="mini-btn" @click="openConfigDir">{{ t('settings.about.openConfigDir') }}</button>
+            </div>
+            <div class="about-row">
+              <span class="about-label">{{ t('settings.about.logFile') }}</span>
+              <span class="about-value about-path" :title="appInfo?.logPath">{{ appInfo?.logPath || '—' }}</span>
+            </div>
+            <div class="row">
+              <button class="mini-btn" @click="openLogFile">{{ t('settings.about.openLog') }}</button>
+            </div>
+            <div class="about-row">
+              <span class="about-label">{{ t('settings.about.pluginsDir') }}</span>
+              <span class="about-value about-path" :title="appInfo?.pluginsDir">{{ appInfo?.pluginsDir || '—' }}</span>
+            </div>
+            <div class="row">
+              <button class="mini-btn" @click="openPluginsDir">{{ t('settings.about.openPluginsDir') }}</button>
+            </div>
+          </div>
+        </section>
+
+        <section v-show="tab === 'about'" class="sec">
+          <h3>{{ t('settings.about.credits') }}</h3>
+          <div class="hint">{{ t('settings.about.creditsText') }}</div>
+          <div class="about-copy">{{ t('settings.about.copyright') }}</div>
         </section>
       </div>
     </div>

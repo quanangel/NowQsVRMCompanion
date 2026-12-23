@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"nowqsvrmcompanion/i18n"
+	"nowqsvrmcompanion/internal/appmeta"
 	"nowqsvrmcompanion/internal/zipx"
 	"nowqsvrmcompanion/settings"
 )
@@ -34,8 +35,8 @@ const (
 	marketZipMaxBytes     = 32 << 20 // 插件安装包上限 32MB（与 zip 安装一致）
 	marketFetchTimeout    = 15 * time.Second
 	marketDownloadTimeout = 90 * time.Second
-	hostAPIVersion        = "1"
-	hostAppVersion        = "0.107.0" // 与 build/config.yml 的 info.version 同步
+	hostAPIVersion        = appmeta.PluginAPIVersion
+	hostAppVersion        = appmeta.Version // 与 build/config.yml 的 info.version 同步
 )
 
 // MarketSourceInfo 供前端管理市场源（含展示名与是否官方源）。

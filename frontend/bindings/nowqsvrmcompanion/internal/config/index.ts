@@ -7,5 +7,6 @@ export {
 };
 
 export type {
-    AppConfigView
+    AppConfigView,
+    AppInfo
 } from "./models.js";

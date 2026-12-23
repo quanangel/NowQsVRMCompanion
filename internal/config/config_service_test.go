@@ -113,3 +113,38 @@ func TestEffectiveLanguage(t *testing.T) {
 		t.Fatalf("auto fallback should resolve to %q: %q", sys, got)
 	}
 }
+
+func TestAppInfo(t *testing.T) {
+	cfg := settings.Default()
+	modelsDir, motionsDir := t.TempDir(), t.TempDir()
+	svc := NewConfigService(cfg, func() {}, modelsDir, motionsDir)
+	info := svc.GetAppInfo()
+	if info.Version == "" || info.PluginAPI != "1" {
+		t.Fatalf("missing version/api: %+v", info)
+	}
+	if info.Platform == "" || info.Arch == "" || info.GoVersion == "" || info.WailsVersion == "" {
+		t.Fatalf("missing runtime info: %+v", info)
+	}
+	if info.ConfigDir == "" || info.LogPath == "" || info.PluginsDir == "" {
+		t.Fatalf("missing dirs: %+v", info)
+	}
+	if info.ModelsDir != modelsDir || info.MotionsDir != motionsDir {
+		t.Fatalf("dirs mismatch: %+v", info)
+	}
+}
+
+func TestOpenURLRejectsUntrusted(t *testing.T) {
+	svc := NewConfigService(settings.Default(), func() {}, t.TempDir(), t.TempDir())
+	for _, raw := range []string{
+		"",
+		"http://github.com/quanangel/NowQsVRMCompanion",
+		"https://evil.example/quanangel/NowQsVRMCompanion",
+		"https://github.com/quanangel/OtherRepo",
+		"https://github.com/quanangel/NowQsVRMCompanionEvil",
+		"javascript:alert(1)",
+	} {
+		if err := svc.OpenURL(raw); err == nil {
+			t.Fatalf("OpenURL(%q) should be rejected", raw)
+		}
+	}
+}

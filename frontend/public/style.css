@@ -1898,6 +1898,83 @@ select option {
   font-weight: 600;
 }
 
+.about-hero {
+  gap: 6px;
+}
+
+.about-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.about-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #e6ebf7;
+}
+
+.about-version {
+  flex: none;
+  font-size: 11px;
+  color: #7cc7ff;
+  background: rgba(124, 199, 255, 0.14);
+  border: 1px solid rgba(124, 199, 255, 0.35);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.about-desc {
+  font-size: 11px;
+  color: #8891a8;
+  line-height: 1.5;
+}
+
+.about-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.about-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.about-label {
+  flex: none;
+  width: 64px;
+  color: #8891a8;
+}
+
+.about-value {
+  flex: 1;
+  min-width: 0;
+  color: #cdd4e6;
+  word-break: break-all;
+}
+
+.about-path {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 11px;
+  color: #aab6d4;
+}
+
+.about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.about-copy {
+  font-size: 11px;
+  color: #8891a8;
+  text-align: center;
+}
+
 .row {
   display: flex;
   align-items: center;
@@ -3183,6 +3260,30 @@ html[data-theme="light"] .check {
 
 html[data-theme="light"] .hint {
   color: #8a91a3;
+}
+
+html[data-theme="light"] .about-name {
+  color: #1c2333;
+}
+
+html[data-theme="light"] .about-version {
+  color: #5b5bd6;
+  background: rgba(106, 111, 240, 0.12);
+  border-color: rgba(106, 111, 240, 0.28);
+}
+
+html[data-theme="light"] .about-desc,
+html[data-theme="light"] .about-label,
+html[data-theme="light"] .about-copy {
+  color: #8a91a3;
+}
+
+html[data-theme="light"] .about-value {
+  color: #3c4356;
+}
+
+html[data-theme="light"] .about-path {
+  color: #5a6478;
 }
 
 html[data-theme="light"] .plugin-card {
