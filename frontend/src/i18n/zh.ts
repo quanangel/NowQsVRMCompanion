@@ -213,7 +213,8 @@ export default {
       openLog: '打开日志',
       openPluginsDir: '打开插件目录',
       credits: '开源与致谢',
-      creditsText: '第三方组件：Wails v3、Vue 3、three.js、@pixiv/three-vrm（均为 MIT 许可）。VRM 模型、动作与插件由其各自作者提供。',
+      // vue-i18n 把 @ 当链接消息/特殊语法，字面量需用 {'@'} 转义，否则消息编译抛 SyntaxError 导致设置窗整页空白。
+      creditsText: '第三方组件：Wails v3、Vue 3、three.js、{\'@\'}pixiv/three-vrm（均为 MIT 许可）。VRM 模型、动作与插件由其各自作者提供。',
       copyright: '© 2026 NowQs',
       openFailed: '打开失败：{err}',
       infoFailed: '读取应用信息失败：{err}',

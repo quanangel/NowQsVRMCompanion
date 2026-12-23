@@ -213,7 +213,8 @@ export default {
       openLog: 'Open log',
       openPluginsDir: 'Open plugins folder',
       credits: 'Open source & credits',
-      creditsText: 'Third-party components: Wails v3, Vue 3, three.js and @pixiv/three-vrm (all MIT licensed). VRM models, motions and plugins are provided by their respective authors.',
+      // vue-i18n treats @ as linked-message syntax; a literal @ must be escaped as {'@'} or message compilation throws and blanks the settings window.
+      creditsText: 'Third-party components: Wails v3, Vue 3, three.js and {\'@\'}pixiv/three-vrm (all MIT licensed). VRM models, motions and plugins are provided by their respective authors.',
       copyright: '© 2026 NowQs',
       openFailed: 'Failed to open: {err}',
       infoFailed: 'Failed to load app info: {err}',
