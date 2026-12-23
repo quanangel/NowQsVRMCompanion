@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v0.107-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/version-v0.108-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue" />
@@ -153,7 +153,7 @@ Formal distribution requires Developer ID signing: `wails3 task darwin:sign` / `
 
 ### Releases
 
-Releases follow the Gitea push-mirror → GitHub flow: create a `v*` tag locally and push it to Gitea (`git tag -a v0.107.0 -m "..." && git push origin v0.107.0`). Once Gitea mirrors the tag to GitHub, `.github/workflows/release.yml` builds Windows / Linux artifacts and creates the GitHub Release, uploading the exe, portable zip and four Linux formats. macOS packages are not included in the tag release yet (build locally with `wails3 task darwin:package`). The TinkerBoard armhf GTK3 `.deb` is built on the target device and uploaded manually as a Release asset. CI builds and tests run via `.github/workflows/build.yml` on push/PR.
+Releases follow the Gitea push-mirror → GitHub flow: create a `v*` tag locally and push it to Gitea (`git tag -a v0.108.0 -m "..." && git push origin v0.108.0`). Once Gitea mirrors the tag to GitHub, `.github/workflows/release.yml` builds Windows / Linux artifacts and creates the GitHub Release, uploading the exe, portable zip and four Linux formats. macOS packages are not included in the tag release yet (build locally with `wails3 task darwin:package`). The TinkerBoard armhf GTK3 `.deb` is built on the target device and uploaded manually as a Release asset. CI builds and tests run via `.github/workflows/build.yml` on push/PR.
 
 ## 🖥️ Platform Support
 
