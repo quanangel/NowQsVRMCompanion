@@ -78,7 +78,6 @@ static char* macTransparencyDiag(void* nsWindow) {
 import "C"
 
 import (
-	"fmt"
 	"log"
 	"time"
 	"unsafe"
@@ -87,10 +86,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// HookMacTransparency 在主窗加载完成后复查+强制透明，并把诊断显示在界面浮层。
+// HookMacTransparency 在主窗加载完成后复查+强制透明，并把诊断写入 app.log。
+// 记录 212：移除记录 126 临时注入的页面左下角绿色诊断浮层（根因已闭环），
+// 仅保留日志诊断，避免生产界面出现调试 HUD。
 // 注意：darwin dispatchOnMainThread 恒走 CFRunLoopPerformBlock（主线程内联不执行），
-// 故事件回调（主线程）内不可 InvokeSync——统一从 goroutine 发起，cgo 与 ExecJS
-// 都放在主线程闭包内执行。
+// 故事件回调（主线程）内不可 InvokeSync——统一从 goroutine 发起，cgo 放在主线程闭包内执行。
 func HookMacTransparency(win *application.WebviewWindow) {
 	report := func(tag string) {
 		go func() {
@@ -103,7 +103,6 @@ func HookMacTransparency(win *application.WebviewWindow) {
 					C.free(unsafe.Pointer(cs))
 				}
 				log.Printf("mac transparency diag (%s): %s", tag, r)
-				showMacDiag(win, r)
 			})
 		}()
 	}
@@ -114,10 +113,4 @@ func HookMacTransparency(win *application.WebviewWindow) {
 		time.Sleep(2 * time.Second)
 		report("boot")
 	}()
-}
-
-// showMacDiag 注入左下角诊断浮层（临时排障用，根因闭环后移除）。
-func showMacDiag(win *application.WebviewWindow, report string) {
-	js := fmt.Sprintf(`(function(){var d=document.getElementById('nowqs-diag');if(!d){d=document.createElement('div');d.id='nowqs-diag';d.style.cssText='position:fixed;left:8px;bottom:8px;z-index:999;background:rgba(0,0,0,0.78);color:#7CFC00;font:11px/1.5 monospace;padding:6px 8px;border-radius:8px;max-width:92%%;white-space:pre-wrap;pointer-events:none';document.body.appendChild(d);}d.textContent=%q;})()`, report)
-	win.ExecJS(js)
 }

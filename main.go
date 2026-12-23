@@ -151,10 +151,15 @@ func main() {
 		time.Sleep(1500 * time.Millisecond)
 		pluginSvc.DispatchStartup()
 	}()
-	go func() {
-		time.Sleep(3 * time.Second)
-		searchSvc.Warmup()
-	}()
+	// 记录 212：macOS 启动即预热搜索索引会遍历 ~/Desktop、~/Documents、~/Downloads，
+	// 触发系统 TCC「访问桌面/文稿/下载文件夹」权限弹窗；darwin 改为首次搜索时按需建立
+	// 索引（Search() 在未加载时自行 Refresh），Windows/Linux 仍保持启动预热。
+	if runtime.GOOS != "darwin" {
+		go func() {
+			time.Sleep(3 * time.Second)
+			searchSvc.Warmup()
+		}()
+	}
 
 	// 记录 177：主窗按持久化状态恢复尺寸/位置与开启状态。
 	// 旧配置缺 open 字段时 Default 的 Open=true 在 Unmarshal 中保留，主窗仍默认显示。
