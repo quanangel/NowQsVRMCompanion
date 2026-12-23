@@ -206,7 +206,7 @@ func main() {
 	platform.StartMainHitRegion(win)
 
 	// 记录 126：mac 真机白底排障——运行时诊断+强制透明（其他平台空实现）。
-	platform.HookMacTransparency(win)
+	platform.HookMacTransparency(win, "main")
 
 	// 记录 131：主窗 show/hide 落日志——排查「主界面退出但子界面还在」（区分隐藏/崩溃/残留）。
 	win.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {

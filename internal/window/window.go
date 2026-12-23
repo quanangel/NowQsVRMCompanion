@@ -369,6 +369,9 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 		return nil
 	}
 	win := s.app.Window.NewWithOptions(opts)
+	// 记录 213：macOS 面板窗口需与主窗一样强制 WKWebView/NSWindow 透明，
+	// 否则 10px 外边距与圆角外露出的 WebView 底是黑色矩形（设置等弹窗黑框）。
+	platform.HookMacTransparency(win, "panel:"+name)
 	*target = win
 	s.watchPanelGeometry(name, win)
 	if name == "palette" {
@@ -793,6 +796,7 @@ func (s *WindowService) showPluginPanel(pluginID, title string, width, height in
 		}
 		applyWindowPosition(&opts, st.WindowConfig, false)
 		win = s.app.Window.NewWithOptions(opts)
+		platform.HookMacTransparency(win, "plugin-panel:"+pluginID)
 		s.pluginPanels[pluginID] = win
 		key := "plugin-panel:" + pluginID
 		apply := pluginPanelApply(pluginID)
@@ -1004,6 +1008,7 @@ func (s *WindowService) showPluginPage(pluginID, page, kind, id, title string, w
 			opts.BackgroundColour = application.RGBA{Red: 14, Green: 17, Blue: 26, Alpha: 255}
 		}
 		win = s.app.Window.NewWithOptions(opts)
+		platform.HookMacTransparency(win, "plugin-page:"+key)
 		s.pluginPages[key] = win
 		// 记录 136：黑屏取证链——宿主页 load/show 事件落 app.log，与插件 ui 日志
 		// （capture-debug.log）对照判「webview→宿主前端→srcdoc iframe」链断点。
@@ -1194,6 +1199,7 @@ func (s *WindowService) showPluginSettings(id, title string, focus bool) {
 		}
 		applyWindowPosition(&opts, st.WindowConfig, false)
 		win = s.app.Window.NewWithOptions(opts)
+		platform.HookMacTransparency(win, "plugin-settings:"+id)
 		s.pluginSettings[id] = win
 		key := "plugin-settings:" + id
 		apply := pluginSettingsApply(id)
