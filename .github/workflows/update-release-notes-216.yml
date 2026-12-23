@@ -30,6 +30,6 @@ jobs:
 
           > 安装包未做代码签名；rpm/Arch 包、AppImage、NSIS/MSIX 尚未做实机验证，详见 README。
           EOF
-          gh release edit v0.108.0 --notes-file notes.md
+          gh release edit v0.108.0 --repo quanangel/NowQsVRMCompanion --notes-file notes.md
           echo "=== updated body ==="
-          gh release view v0.108.0 --json body --jq .body
+          gh release view v0.108.0 --repo quanangel/NowQsVRMCompanion --json body --jq .body
