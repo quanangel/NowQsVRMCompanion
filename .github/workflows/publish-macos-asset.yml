@@ -1,0 +1,84 @@
+name: publish-macos-asset
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to attach the macOS package to
+        required: true
+        default: v0.108.0
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/publish-macos-asset.yml
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || 'v0.108.0' }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails v3 CLI
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.34; then
+              exit 0
+            fi
+            echo "go install failed (attempt $attempt), retrying..."
+            sleep 10
+          done
+          exit 1
+
+      - name: Frontend dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Build and package macOS app (universal)
+        run: wails3 task darwin:package:universal
+
+      - name: Go tests
+        run: go test ./...
+
+      - name: Stage release assets
+        run: |
+          mkdir -p release
+          ditto -c -k --keepParent bin/NowQsVRMCompanion.app release/NowQsVRMCompanion-macos-universal.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: release/*
+          if-no-files-found: error
+
+  publish-macos:
+    needs: build-macos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-macos
+          path: artifacts
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag || 'v0.108.0' }}
+          fail_on_unmatched_files: true
+          files: artifacts/NowQsVRMCompanion-macos-universal.zip
