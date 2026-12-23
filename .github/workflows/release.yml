@@ -126,7 +126,9 @@ jobs:
           if-no-files-found: error
 
   build-macos:
-    runs-on: macos-latest
+    # macos-15-intel cross-compiles the universal binary and avoids arm64
+    # runner capacity queues that previously delayed/blocked releases.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
