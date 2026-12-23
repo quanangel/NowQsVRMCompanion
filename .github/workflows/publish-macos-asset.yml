@@ -1,5 +1,6 @@
 name: publish-macos-asset
 
+# bootstrap workflow: attaches the universal macOS package to v0.108.0
 on:
   workflow_dispatch:
     inputs:
