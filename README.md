@@ -19,6 +19,7 @@
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue" />
   <img src="https://img.shields.io/badge/Wails-v3%20beta.34-red?style=flat-square" alt="Wails" />
+  <img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="License" />
 </p>
 
 ---
@@ -219,3 +220,7 @@ Domain package dependencies remain unidirectional (`agent → plugin → {window
 - Cloud channels require your own OpenAI-compatible endpoint and API key.
 - On Linux: gaze follow and idle dozing work on X11 in cgo builds (verified on Debian 10 armhf GTK3) and degrade or are disabled on Wayland-only/non-cgo builds; on macOS they are disabled. `nowqs.screen` is partially ported on Linux (camera/key-press overlay/scrolling capture pending port) and not available on macOS; macOS global hotkeys may require Accessibility permission in System Settings.
 - A mobile build scaffold exists but is not a supported target.
+
+## 📄 License
+
+This project is licensed under the [Apache License 2.0](LICENSE). Third-party components (Wails v3, Vue 3, three.js and `@pixiv/three-vrm`) remain under their respective MIT licenses; VRM models, motions and plugins are provided by their respective authors.

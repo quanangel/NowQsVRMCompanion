@@ -13,7 +13,7 @@ maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
 description: "VRM 桌面伴侣：本地/云端 LLM 对话、语音输入输出、技能与插件"
 vendor: "NowQs"
 homepage: "https://wails.io"
-license: "MIT"
+license: "Apache-2.0"
 release: "1"
 
 contents:

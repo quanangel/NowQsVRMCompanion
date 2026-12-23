@@ -195,7 +195,6 @@ export default {
       versionInfo: '版本信息',
       version: '版本',
       platform: '平台',
-      runtime: '运行时',
       pluginApi: '插件 API',
       pluginApiValue: 'v1（兼容 apiVersion = 1 的插件）',
       loading: '读取中…',
@@ -215,6 +214,7 @@ export default {
       credits: '开源与致谢',
       // vue-i18n 把 @ 当链接消息/特殊语法，字面量需用 {'@'} 转义，否则消息编译抛 SyntaxError 导致设置窗整页空白。
       creditsText: '第三方组件：Wails v3、Vue 3、three.js、{\'@\'}pixiv/three-vrm（均为 MIT 许可）。VRM 模型、动作与插件由其各自作者提供。',
+      licenseText: '本项目以 Apache License 2.0 许可开源。',
       copyright: '© 2026 NowQs',
       openFailed: '打开失败：{err}',
       infoFailed: '读取应用信息失败：{err}',

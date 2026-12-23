@@ -1264,11 +1264,16 @@ async function pickAvatarFile() {
         </section>
 
         <section v-show="tab === 'about'" class="sec about-hero">
-          <div class="about-brand">
-            <span class="about-name">{{ t('settings.about.appName') }}</span>
-            <span class="about-version">v{{ appInfo?.version || '—' }}</span>
+          <div class="about-head">
+            <img class="about-logo" src="/nowqs-logo.svg" alt="NowQs" />
+            <div class="about-brand-text">
+              <div class="about-brand">
+                <span class="about-name">{{ t('settings.about.appName') }}</span>
+                <span class="about-version">v{{ appInfo?.version || '—' }}</span>
+              </div>
+              <div class="about-desc">{{ t('settings.about.tagline') }}</div>
+            </div>
           </div>
-          <div class="about-desc">{{ t('settings.about.tagline') }}</div>
         </section>
 
         <section v-show="tab === 'about'" class="sec">
@@ -1281,10 +1286,6 @@ async function pickAvatarFile() {
             <div class="about-row">
               <span class="about-label">{{ t('settings.about.platform') }}</span>
               <span class="about-value">{{ appInfo ? `${appInfo.platform} / ${appInfo.arch}` : t('settings.about.loading') }}</span>
-            </div>
-            <div class="about-row">
-              <span class="about-label">{{ t('settings.about.runtime') }}</span>
-              <span class="about-value">{{ appInfo ? `${appInfo.goVersion} · Wails ${appInfo.wailsVersion}` : t('settings.about.loading') }}</span>
             </div>
             <div class="about-row">
               <span class="about-label">{{ t('settings.about.pluginApi') }}</span>
@@ -1335,6 +1336,7 @@ async function pickAvatarFile() {
         <section v-show="tab === 'about'" class="sec">
           <h3>{{ t('settings.about.credits') }}</h3>
           <div class="hint">{{ t('settings.about.creditsText') }}</div>
+          <div class="hint">{{ t('settings.about.licenseText') }}</div>
           <div class="about-copy">{{ t('settings.about.copyright') }}</div>
         </section>
       </div>

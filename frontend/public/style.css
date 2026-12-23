@@ -1902,6 +1902,29 @@ select option {
   gap: 6px;
 }
 
+.about-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.about-logo {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  flex: none;
+  object-fit: cover;
+  box-shadow: 0 6px 18px rgba(196, 78, 60, 0.35);
+}
+
+.about-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
 .about-brand {
   display: flex;
   align-items: center;
@@ -3260,6 +3283,10 @@ html[data-theme="light"] .check {
 
 html[data-theme="light"] .hint {
   color: #8a91a3;
+}
+
+html[data-theme="light"] .about-logo {
+  box-shadow: 0 6px 18px rgba(196, 78, 60, 0.3);
 }
 
 html[data-theme="light"] .about-name {

@@ -195,7 +195,6 @@ export default {
       versionInfo: 'Version',
       version: 'Version',
       platform: 'Platform',
-      runtime: 'Runtime',
       pluginApi: 'Plugin API',
       pluginApiValue: 'v1 (plugins with apiVersion = 1)',
       loading: 'Loading…',
@@ -215,6 +214,7 @@ export default {
       credits: 'Open source & credits',
       // vue-i18n treats @ as linked-message syntax; a literal @ must be escaped as {'@'} or message compilation throws and blanks the settings window.
       creditsText: 'Third-party components: Wails v3, Vue 3, three.js and {\'@\'}pixiv/three-vrm (all MIT licensed). VRM models, motions and plugins are provided by their respective authors.',
+      licenseText: 'This project is licensed under the Apache License 2.0.',
       copyright: '© 2026 NowQs',
       openFailed: 'Failed to open: {err}',
       infoFailed: 'Failed to load app info: {err}',

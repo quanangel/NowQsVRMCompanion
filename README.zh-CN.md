@@ -19,6 +19,7 @@
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue" />
   <img src="https://img.shields.io/badge/Wails-v3%20beta.34-red?style=flat-square" alt="Wails" />
+  <img src="https://img.shields.io/badge/许可证-Apache--2.0-blue?style=flat-square" alt="许可证" />
 </p>
 
 ---
@@ -219,3 +220,7 @@ NowQsVRMCompanion/
 - 云端通道需自备 OpenAI 兼容端点与 API Key。
 - 在 Linux 上：视线跟随与空闲打盹在 X11 + cgo 构建下可用（已在 Debian 10 armhf GTK3 实机验证），纯 Wayland 或无 cgo 构建会降级或关闭；macOS 上关闭。`nowqs.screen` 在 Linux 为部分移植（摄像头/光标击键提示/滚动截屏待移植），macOS 不适用；macOS 全局热键可能需要在系统设置中授予辅助功能权限。
 - 移动端构建脚手架存在但非支持目标。
+
+## 📄 许可证
+
+本项目以 [Apache License 2.0](LICENSE) 许可开源。第三方组件（Wails v3、Vue 3、three.js、`@pixiv/three-vrm`）仍适用其各自的 MIT 许可；VRM 模型、动作与插件由其各自作者提供。
