@@ -35,6 +35,7 @@ const savingSources = ref(false)
 const marketSearch = ref('')
 const marketSourceFilter = ref('all')
 const marketOnlyCompatible = ref(false)
+const marketShowInstalled = ref(true)
 const expandedMarketId = ref('')
 const sourcesOpen = ref(false)
 const sourcesError = ref('')
@@ -73,6 +74,7 @@ const filteredMarketPlugins = computed<MarketPlugin[]>(() => {
   return marketPlugins.value.filter((p) => {
     if (marketSourceFilter.value !== 'all' && p.sourceId !== marketSourceFilter.value) return false
     if (marketOnlyCompatible.value && !p.compatible) return false
+    if (!marketShowInstalled.value && p.installed) return false
     if (!q) return true
     const haystack = [p.name, p.id, p.description, p.author, ...(p.tags ?? []), ...(p.commands ?? [])]
       .join(' ')
@@ -379,6 +381,10 @@ onBeforeUnmount(() => {
       <label class="check">
         <input v-model="marketOnlyCompatible" type="checkbox" />
         {{ t('plugins.market.onlyCompatible') }}
+      </label>
+      <label class="check">
+        <input v-model="marketShowInstalled" type="checkbox" />
+        {{ t('plugins.market.showInstalled') }}
       </label>
     </div>
     <div class="row">

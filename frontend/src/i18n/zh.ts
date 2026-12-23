@@ -370,6 +370,7 @@ export default {
       searchPlaceholder: '搜索插件名称、ID、描述或标签…',
       sourceFilterAll: '全部来源',
       onlyCompatible: '仅显示兼容',
+      showInstalled: '显示已安装',
       checkUpdates: '检查更新',
       checking: '检查中…',
       manageSources: '市场源管理',

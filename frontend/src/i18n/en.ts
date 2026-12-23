@@ -370,6 +370,7 @@ export default {
       searchPlaceholder: 'Search plugin name, ID, description or tags…',
       sourceFilterAll: 'All sources',
       onlyCompatible: 'Compatible only',
+      showInstalled: 'Show installed',
       checkUpdates: 'Check updates',
       checking: 'Checking…',
       manageSources: 'Manage sources',
