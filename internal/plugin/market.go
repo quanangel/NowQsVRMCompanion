@@ -426,16 +426,17 @@ func marketPluginFromEntry(e marketIndexPlugin, status MarketSourceStatus, lang 
 		Download:      e.Download,
 		Compatible:    true,
 	}
-	if v, ok := installed[e.ID]; ok {
-		mp.Installed = true
-		mp.InstalledVersion = v
-		if compareVersions(e.Version, v) > 0 {
-			mp.UpdateAvailable = true
-		}
-	}
 	if reason := incompatibleReason(e); reason != "" {
 		mp.Compatible = false
 		mp.IncompatibleReason = reason
+	}
+	if v, ok := installed[e.ID]; ok {
+		mp.Installed = true
+		mp.InstalledVersion = v
+		// 不兼容的市场条目不可安装/更新：不显示更新标记与更新入口。
+		if mp.Compatible && compareVersions(e.Version, v) > 0 {
+			mp.UpdateAvailable = true
+		}
 	}
 	return mp
 }

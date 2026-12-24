@@ -503,6 +503,46 @@ func TestMarketIncompatibleEntries(t *testing.T) {
 	}
 }
 
+func TestMarketIncompatibleUpdateNotOffered(t *testing.T) {
+	fx := &marketFixture{}
+	fx.setZip("main.zip", makeZipBytes(t, map[string]string{
+		"repo-main/test.alpha/manifest.json": manifestJSON("test.alpha", "1.0.0"),
+		"repo-main/test.alpha/plugin.js":     "// v1",
+	}))
+	fx.setIndex(marketIndexJSON(entryFor("test.alpha", "1.0.0", "/archive/main.zip", map[string]any{"subdir": "test.alpha"})), `"v1"`)
+	srv := httptest.NewServer(fx.handler())
+	defer srv.Close()
+	s, _, _, _ := newMarketTestService(t, []settings.MarketSource{
+		{ID: settings.OfficialMarketSourceID, URL: srv.URL + "/index.json", Enabled: true},
+	})
+	if _, err := s.InstallFromMarket(settings.OfficialMarketSourceID, "test.alpha"); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+
+	// 新版本要求更高宿主版本 -> 不兼容：已安装条目不应标记可更新。
+	fx.setIndex(marketIndexJSON(entryFor("test.alpha", "1.1.0", "/archive/v2.zip", map[string]any{
+		"minAppVersion": "9.0.0", "subdir": "test.alpha",
+	})), `"v2"`)
+	for _, view := range []MarketView{s.GetMarketPlugins(true), s.CheckPluginUpdates()} {
+		if len(view.Plugins) != 1 {
+			t.Fatalf("plugins: %+v", view.Plugins)
+		}
+		p := view.Plugins[0]
+		if !p.Installed || p.InstalledVersion != "1.0.0" {
+			t.Fatalf("installed flags: %+v", p)
+		}
+		if p.Compatible || p.IncompatibleReason == "" {
+			t.Fatalf("entry should be incompatible: %+v", p)
+		}
+		if p.UpdateAvailable {
+			t.Fatalf("incompatible entry must not offer update: %+v", p)
+		}
+	}
+	if _, err := s.UpdatePlugin(settings.OfficialMarketSourceID, "test.alpha"); err == nil {
+		t.Fatal("updating to an incompatible market entry should fail")
+	}
+}
+
 func TestMarketInstallZipSafety(t *testing.T) {
 	fx := &marketFixture{}
 	fx.setZip("evil.zip", makeZipBytes(t, map[string]string{

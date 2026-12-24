@@ -60,11 +60,11 @@ function marketKey(p: MarketPlugin): string {
 }
 
 const marketPlugins = computed<MarketPlugin[]>(() => marketView.value?.plugins ?? [])
-const updateCount = computed(() => marketPlugins.value.filter((p) => p.updateAvailable).length)
+const updateCount = computed(() => marketPlugins.value.filter((p) => p.compatible && p.updateAvailable).length)
 const updatesById = computed<Record<string, MarketPlugin>>(() => {
   const out: Record<string, MarketPlugin> = {}
   for (const p of marketPlugins.value) {
-    if (p.updateAvailable) out[p.id] = p
+    if (p.compatible && p.updateAvailable) out[p.id] = p
   }
   return out
 })
@@ -136,7 +136,7 @@ async function checkUpdates() {
   try {
     const view = await PluginService.CheckPluginUpdates()
     marketView.value = view
-    const n = (view?.plugins ?? []).filter((p) => p.updateAvailable).length
+    const n = (view?.plugins ?? []).filter((p) => p.compatible && p.updateAvailable).length
     flash(n > 0 ? t('plugins.market.updatesFound', { n }) : t('plugins.market.upToDate'))
   } catch (e) {
     marketError.value = t('plugins.market.loadFailed', { err: e })
@@ -423,7 +423,7 @@ onBeforeUnmount(() => {
           <span class="p-fb">v{{ p.version }}</span>
           <span class="market-badge source">{{ p.sourceName }}</span>
           <span v-if="p.installed" class="market-badge installed">{{ t('plugins.market.installed') }}</span>
-          <span v-if="p.updateAvailable" class="market-badge update">
+          <span v-if="p.compatible && p.updateAvailable" class="market-badge update">
             {{ t('plugins.market.updateAvailable', { version: p.version }) }}
           </span>
           <span v-if="!p.compatible" class="market-badge danger">{{ t('plugins.market.incompatible') }}</span>
