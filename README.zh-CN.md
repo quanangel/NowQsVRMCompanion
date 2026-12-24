@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/版本-v0.109-blue?style=flat-square" alt="版本" />
+  <img src="https://img.shields.io/badge/版本-v0.110-blue?style=flat-square" alt="版本" />
   <img src="https://img.shields.io/badge/平台-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey?style=flat-square" alt="平台" />
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue" />
@@ -153,7 +153,7 @@ wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
 
 ### 发布
 
-发布使用「Gitea 推送镜像 → GitHub」流程：在本地创建 `v*` 标签并推送到 Gitea（`git tag -a v0.109.0 -m "..." && git push origin v0.109.0`）。Gitea 将标签同步到 GitHub 后，`.github/workflows/release.yml` 自动在 Windows / Linux / macOS 构建并创建 GitHub Release，上传 exe、便携 zip、Linux 四格式与 universal macOS 包（`NowQsVRMCompanion-macos-universal.zip`，ad-hoc 签名）。TinkerBoard 的 armhf GTK3 `.deb` 需在目标机构建后手动上传到 Release 附件。CI 构建与测试由 `.github/workflows/build.yml` 在 push/PR 时运行。
+发布使用「Gitea 推送镜像 → GitHub」流程：在本地创建 `v*` 标签并推送到 Gitea（`git tag -a v0.110.0 -m "..." && git push origin v0.110.0`）。Gitea 将标签同步到 GitHub 后，`.github/workflows/release.yml` 自动在 Windows / Linux / macOS 构建并创建 GitHub Release，上传 exe、便携 zip、Linux 四格式与 universal macOS 包（`NowQsVRMCompanion-macos-universal.zip`，ad-hoc 签名）。TinkerBoard 的 armhf GTK3 `.deb` 需在目标机构建后手动上传到 Release 附件。CI 构建与测试由 `.github/workflows/build.yml` 在 push/PR 时运行。
 
 ## 🖥️ 平台支持
 
