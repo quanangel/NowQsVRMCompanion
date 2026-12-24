@@ -25,6 +25,30 @@ func TestEnsureMissingRuntime(t *testing.T) {
 	}
 }
 
+func TestMergePathAndFindExecutable(t *testing.T) {
+	sep := string(os.PathListSeparator)
+	got := mergePath(strings.Join([]string{"/usr/bin", "/bin"}, sep), []string{"/bin", "/usr/local/bin", "/opt/homebrew/bin", ""})
+	want := strings.Join([]string{"/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin"}, sep)
+	if got != want {
+		t.Fatalf("mergePath = %q, want %q", got, want)
+	}
+	if got := mergePath("", []string{"/usr/local/bin"}); got != "/usr/local/bin" {
+		t.Fatalf("mergePath empty base = %q", got)
+	}
+
+	dir := t.TempDir()
+	if p := findExecutableInDirs("nowqs-missing-bin", []string{dir}); p != "" {
+		t.Fatalf("missing executable should return empty, got %q", p)
+	}
+	file := filepath.Join(dir, "node")
+	if err := os.WriteFile(file, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if p := findExecutableInDirs("node", []string{dir}); p != file {
+		t.Fatalf("findExecutableInDirs = %q, want %q", p, file)
+	}
+}
+
 func TestHandlePluginRequestNotifyPermission(t *testing.T) {
 	s := &PluginService{}
 	r := &pluginRuntime{manifest: &pluginManifest{}}

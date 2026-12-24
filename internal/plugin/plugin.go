@@ -1528,6 +1528,89 @@ func (s *PluginService) reapLoop() {
 
 // ---------- 运行时 ----------
 
+// macExtraPluginPathDirs 是 macOS GUI 启动（Finder/LaunchServices）时 PATH 通常不含的
+// 常见工具目录。Finder 启动的 app 只继承 launchd 的最小 PATH
+// （/usr/bin:/bin:/usr/sbin:/sbin），Homebrew 与 nodejs.org 安装的 node 常位于
+// /opt/homebrew/bin 或 /usr/local/bin，若不补充，按需启动插件时会误报找不到 node。
+var macExtraPluginPathDirs = []string{"/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/opt/local/sbin"}
+
+// mergePath 把 extra 中尚未出现的目录追加到 base PATH 末尾。
+func mergePath(base string, extra []string) string {
+	parts := make([]string, 0, len(extra)+1)
+	seen := map[string]bool{}
+	if base != "" {
+		for _, p := range strings.Split(base, string(os.PathListSeparator)) {
+			if p != "" && !seen[p] {
+				parts = append(parts, p)
+				seen[p] = true
+			}
+		}
+	}
+	for _, p := range extra {
+		if p != "" && !seen[p] {
+			parts = append(parts, p)
+			seen[p] = true
+		}
+	}
+	return strings.Join(parts, string(os.PathListSeparator))
+}
+
+// findExecutableInDirs 在按优先级排列的绝对目录中查找可执行文件。
+func findExecutableInDirs(name string, dirs []string) string {
+	for _, dir := range dirs {
+		cand := filepath.Join(dir, name)
+		fi, err := os.Stat(cand)
+		if err != nil || fi.IsDir() {
+			continue
+		}
+		if runtime.GOOS != "windows" && fi.Mode()&0111 == 0 {
+			continue
+		}
+		return cand
+	}
+	return ""
+}
+
+// resolvePluginCommand 解析插件入口命令：先走常规 LookPath；在 macOS 上失败时回退到
+// 常见 Node/Homebrew 目录，避免 GUI 启动宿主时因最小 PATH 找不到 node。
+func resolvePluginCommand(name string) string {
+	if name == "" || strings.ContainsRune(name, os.PathSeparator) || strings.ContainsRune(name, '/') {
+		return name
+	}
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+	if runtime.GOOS != "darwin" {
+		return name
+	}
+	if p := findExecutableInDirs(name, macExtraPluginPathDirs); p != "" {
+		return p
+	}
+	return name
+}
+
+// pluginChildEnv 返回插件子进程环境；macOS 下把常见工具目录补进 PATH，
+// 让插件内部 spawn 的 node/工具在 GUI 启动场景也可解析。
+func pluginChildEnv() []string {
+	env := os.Environ()
+	if runtime.GOOS != "darwin" {
+		return env
+	}
+	pathVal := mergePath(os.Getenv("PATH"), macExtraPluginPathDirs)
+	replaced := false
+	for i, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			env[i] = "PATH=" + pathVal
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		env = append(env, "PATH="+pathVal)
+	}
+	return env
+}
+
 func (r *pluginRuntime) ensure() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1541,9 +1624,9 @@ func (r *pluginRuntime) ensure() error {
 	r.gen++
 	myGen := r.gen
 
-	cmd := exec.Command(r.manifest.Entry.Command, r.manifest.Entry.Args...)
+	cmd := exec.Command(resolvePluginCommand(r.manifest.Entry.Command), r.manifest.Entry.Args...)
 	cmd.Dir = r.dir
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(pluginChildEnv(),
 		"VRC_PLUGIN_ID="+r.manifest.ID,
 		"VRC_PLUGIN_DIR="+r.dir,
 	)
