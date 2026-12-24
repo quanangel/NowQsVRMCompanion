@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/版本-v0.108-blue?style=flat-square" alt="版本" />
+  <img src="https://img.shields.io/badge/版本-v0.109-blue?style=flat-square" alt="版本" />
   <img src="https://img.shields.io/badge/平台-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey?style=flat-square" alt="平台" />
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue" />
@@ -35,7 +35,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 - **中英双语界面**——前端、Go 宿主、托盘、插件宿主消息与插件清单全部支持中/英实时切换（默认跟随系统）；提供浅色/深色主题。
 - **插件仓库**——进程外 sidecar，可用任意语言编写，通过 stdio 上的 NDJSON JSON-RPC 通信；支持命令、工具栏按钮、配置 schema（secret 加密落盘）、事件钩子、插件专属全局快捷键、LLM 工具与沙箱 UI 面板；清单支持双语与可选 `platforms` 平台门禁。插件管理提供「插件市场 + 已安装」双页签，支持官方/自定义市场源、按源缓存与离线回退、一键安装/更新/卸载（卸载保留配置与插件数据）、zip 安装与 zip-slip 防护。详见插件仓库 [NowQsVRMCompanionPlugin](https://github.com/quanangel/NowQsVRMCompanionPlugin)。
 - **技能**——纯文本 `SKILL.md` 剧本按需注入提示词；内置 `find-skills`、`image-prompt`、`web-search`、`notes-todo`。详见 [SKILLS.md](SKILLS.md)。
-- **插件生态**——`nowqs.screen`（截屏/贴图/离线识字/屏幕翻译/录屏 + 编辑器；Windows 全功能，Linux 已移植截屏/标注/OCR/翻译/录屏核心链路，摄像头/光标击键提示/滚动截屏待移植，macOS 不支持）、`nowqs.notes`（Markdown 便签）、`nowqs.todos`（待办清单）、`nowqs.reminders`（定时提醒）、`demo.echo`（最小回声演示）与 `plugin-template`。主程序不再内置或自动安装，可在 **插件管理 → 插件市场** 一键安装（官方索引由插件仓库 `market/index.json` 提供），或在 **已安装** 页用 zip 安装/手动复制到用户插件目录；示例均为 Node.js sidecar，需先安装 Node.js（deb 包已通过 `recommends` 声明，apt 默认随装）。
+- **插件生态**——`nowqs.screen`（截屏/贴图/离线识字/屏幕翻译/录屏 + 编辑器；Windows 全功能，Linux 已移植截屏/标注/OCR/翻译/录屏核心链路，macOS 已移植截屏/标注/贴图/OCR/翻译/以图搜图核心链路且首次需屏幕录制授权，摄像头/光标击键提示/滚动截屏及 macOS 录屏待移植）、`nowqs.notes`（Markdown 便签）、`nowqs.todos`（待办清单）、`nowqs.reminders`（定时提醒）、`demo.echo`（最小回声演示）与 `plugin-template`。主程序不再内置或自动安装，可在 **插件管理 → 插件市场** 一键安装（官方索引由插件仓库 `market/index.json` 提供），或在 **已安装** 页用 zip 安装/手动复制到用户插件目录；示例均为 Node.js sidecar，需先安装 Node.js（deb 包已通过 `recommends` 声明，apt 默认随装）。
 - **多窗口与热键**——对话、设置、命令面板、翻译窗口、剪贴板翻译、插件面板与管理窗口均支持全局热键直达。
 - **隐私设计**——API Key 加密落盘（Windows DPAPI；Linux/macOS 用 AES-256-GCM + 每用户 `0600` 密钥文件）；插件权限显式声明；录屏时的击键提示浮层只读显示，绝不写盘。
 
@@ -52,7 +52,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
     - 脚本会生成临时 pkg-config 别名（`webkit2gtk-4.1` → `4.0`、`libsoup-3.0` → `2.4`），并仅修补本机 Wails beta.34 模块缓存，以适配 WebKitGTK 2.38 API 与 32 位 ABI 差异（含从 `x-wails-body-b64` 请求头解码 RPC 请求体，配合 `frontend/src/wailsTransport.ts`，因为 WebKitGTK < 2.40 无法读取自定义协议 POST 体）；`go.mod` / `go.sum` 不变。
     - 前端固定 `three@0.137.0`（最后一个保留 WebGL1 骨骼矩阵 uniform 回退的版本），因此 3D 模型既能在仅支持 WebGL1 且无 `OES_texture_float` 的 WebKitGTK 2.38 上渲染，也兼容现代 WebGL2 WebView。
     - X11 下窗口透明背景需要运行合成器（如 LXDE/Openbox 上安装 `xcompmgr`，并在 `~/.config/lxsession/LXDE/autostart` 中添加 `@xcompmgr -n`）；没有合成器时，X 服务器会保持窗口不透明。
-- **macOS 12+**——Xcode 命令行工具（`xcode-select --install`）。系统语音（`say`）与剪贴板（`pbpaste`）内置。
+- **macOS 12+**——Xcode 命令行工具（`xcode-select --install`）。系统语音（`say`）与剪贴板（`pbpaste`）内置。`nowqs.screen` 使用系统自带 `screencapture`/`osascript`/`pbcopy`/`open`，首次截屏需在 系统设置 → 隐私与安全性 → 屏幕录制 勾选 NowQsVRMCompanion 后重启应用。
 
 ```bash
 # 安装前端依赖
@@ -153,7 +153,7 @@ wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
 
 ### 发布
 
-发布使用「Gitea 推送镜像 → GitHub」流程：在本地创建 `v*` 标签并推送到 Gitea（`git tag -a v0.108.0 -m "..." && git push origin v0.108.0`）。Gitea 将标签同步到 GitHub 后，`.github/workflows/release.yml` 自动在 Windows / Linux / macOS 构建并创建 GitHub Release，上传 exe、便携 zip、Linux 四格式与 universal macOS 包（`NowQsVRMCompanion-macos-universal.zip`，ad-hoc 签名）。TinkerBoard 的 armhf GTK3 `.deb` 需在目标机构建后手动上传到 Release 附件。CI 构建与测试由 `.github/workflows/build.yml` 在 push/PR 时运行。
+发布使用「Gitea 推送镜像 → GitHub」流程：在本地创建 `v*` 标签并推送到 Gitea（`git tag -a v0.109.0 -m "..." && git push origin v0.109.0`）。Gitea 将标签同步到 GitHub 后，`.github/workflows/release.yml` 自动在 Windows / Linux / macOS 构建并创建 GitHub Release，上传 exe、便携 zip、Linux 四格式与 universal macOS 包（`NowQsVRMCompanion-macos-universal.zip`，ad-hoc 签名）。TinkerBoard 的 armhf GTK3 `.deb` 需在目标机构建后手动上传到 Release 附件。CI 构建与测试由 `.github/workflows/build.yml` 在 push/PR 时运行。
 
 ## 🖥️ 平台支持
 
@@ -164,7 +164,7 @@ wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
 | 本地语音识别 | SAPI | —（需使用云端 Whisper） | —（需使用云端 Whisper） |
 | 剪贴板读取 | ✅ | `wl-clipboard`/`xclip`/`xsel`（需安装） | `pbpaste`（内置） |
 | 视线跟随 / 空闲打盹 | ✅ | ✅ X11（cgo 构建；Wayland/无 cgo 降级） | 降级关闭 |
-| 截屏/录屏/识字插件（`nowqs.screen`） | ✅ | ✅ 核心链路（截屏/标注/OCR/翻译/录屏；摄像头/光标击键提示/滚动截屏待移植） | —（`platforms` 门禁） |
+| 截屏/录屏/识字插件（`nowqs.screen`） | ✅ | ✅ 核心链路（截屏/标注/OCR/翻译/录屏；摄像头/光标击键提示/滚动截屏待移植） | ✅ 截屏核心链路（截屏/标注/贴图/OCR/翻译/搜图；录屏/摄像头/滚动截屏待移植；首次需屏幕录制授权） |
 | API Key 存储 | DPAPI | AES-GCM 密钥文件 | AES-GCM 密钥文件 |
 | 开机自启 | 注册表 Run | XDG `.desktop` | LaunchAgent |
 
@@ -218,7 +218,7 @@ NowQsVRMCompanion/
 - 口型由音频共振峰估算元音（非文本/音素对齐）；VRMA 片段需用户自备，暂无动作录制/编辑器；系统提示词最多列出前 8 个自定义动作（其余仍可被精确的 `[motion:名称]` 标签触发）。
 - Windows 便携版与 Linux `.deb` 已在实机运行验证；rpm/Arch 包与 AppImage 仅在 WSL2 构建/校验（AppImage 仅完成解包校验，尚未进行 GUI 冒烟测试）；NSIS/MSIX 与 macOS 打包脚手架已就绪但未验证（详见[打包](#-打包)）。
 - 云端通道需自备 OpenAI 兼容端点与 API Key。
-- 在 Linux 上：视线跟随与空闲打盹在 X11 + cgo 构建下可用（已在 Debian 10 armhf GTK3 实机验证），纯 Wayland 或无 cgo 构建会降级或关闭；macOS 上关闭。`nowqs.screen` 在 Linux 为部分移植（摄像头/光标击键提示/滚动截屏待移植），macOS 不适用；macOS 全局热键可能需要在系统设置中授予辅助功能权限。
+- 在 Linux 上：视线跟随与空闲打盹在 X11 + cgo 构建下可用（已在 Debian 10 armhf GTK3 实机验证），纯 Wayland 或无 cgo 构建会降级或关闭；macOS 上关闭。`nowqs.screen` 在 Linux 为部分移植（摄像头/光标击键提示/滚动截屏待移植）；在 macOS 已移植截屏核心链路（截屏/标注/贴图/OCR/翻译/以图搜图，首次需在 系统设置 → 隐私与安全性 → 屏幕录制 授权），录屏/摄像头/滚动截屏待移植；macOS 全局热键可能需要在系统设置中授予辅助功能权限。
 - 移动端构建脚手架存在但非支持目标。
 
 ## 📄 许可证

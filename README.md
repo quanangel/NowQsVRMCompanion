@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v0.108-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/version-v0.109-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue" />
@@ -35,7 +35,7 @@ NowQsVRMCompanion puts a living 3D character on your desktop: she breathes, blin
 - **Bilingual UI (Chinese/English)** — Frontend, Go host, tray, plugin-host messages, and plugin manifests all support live Chinese/English switching (follows the system by default); light/dark themes.
 - **Plugin repository** — Out-of-process sidecars in any language, communicating over NDJSON JSON-RPC on stdio; commands, toolbar buttons, config schemas (secrets encrypted at rest), event hooks, plugin-scoped global shortcuts, LLM tools, and sandboxed UI panels; bilingual manifests and an optional `platforms` gate. Plugin management offers a two-tab **Plugin Market + Installed** UI with official/custom market sources, per-source caching with offline fallback, one-click install/update/uninstall (uninstall keeps config and plugin data), zip installation, and zip-slip protection. See the plugin repository [NowQsVRMCompanionPlugin](https://github.com/quanangel/NowQsVRMCompanionPlugin).
 - **Skills** — Plain-text `SKILL.md` playbooks injected into the prompt on demand; built-in `find-skills`, `image-prompt`, `web-search`, and `notes-todo`. See [SKILLS.md](SKILLS.md).
-- **Plugin ecosystem** — `nowqs.screen` (screenshot/sticky-image/offline OCR/screen translation/screen recording + editor; full feature set on Windows, core pipeline of screenshot/annotation/OCR/translation/recording ported to Linux, with camera/key-press overlay/scrolling capture still to be ported, unsupported on macOS), `nowqs.notes` (Markdown notes), `nowqs.todos` (todo lists), `nowqs.reminders` (timed reminders), `demo.echo` (minimal echo demo), and `plugin-template`. They are not bundled or auto-seeded; install them with one click in **Plugin Manager → Plugin Market** (the official index is provided by the plugin repository's `market/index.json`), or via zip install/manual copy to the user plugin directory in **Installed**. The examples are Node.js sidecars, so install Node.js first (the deb package declares it via `recommends`, so apt installs it by default).
+- **Plugin ecosystem** — `nowqs.screen` (screenshot/sticky-image/offline OCR/screen translation/screen recording + editor; full feature set on Windows, core pipeline of screenshot/annotation/OCR/translation/recording ported to Linux, capture core chain of screenshot/annotation/pinning/OCR/translation/image search ported to macOS with Screen Recording permission required on first use; camera/key-press overlay/scrolling capture and macOS recording still to be ported), `nowqs.notes` (Markdown notes), `nowqs.todos` (todo lists), `nowqs.reminders` (timed reminders), `demo.echo` (minimal echo demo), and `plugin-template`. They are not bundled or auto-seeded; install them with one click in **Plugin Manager → Plugin Market** (the official index is provided by the plugin repository's `market/index.json`), or via zip install/manual copy to the user plugin directory in **Installed**. The examples are Node.js sidecars, so install Node.js first (the deb package declares it via `recommends`, so apt installs it by default).
 - **Multi-window & hotkeys** — Chat, settings, command palette, translation window, clipboard translation, plugin panels, and the management window are all reachable via global hotkeys.
 - **Privacy by design** — API keys encrypted at rest (Windows DPAPI; AES-256-GCM with a per-user `0600` key file on Linux/macOS); explicit plugin permissions; the key-press overlay shown during screen recording is display-only and never written to disk.
 
@@ -52,7 +52,7 @@ Platform-specific dependencies:
     - The script generates temporary pkg-config aliases (`webkit2gtk-4.1` → `4.0`, `libsoup-3.0` → `2.4`) and only patches the local Wails beta.34 module cache to accommodate WebKitGTK 2.38 API and 32-bit ABI differences (including decoding RPC request bodies from the `x-wails-body-b64` request header, paired with `frontend/src/wailsTransport.ts`, because WebKitGTK < 2.40 cannot read custom-protocol POST bodies); `go.mod` / `go.sum` stay untouched.
     - The frontend pins `three@0.137.0` (the last version that keeps the WebGL1 bone-matrix uniform fallback), so 3D models render on WebKitGTK 2.38 (WebGL1-only, without `OES_texture_float`) as well as on modern WebGL2 WebViews.
     - Under X11, transparent window backgrounds require a running compositor (e.g., on LXDE/Openbox install `xcompmgr` and add `@xcompmgr -n` to `~/.config/lxsession/LXDE/autostart`); without a compositor, the X server keeps the window opaque.
-- **macOS 12+** — Xcode Command Line Tools (`xcode-select --install`). System voice (`say`) and clipboard (`pbpaste`) are built in.
+- **macOS 12+** — Xcode Command Line Tools (`xcode-select --install`). System voice (`say`) and clipboard (`pbpaste`) are built in. `nowqs.screen` uses built-in `screencapture`/`osascript`/`pbcopy`/`open`; on first capture enable NowQsVRMCompanion in System Settings → Privacy & Security → Screen Recording and restart the app.
 
 ```bash
 # Install frontend dependencies
@@ -153,7 +153,7 @@ Formal distribution requires Developer ID signing: `wails3 task darwin:sign` / `
 
 ### Releases
 
-Releases follow the Gitea push-mirror → GitHub flow: create a `v*` tag locally and push it to Gitea (`git tag -a v0.108.0 -m "..." && git push origin v0.108.0`). Once Gitea mirrors the tag to GitHub, `.github/workflows/release.yml` builds Windows / Linux / macOS artifacts and creates the GitHub Release, uploading the exe, portable zip, four Linux formats and the universal macOS zip (`NowQsVRMCompanion-macos-universal.zip`, ad-hoc signed). The TinkerBoard armhf GTK3 `.deb` is built on the target device and uploaded manually as a Release asset. CI builds and tests run via `.github/workflows/build.yml` on push/PR.
+Releases follow the Gitea push-mirror → GitHub flow: create a `v*` tag locally and push it to Gitea (`git tag -a v0.109.0 -m "..." && git push origin v0.109.0`). Once Gitea mirrors the tag to GitHub, `.github/workflows/release.yml` builds Windows / Linux / macOS artifacts and creates the GitHub Release, uploading the exe, portable zip, four Linux formats and the universal macOS zip (`NowQsVRMCompanion-macos-universal.zip`, ad-hoc signed). The TinkerBoard armhf GTK3 `.deb` is built on the target device and uploaded manually as a Release asset. CI builds and tests run via `.github/workflows/build.yml` on push/PR.
 
 ## 🖥️ Platform Support
 
@@ -164,7 +164,7 @@ Releases follow the Gitea push-mirror → GitHub flow: create a `v*` tag locally
 | Local speech recognition | SAPI | — (use cloud Whisper) | — (use cloud Whisper) |
 | Clipboard read | ✅ | `wl-clipboard`/`xclip`/`xsel` (install required) | `pbpaste` (built in) |
 | Gaze follow / idle dozing | ✅ | ✅ X11 (cgo builds; degraded on Wayland/non-cgo) | Disabled (degraded) |
-| Screen capture/recording/OCR plugin (`nowqs.screen`) | ✅ | ✅ Core pipeline (screenshot/annotation/OCR/translation/recording; camera/key-press overlay/scrolling capture pending port) | — (`platforms` gate) |
+| Screen capture/recording/OCR plugin (`nowqs.screen`) | ✅ | ✅ Core pipeline (screenshot/annotation/OCR/translation/recording; camera/key-press overlay/scrolling capture pending port) | ✅ Capture core chain (screenshot/annotation/pinning/OCR/translation/image search; recording/camera/scrolling capture pending port; Screen Recording permission required on first use) |
 | API key storage | DPAPI | AES-GCM key file | AES-GCM key file |
 | Launch at login | Registry Run | XDG `.desktop` | LaunchAgent |
 
@@ -218,7 +218,7 @@ Domain package dependencies remain unidirectional (`agent → plugin → {window
 - Lip-sync estimates vowels from audio formants (not text/phoneme alignment); VRMA clips must be supplied by the user, and there is no motion recorder/editor yet; the system prompt lists up to the first 8 custom motions (others can still be triggered by exact `[motion:name]` tags).
 - The Windows portable build and Linux `.deb` have been run and verified on real hardware; rpm/Arch packages and AppImage are only built/checked in WSL2 (AppImage has only been unpacked and checked, with no GUI smoke test yet); NSIS/MSIX and macOS packaging scaffolding are ready but unverified (see [Packaging](#-packaging)).
 - Cloud channels require your own OpenAI-compatible endpoint and API key.
-- On Linux: gaze follow and idle dozing work on X11 in cgo builds (verified on Debian 10 armhf GTK3) and degrade or are disabled on Wayland-only/non-cgo builds; on macOS they are disabled. `nowqs.screen` is partially ported on Linux (camera/key-press overlay/scrolling capture pending port) and not available on macOS; macOS global hotkeys may require Accessibility permission in System Settings.
+- On Linux: gaze follow and idle dozing work on X11 in cgo builds (verified on Debian 10 armhf GTK3) and degrade or are disabled on Wayland-only/non-cgo builds; on macOS they are disabled. `nowqs.screen` is partially ported on Linux (camera/key-press overlay/scrolling capture pending port); on macOS the capture core chain is ported (screenshot/annotation/pinning/OCR/translation/image search; enable Screen Recording in System Settings → Privacy & Security on first use), with recording/camera/scrolling capture pending port; macOS global hotkeys may require Accessibility permission in System Settings.
 - A mobile build scaffold exists but is not a supported target.
 
 ## 📄 License

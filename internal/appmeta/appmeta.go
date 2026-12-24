@@ -2,7 +2,7 @@
 package appmeta
 
 // Version 须与 build/config.yml 的 info.version 保持一致。
-const Version = "0.108.0"
+const Version = "0.109.0"
 
 // PluginAPIVersion 是宿主当前支持的插件 API 主版本（manifest.apiVersion）。
 const PluginAPIVersion = "1"
