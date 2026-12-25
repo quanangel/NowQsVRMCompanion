@@ -98,14 +98,61 @@ func (s *WindowService) readPanelState(name string) settings.WindowConfig {
 	return settings.WindowConfig{}
 }
 
+// positionVisibleOnScreens 判断窗口矩形 (x,y,w,h) 是否与某块显示器有足够重叠（至少 120x60 逻辑像素）。
+// 空显示器列表（平台尚未缓存）视为可见，保持原行为不做限制。
+func positionVisibleOnScreens(x, y, w, h int, screens []*application.Screen) bool {
+	if len(screens) == 0 {
+		return true
+	}
+	if w <= 0 {
+		w = 320
+	}
+	if h <= 0 {
+		h = 240
+	}
+	for _, sc := range screens {
+		if sc == nil {
+			continue
+		}
+		r := sc.Bounds
+		if r.Width <= 0 || r.Height <= 0 {
+			r = sc.WorkArea
+		}
+		if r.Width <= 0 || r.Height <= 0 {
+			continue
+		}
+		overlapX := min(x+w, r.X+r.Width) - max(x, r.X)
+		overlapY := min(y+h, r.Y+r.Height) - max(y, r.Y)
+		if overlapX >= 120 && overlapY >= 60 {
+			return true
+		}
+	}
+	return false
+}
+
+// windowPositionVisible 按当前显示器布局校验窗口位置是否仍可见。
+func (s *WindowService) windowPositionVisible(x, y, w, h int) bool {
+	if s.app == nil || s.app.Screen == nil {
+		return true
+	}
+	return positionVisibleOnScreens(x, y, w, h, s.app.Screen.GetAll())
+}
+
 // applyWindowPosition 将已记录的位置写入创建参数（创建期定位避免 Show 前 SetPosition 无效/闪烁）。
 // legacyXY 兼容旧配置仅有 x/y 非零才算保存过位置的语义。
-func applyWindowPosition(opts *application.WebviewWindowOptions, st settings.WindowConfig, legacyXY bool) {
-	if st.Positioned || (legacyXY && (st.X != 0 || st.Y != 0)) {
-		opts.InitialPosition = application.WindowXY
-		opts.X = st.X
-		opts.Y = st.Y
+// 记录 225：保存位置落在所有显示器之外（Windows 最小化停靠坐标被误存、或副屏已断开）时忽略，
+// 让窗口回落到默认居中定位，避免重建后出现在屏幕外表现为「无法打开」。
+func (s *WindowService) applyWindowPosition(opts *application.WebviewWindowOptions, st settings.WindowConfig, legacyXY bool) {
+	if !(st.Positioned || (legacyXY && (st.X != 0 || st.Y != 0))) {
+		return
 	}
+	if !s.windowPositionVisible(st.X, st.Y, opts.Width, opts.Height) {
+		log.Printf("ignore off-screen saved position name=%s x=%d y=%d w=%d h=%d", opts.Name, st.X, st.Y, opts.Width, opts.Height)
+		return
+	}
+	opts.InitialPosition = application.WindowXY
+	opts.X = st.X
+	opts.Y = st.Y
 }
 
 func panelSize(st settings.WindowConfig, width, height int) (int, int) {
@@ -192,9 +239,17 @@ func (s *WindowService) captureWindowGeometry(win *application.WebviewWindow, ap
 	if win == nil || s.cfg == nil || apply == nil {
 		return
 	}
+	// 记录 225：Windows 最小化时窗口会被系统停到 -32000 附近（高 DPI 换算后约 -21333），
+	// 并触发 WM_MOVE/WindowDidMove；若照常落盘，下次重建窗口会落在屏幕外（表现为打不开）。
+	if win.IsMinimised() {
+		return
+	}
 	x, y := win.Position()
 	ww, wh := win.Size()
 	if ww <= 0 || wh <= 0 {
+		return
+	}
+	if !s.windowPositionVisible(x, y, ww, wh) {
 		return
 	}
 	settings.Lock()
@@ -281,6 +336,11 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	defer s.mu.Unlock()
 
 	st := s.readPanelState(name)
+	if st.Positioned && !s.windowPositionVisible(st.X, st.Y, st.Width, st.Height) {
+		// 记录 225：已落盘的屏幕外坐标（如最小化停靠坐标）直接作废，位置与尺寸回落默认值。
+		log.Printf("ignore off-screen saved geometry panel=%s x=%d y=%d w=%d h=%d", name, st.X, st.Y, st.Width, st.Height)
+		st = settings.WindowConfig{}
+	}
 	var target **application.WebviewWindow
 	var opts application.WebviewWindowOptions
 
@@ -360,7 +420,7 @@ func (s *WindowService) ensureWindow(name string) *application.WebviewWindow {
 	default:
 		return nil
 	}
-	applyWindowPosition(&opts, st, name == "chat")
+	s.applyWindowPosition(&opts, st, name == "chat")
 
 	if *target != nil {
 		return *target
@@ -761,6 +821,11 @@ func (s *WindowService) showPluginPanel(pluginID, title string, width, height in
 		}
 	}
 	settings.RUnlock()
+	if st.Positioned && !s.windowPositionVisible(st.X, st.Y, st.Width, st.Height) {
+		// 记录 225：屏幕外保存坐标（Windows 最小化停靠）作废，回落默认位置与尺寸。
+		log.Printf("ignore off-screen saved geometry plugin-panel=%s x=%d y=%d w=%d h=%d", pluginID, st.X, st.Y, st.Width, st.Height)
+		st = settings.PluginWindowState{}
+	}
 	if st.Width > 0 {
 		width = st.Width
 	}
@@ -794,7 +859,7 @@ func (s *WindowService) showPluginPanel(pluginID, title string, width, height in
 			Mac:            s.macDefaults(),
 			URL:            "/?window=plugin-panel&plugin=" + url.QueryEscape(pluginID),
 		}
-		applyWindowPosition(&opts, st.WindowConfig, false)
+		s.applyWindowPosition(&opts, st.WindowConfig, false)
 		win = s.app.Window.NewWithOptions(opts)
 		platform.HookMacTransparency(win, "plugin-panel:"+pluginID)
 		s.pluginPanels[pluginID] = win
@@ -918,6 +983,12 @@ func (s *WindowService) showPluginPage(pluginID, page, kind, id, title string, w
 		st, hasState = s.cfg.Windows.PluginPages[key]
 	}
 	settings.RUnlock()
+	if hasState && st.Positioned && !s.windowPositionVisible(st.X, st.Y, st.Width, st.Height) {
+		// 记录 225：屏幕外保存坐标（Windows 最小化停靠）作废，回落默认位置与尺寸。
+		log.Printf("ignore off-screen saved geometry plugin-page=%s x=%d y=%d w=%d h=%d", key, st.X, st.Y, st.Width, st.Height)
+		st = settings.PluginWindowState{}
+		hasState = false
+	}
 	if hasState {
 		if restore && st.Chrome != nil {
 			chrome = *st.Chrome
@@ -993,7 +1064,7 @@ func (s *WindowService) showPluginPage(pluginID, page, kind, id, title string, w
 			Mac:            s.macDefaults(),
 			URL:            pageURL,
 		}
-		applyWindowPosition(&opts, st.WindowConfig, false)
+		s.applyWindowPosition(&opts, st.WindowConfig, false)
 		if fullscreen && wayland {
 			// 记录 135：创建期即全屏（StartState 在 setURL/show 前应用）——Show 后再切全屏
 			// 会触发 Wayland swapchain 重建（实机 VK_SUBOPTIMAL 整窗黑）；创建期落位无重建。
@@ -1170,6 +1241,11 @@ func (s *WindowService) showPluginSettings(id, title string, focus bool) {
 		}
 	}
 	settings.RUnlock()
+	if st.Positioned && !s.windowPositionVisible(st.X, st.Y, st.Width, st.Height) {
+		// 记录 225：屏幕外保存坐标（Windows 最小化停靠）作废，回落默认位置与尺寸。
+		log.Printf("ignore off-screen saved geometry plugin-settings=%s x=%d y=%d w=%d h=%d", id, st.X, st.Y, st.Width, st.Height)
+		st = settings.PluginWindowState{}
+	}
 	width, height := panelSize(st.WindowConfig, 420, 560)
 	winTitle := strings.TrimSpace(title)
 	if winTitle == "" {
@@ -1197,7 +1273,7 @@ func (s *WindowService) showPluginSettings(id, title string, focus bool) {
 			Mac:            s.macDefaults(),
 			URL:            "/?window=plugin-settings&plugin=" + url.QueryEscape(id),
 		}
-		applyWindowPosition(&opts, st.WindowConfig, false)
+		s.applyWindowPosition(&opts, st.WindowConfig, false)
 		win = s.app.Window.NewWithOptions(opts)
 		platform.HookMacTransparency(win, "plugin-settings:"+id)
 		s.pluginSettings[id] = win
@@ -1442,6 +1518,10 @@ func readWinSnapshot(win *application.WebviewWindow) winSnapshot {
 		return winSnapshot{}
 	}
 	visible := win.IsVisible()
+	// 记录 225：最小化窗口读到的是系统停靠坐标（屏幕外），只保留开启状态，几何沿用上次有效记录。
+	if win.IsMinimised() {
+		return winSnapshot{visible: visible}
+	}
 	x, y := win.Position()
 	w, h := win.Size()
 	if w <= 0 || h <= 0 {
