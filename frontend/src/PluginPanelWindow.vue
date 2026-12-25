@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { Events, Window } from '@wailsio/runtime'
+import { Events, System, Window } from '@wailsio/runtime'
 import * as PluginService from '../bindings/nowqsvrmcompanion/internal/plugin/pluginservice'
 import * as WindowService from '../bindings/nowqsvrmcompanion/internal/window/windowservice'
 import * as ConfigService from '../bindings/nowqsvrmcompanion/internal/config/configservice'
@@ -147,6 +147,12 @@ async function onMessage(e: MessageEvent) {
       title.value = String(d.text ?? '') || title.value
       if (!page) titleFromPlugin = true
       void Window.SetTitle(title.value)
+      break
+    case 'drag':
+      // 无边框子页的拖动桥：iframe 内按下可拖区域时立即发 drag，宿主直接调用 Wails 原生拖动
+      // （Linux GTK: gtk_window_begin_move_drag；macOS: performWindowDragWithEvent）。
+      // Windows 继续由插件 sidecar 的 Win32 辅助进程处理，避免宿主与辅助进程同时移动窗口。
+      if (!System.IsWindows()) System.invoke('wails:drag')
       break
     case 'topmost': {
       const on = !!d.on
