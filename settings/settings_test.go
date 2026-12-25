@@ -325,6 +325,52 @@ func TestWindowExplicitStatePreservedAndRoundTrip(t *testing.T) {
 	}
 }
 
+func TestUpdateSettingsDefaultsAndMerge(t *testing.T) {
+	cfg := Default()
+	if !cfg.Updates.AutoCheck {
+		t.Fatal("auto update check should default to enabled")
+	}
+	if cfg.Updates.LastAutoCheckAt != "" {
+		t.Fatalf("lastAutoCheckAt should default empty: %q", cfg.Updates.LastAutoCheckAt)
+	}
+
+	// 旧配置没有 updates 字段：合并后保持默认开启。
+	isolateConfigDir(t)
+	writeConfigJSON(t, `{"ui":{"theme":"dark"}}`)
+	loaded, err := Load()
+	if err != nil {
+		t.Fatalf("load legacy config: %v", err)
+	}
+	if !loaded.Updates.AutoCheck {
+		t.Fatal("legacy config missing updates block must keep autoCheck=true")
+	}
+
+	// 显式关闭与上次检查时间必须保留。
+	isolateConfigDir(t)
+	writeConfigJSON(t, `{"updates":{"autoCheck":false,"lastAutoCheckAt":"2026-12-25T12:00:00Z"}}`)
+	loaded, err = Load()
+	if err != nil {
+		t.Fatalf("load updates config: %v", err)
+	}
+	if loaded.Updates.AutoCheck || loaded.Updates.LastAutoCheckAt != "2026-12-25T12:00:00Z" {
+		t.Fatalf("explicit update settings not preserved: %+v", loaded.Updates)
+	}
+
+	// 保存后重新读取保持一致。
+	loaded.Updates.AutoCheck = true
+	loaded.Updates.LastAutoCheckAt = "2026-12-26T01:02:03Z"
+	if err := Save(loaded); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if !reloaded.Updates.AutoCheck || reloaded.Updates.LastAutoCheckAt != "2026-12-26T01:02:03Z" {
+		t.Fatalf("updates round-trip mismatch: %+v", reloaded.Updates)
+	}
+}
+
 func TestMarketSourcesDefaultsAndLegacyConfig(t *testing.T) {
 	cfg := Default()
 	if len(cfg.Plugins.MarketSources) != 1 {

@@ -77,6 +77,7 @@ type Config struct {
 	Idle       IdleSettings      `json:"idle"`
 	Shortcuts  ShortcutSettings  `json:"shortcuts"`
 	UI         UISettings        `json:"ui"`
+	Updates    UpdateSettings    `json:"updates"`
 	Persona    PersonaSettings   `json:"persona"`
 	Plugins    PluginSettings    `json:"plugins"`
 	Skills     SkillSettings     `json:"skills"`
@@ -314,6 +315,13 @@ func (s *SkillSettings) SetDisabled(id string, disabled bool) {
 		out = append(out, id)
 	}
 	s.Disabled = out
+}
+
+// UpdateSettings 主程序更新设置：默认开启自动检查（每 24 小时最多一次，无跳过版本）。
+// AutoCheck 依赖 Load 时以 Default 为基底合并：旧配置缺该字段保持 true，显式 false 才关闭。
+type UpdateSettings struct {
+	AutoCheck       bool   `json:"autoCheck"`
+	LastAutoCheckAt string `json:"lastAutoCheckAt,omitempty"` // RFC3339 UTC，上次检查尝试时间（自动/手动共用节流）
 }
 
 // UISettings 面板窗口行为。
@@ -602,7 +610,8 @@ func Default() *Config {
 			Palette:            "Ctrl+Shift+Space",
 			TranslateClipboard: "Ctrl+Alt+X",
 		},
-		UI: UISettings{OpenAtCursor: true, ChatAlwaysOnTop: false, MainAlwaysOnTop: false, Theme: "light", Language: "auto"},
+		UI:      UISettings{OpenAtCursor: true, ChatAlwaysOnTop: false, MainAlwaysOnTop: false, Theme: "light", Language: "auto"},
+		Updates: UpdateSettings{AutoCheck: true},
 		Persona: PersonaSettings{
 			Name:        DefaultPersonaName,
 			Personality: DefaultPersonaPersonality,

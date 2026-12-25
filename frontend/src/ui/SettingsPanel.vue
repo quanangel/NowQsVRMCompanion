@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Events } from '@wailsio/runtime'
 import { store } from '../stores/app'
@@ -10,8 +10,10 @@ import * as WindowService from '../../bindings/nowqsvrmcompanion/internal/window
 import * as ShortcutService from '../../bindings/nowqsvrmcompanion/internal/shortcut/shortcutservice'
 import * as AsrService from '../../bindings/nowqsvrmcompanion/internal/voice/asrservice'
 import * as WebSearchService from '../../bindings/nowqsvrmcompanion/internal/websearch/websearchservice'
+import * as UpdateService from '../../bindings/nowqsvrmcompanion/internal/updater/service'
 import { startRecording, stopRecording } from '../voice/recorder'
 import type { AppInfo } from '../../bindings/nowqsvrmcompanion/internal/config/models'
+import type { State as UpdateState } from '../../bindings/nowqsvrmcompanion/internal/updater/models'
 import type { ProviderConfig } from '../../bindings/nowqsvrmcompanion/settings/models'
 import type { VoiceInfo, VoicevoxStyleInfo, AsrRecognizer } from '../../bindings/nowqsvrmcompanion/internal/voice/models'
 import { speak } from '../voice/tts'
@@ -19,6 +21,7 @@ import { langLabel } from '../translate/translator'
 import { clearHistory } from '../history'
 import { DEFAULT_PERSONA } from '../agent/persona'
 import SuggestInput from './SuggestInput.vue'
+import MarkdownText from './MarkdownText.vue'
 
 const TTS_MODELS = ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts']
 const TTS_VOICES = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer']
@@ -62,6 +65,195 @@ async function loadAppInfo() {
     flash(t('settings.about.infoFailed', { err: e }))
   } finally {
     appInfoLoading = false
+  }
+}
+
+// 主程序更新：状态由 Go 侧 update:state 事件推送，打开关于页时拉取一次快照。
+const updateState = ref<UpdateState | null>(null)
+const updateBusy = ref(false)
+let updateStateLoading = false
+const unsubs: Array<() => void> = []
+
+async function loadUpdateState() {
+  if (updateState.value || updateStateLoading) return
+  updateStateLoading = true
+  try {
+    updateState.value = await UpdateService.GetUpdateState()
+  } catch (e) {
+    flash(t('settings.update.loadFailed', { err: e }))
+  } finally {
+    updateStateLoading = false
+  }
+}
+
+unsubs.push(
+  Events.On('update:state', (ev) => {
+    const st = ev.data as UpdateState | null
+    if (st && typeof st.status === 'string') updateState.value = st
+  }),
+)
+
+onBeforeUnmount(() => {
+  for (const off of unsubs) off()
+})
+
+const updateChecking = computed(() => {
+  const s = updateState.value?.status
+  return s === 'checking' || s === 'downloading' || s === 'verifying' || s === 'applying'
+})
+
+const updateNotes = computed(() => {
+  const st = updateState.value
+  if (!st) return ''
+  return locale.value.startsWith('zh') ? st.notesZh || st.notesEn : st.notesEn || st.notesZh
+})
+
+const updateStatusText = computed(() => {
+  const st = updateState.value
+  if (!st) return ''
+  switch (st.status) {
+    case 'checking':
+      return t('settings.update.statusChecking')
+    case 'up_to_date':
+      return t('settings.update.statusUpToDate', { version: `v${st.latestVersion || st.currentVersion}` })
+    case 'available':
+      return t('settings.update.statusAvailable', {
+        current: `v${st.currentVersion}`,
+        latest: `v${st.latestVersion}`,
+      })
+    case 'downloading':
+      return t('settings.update.statusDownloading', {
+        percent: Math.round((st.progress || 0) * 100),
+        done: formatBytes(st.downloadedBytes),
+        total: formatBytes(st.assetSize),
+      })
+    case 'verifying':
+      return t('settings.update.statusVerifying')
+    case 'staged':
+      return st.autoInstall
+        ? t('settings.update.statusStagedAuto')
+        : t('settings.update.statusStagedManual')
+    case 'applying':
+      return t('settings.update.statusApplying')
+    case 'error':
+      return t('settings.update.statusError', { err: st.error || t('settings.update.unknownError') })
+    default:
+      return t('settings.update.statusIdle')
+  }
+})
+
+function formatBytes(n: number): string {
+  if (!n || n < 0) return '0 B'
+  if (n < 1024) return `${n} B`
+  const units = ['KB', 'MB', 'GB']
+  let v = n / 1024
+  let i = 0
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
+    i++
+  }
+  return `${v.toFixed(1)} ${units[i]}`
+}
+
+function formatUpdateTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleString(locale.value.startsWith('zh') ? 'zh-CN' : 'en-US')
+}
+
+async function refreshUpdateState() {
+  try {
+    updateState.value = await UpdateService.GetUpdateState()
+  } catch {
+    /* keep last snapshot */
+  }
+}
+
+async function onAutoCheckChange(e: Event) {
+  const enabled = (e.target as HTMLInputElement).checked
+  try {
+    await UpdateService.SetAutoCheck(enabled)
+    if (updateState.value) updateState.value = { ...updateState.value, autoCheck: enabled }
+  } catch (err) {
+    if (updateState.value) updateState.value = { ...updateState.value, autoCheck: !enabled }
+    flash(t('settings.update.setAutoCheckFailed', { err }))
+  }
+}
+
+async function checkUpdate() {
+  if (updateBusy.value) return
+  updateBusy.value = true
+  try {
+    updateState.value = await UpdateService.CheckUpdate(true)
+  } catch (e) {
+    flash(t('settings.update.actionFailed', { err: e }))
+  } finally {
+    updateBusy.value = false
+  }
+}
+
+async function downloadUpdate() {
+  if (updateBusy.value) return
+  updateBusy.value = true
+  try {
+    await UpdateService.DownloadUpdate()
+  } catch (e) {
+    flash(t('settings.update.actionFailed', { err: e }))
+  } finally {
+    await refreshUpdateState()
+    updateBusy.value = false
+  }
+}
+
+async function installUpdate() {
+  const st = updateState.value
+  if (!st || updateBusy.value) return
+  if (st.platform === 'darwin' && !window.confirm(t('settings.update.macConfirm'))) return
+  updateBusy.value = true
+  try {
+    await UpdateService.InstallUpdate()
+  } catch (e) {
+    flash(t('settings.update.actionFailed', { err: e }))
+  } finally {
+    await refreshUpdateState()
+    updateBusy.value = false
+  }
+}
+
+async function dismissUpdate() {
+  try {
+    await UpdateService.DismissUpdate()
+    await refreshUpdateState()
+  } catch (e) {
+    flash(t('settings.update.actionFailed', { err: e }))
+  }
+}
+
+async function openUpdateFolder() {
+  try {
+    await UpdateService.OpenDownloadFolder()
+  } catch (e) {
+    flash(t('settings.update.actionFailed', { err: e }))
+  }
+}
+
+async function openUpdateReleasePage() {
+  try {
+    await UpdateService.OpenReleasePage()
+  } catch (e) {
+    flash(t('settings.update.actionFailed', { err: e }))
+  }
+}
+
+async function copyInstallCommand() {
+  const cmd = updateState.value?.installCommand
+  if (!cmd) return
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
+    await navigator.clipboard.writeText(cmd)
+    flash(t('settings.update.copied'))
+  } catch (e) {
+    flash(t('settings.update.copyFailed', { err: e }))
   }
 }
 
@@ -115,7 +307,10 @@ watch(tab, () => {
   void nextTick(() => {
     if (bodyEl.value) bodyEl.value.scrollTop = 0
   })
-  if (tab.value === 'about') void loadAppInfo()
+  if (tab.value === 'about') {
+    void loadAppInfo()
+    void loadUpdateState()
+  }
 })
 
 // 人设草稿：多行文本用显式「保存」提交，避免每次失焦都写盘。
@@ -138,7 +333,10 @@ watch(
     if (recognizers.value.length === 0) void loadRecognizers()
     void WebSearchService.Enabled().then((v) => (webSearchEnabled.value = !!v)).catch(() => undefined)
     void ConfigService.IsAutostart().then((v) => (autostart.value = !!v)).catch(() => undefined)
-    if (tab.value === 'about') void loadAppInfo()
+    if (tab.value === 'about') {
+      void loadAppInfo()
+      void loadUpdateState()
+    }
     if (store.config.voice.provider === 'voicevox') void loadVoicevoxStyles()
     fixAsrProvider()
   },
@@ -1291,6 +1489,114 @@ async function pickAvatarFile() {
               <span class="about-label">{{ t('settings.about.pluginApi') }}</span>
               <span class="about-value">{{ t('settings.about.pluginApiValue') }}</span>
             </div>
+          </div>
+        </section>
+
+        <section v-show="tab === 'about'" class="sec update-sec">
+          <h3>{{ t('settings.update.title') }}</h3>
+          <div class="about-rows">
+            <div class="about-row">
+              <span class="about-label">{{ t('settings.update.current') }}</span>
+              <span class="about-value">v{{ updateState?.currentVersion || appInfo?.version || '—' }}</span>
+            </div>
+            <div v-if="updateState?.lastCheckAt" class="about-row">
+              <span class="about-label">{{ t('settings.update.lastCheck') }}</span>
+              <span class="about-value">{{ formatUpdateTime(updateState.lastCheckAt) }}</span>
+            </div>
+          </div>
+          <label class="check">
+            <input
+              type="checkbox"
+              :checked="updateState?.autoCheck ?? true"
+              :disabled="!updateState || updateBusy"
+              @change="onAutoCheckChange"
+            />
+            {{ t('settings.update.autoCheck') }}
+          </label>
+          <div class="hint">{{ t('settings.update.autoCheckHint') }}</div>
+          <div class="row">
+            <button
+              class="mini-btn primary"
+              :disabled="!updateState || updateChecking || updateBusy"
+              @click="checkUpdate"
+            >{{ updateState?.status === 'checking' ? t('settings.update.checking') : t('settings.update.check') }}</button>
+            <button
+              v-if="updateState && ['available', 'staged', 'error'].includes(updateState.status)"
+              class="mini-btn"
+              :disabled="updateBusy"
+              @click="openUpdateReleasePage"
+            >{{ t('settings.update.openRelease') }}</button>
+            <button
+              v-if="updateState && ['available', 'staged', 'error'].includes(updateState.status)"
+              class="mini-btn"
+              :disabled="updateBusy"
+              @click="dismissUpdate"
+            >{{ t('settings.update.later') }}</button>
+          </div>
+          <div v-if="updateState" class="update-status" :class="`is-${updateState.status}`">
+            {{ updateStatusText }}
+          </div>
+          <div
+            v-if="updateState && (updateState.status === 'downloading' || updateState.status === 'verifying')"
+            class="update-progress"
+          >
+            <div
+              class="update-progress-bar"
+              :style="{ width: `${Math.round((updateState.progress || 0) * 100)}%` }"
+            ></div>
+          </div>
+
+          <template v-if="updateState?.status === 'available'">
+            <div v-if="updateState.manualOnly" class="hint">{{ t('settings.update.manualOnlyHint') }}</div>
+            <div v-else class="row">
+              <button class="mini-btn primary" :disabled="updateBusy" @click="downloadUpdate">
+                {{ t('settings.update.downloadWithSize', { size: formatBytes(updateState.assetSize) }) }}
+              </button>
+            </div>
+          </template>
+
+          <template v-if="updateState?.status === 'staged'">
+            <template v-if="updateState.autoInstall">
+              <div v-if="updateState.platform === 'darwin'" class="update-warning">
+                {{ t('settings.update.macWarning') }}
+              </div>
+              <div class="row">
+                <button class="mini-btn primary" :disabled="updateBusy" @click="installUpdate">
+                  {{ t('settings.update.installRestart') }}
+                </button>
+              </div>
+            </template>
+            <template v-else>
+              <div class="hint">{{ t('settings.update.manualInstallHint') }}</div>
+              <div v-if="updateState.installCommand" class="update-command">
+                <code>{{ updateState.installCommand }}</code>
+                <button class="mini-btn" @click="copyInstallCommand">{{ t('settings.update.copyCommand') }}</button>
+              </div>
+              <div class="row">
+                <button class="mini-btn" @click="openUpdateFolder">{{ t('settings.update.openDownloadFolder') }}</button>
+              </div>
+            </template>
+          </template>
+
+          <template v-if="updateState?.status === 'error'">
+            <div v-if="updateState.assetName && !updateState.manualOnly" class="row">
+              <button class="mini-btn primary" :disabled="updateBusy" @click="downloadUpdate">
+                {{ t('settings.update.retryDownload') }}
+              </button>
+            </div>
+            <div v-if="updateState.downloadDir" class="row">
+              <button class="mini-btn" @click="openUpdateFolder">{{ t('settings.update.openDownloadFolder') }}</button>
+            </div>
+          </template>
+
+          <div
+            v-if="updateNotes && updateState && !['idle', 'checking', 'up_to_date'].includes(updateState.status)"
+            class="update-notes"
+          >
+            <div class="update-notes-title">
+              {{ t('settings.update.notesTitle', { version: `v${updateState.latestVersion}` }) }}
+            </div>
+            <MarkdownText :text="updateNotes" />
           </div>
         </section>
 

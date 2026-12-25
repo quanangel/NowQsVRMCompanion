@@ -1998,6 +1998,96 @@ select option {
   text-align: center;
 }
 
+.update-sec .check {
+  font-size: 12px;
+}
+
+.update-status {
+  font-size: 12px;
+  color: #cdd4e6;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.update-status.is-up_to_date {
+  color: #8fe0a8;
+}
+
+.update-status.is-available,
+.update-status.is-staged {
+  color: #7cc7ff;
+}
+
+.update-status.is-error {
+  color: #ff8f8f;
+}
+
+.update-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.update-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6a7bff, #7cc7ff);
+  transition: width 0.15s ease;
+}
+
+.update-warning {
+  font-size: 11px;
+  line-height: 1.5;
+  color: #ffcf8a;
+  background: rgba(249, 115, 22, 0.12);
+  border: 1px solid rgba(249, 115, 22, 0.32);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.update-command {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.update-command code {
+  flex: 1;
+  min-width: 0;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 11px;
+  color: #cdd4e6;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 6px;
+  padding: 5px 7px;
+  word-break: break-all;
+}
+
+.update-notes {
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.update-notes-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #aab6d4;
+}
+
+.update-notes .md {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #cdd4e6;
+  max-height: 220px;
+  overflow-y: auto;
+  word-break: break-word;
+}
+
 .row {
   display: flex;
   align-items: center;
@@ -3311,6 +3401,39 @@ html[data-theme="light"] .about-value {
 
 html[data-theme="light"] .about-path {
   color: #5a6478;
+}
+
+html[data-theme="light"] .update-status,
+html[data-theme="light"] .update-notes .md,
+html[data-theme="light"] .update-notes-title {
+  color: #3c4356;
+}
+
+html[data-theme="light"] .update-status.is-up_to_date {
+  color: #1e8e4f;
+}
+
+html[data-theme="light"] .update-status.is-available,
+html[data-theme="light"] .update-status.is-staged {
+  color: #1f6feb;
+}
+
+html[data-theme="light"] .update-status.is-error {
+  color: #c0392b;
+}
+
+html[data-theme="light"] .update-progress {
+  background: rgba(30, 40, 90, 0.1);
+}
+
+html[data-theme="light"] .update-warning {
+  color: #8a4b00;
+  background: rgba(249, 115, 22, 0.1);
+}
+
+html[data-theme="light"] .update-command code {
+  color: #2b3242;
+  background: rgba(30, 40, 90, 0.06);
 }
 
 html[data-theme="light"] .plugin-card {

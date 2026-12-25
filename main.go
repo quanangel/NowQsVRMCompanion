@@ -20,6 +20,7 @@ import (
 	"nowqsvrmcompanion/internal/session"
 	"nowqsvrmcompanion/internal/shortcut"
 	"nowqsvrmcompanion/internal/skill"
+	"nowqsvrmcompanion/internal/updater"
 	"nowqsvrmcompanion/internal/voice"
 	"nowqsvrmcompanion/internal/websearch"
 	"nowqsvrmcompanion/internal/window"
@@ -36,9 +37,10 @@ func main() {
 	// 合成均正常（24 变体 harness 全红）。dmabuf 禁用实验无效→回滚，app 无 bug（DEVELOPMENT 138）。
 	// 记录 131：双击启动无终端，崩溃/退出无从取证→落盘 app.log（applog.go）；
 	// linux 另把原生 stdout/stderr 重定向入日志（GTK/WebKit 崩溃输出可取证）。
-	if f := platform.SetupAppLog(); f != nil {
-		defer f.Close()
-		platform.RedirectNativeOutput(f)
+	logFile := platform.SetupAppLog()
+	if logFile != nil {
+		defer logFile.Close()
+		platform.RedirectNativeOutput(logFile)
 	}
 	log.Printf("nowqs build-135 applog exe=%s args=%v", os.Args[0], os.Args[1:])
 	log.Printf("env DISPLAY=%q WAYLAND_DISPLAY=%q XDG_RUNTIME_DIR=%q XDG_SESSION_TYPE=%q GDK_BACKEND=%q GSK_RENDERER=%q GDK_DEBUG=%q WEBKIT_DISABLE_DMABUF_RENDERER=%q",
@@ -47,6 +49,13 @@ func main() {
 	// mac 真机排障标记：终端运行时可见，确证跑的是含透明修复的构建（记录 126）。
 	if runtime.GOOS == "darwin" {
 		log.Printf("nowqs build-126 mac-transparent-fix (Mac.Backdrop=transparent + private_mac_apis)")
+	}
+	// 主程序更新辅助模式：旧主进程退出后由独立副本完成替换并重启新版本，不初始化窗口/配置。
+	if handled, code := updater.RunApplyIfRequested(os.Args[1:]); handled {
+		if logFile != nil {
+			_ = logFile.Close()
+		}
+		os.Exit(code)
 	}
 	cfg, err := settings.Load()
 	if err != nil {
@@ -101,6 +110,7 @@ func main() {
 	sessionSvc := session.NewSessionService(settings.ConfigDir())
 	clipboardSvc := &clipboard.ClipboardService{}
 	searchSvc := search.NewSearchService()
+	updateSvc := updater.NewService(cfg, saveCfg)
 
 	app := application.New(application.Options{
 		Name:        "NowQsVRMCompanion",
@@ -125,6 +135,7 @@ func main() {
 			application.NewService(sessionSvc),
 			application.NewService(clipboardSvc),
 			application.NewService(searchSvc),
+			application.NewService(updateSvc),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -134,6 +145,11 @@ func main() {
 	window.Attach(winSvc, app, cfg, saveCfg)
 	voiceSvc.App = app
 	shortcut.Attach(shortcutSvc, app)
+	updater.Attach(updateSvc, func(name string, data any) {
+		app.Event.Emit(name, data)
+	}, func() {
+		app.Quit()
+	})
 	plugin.Attach(pluginSvc, app, winSvc, shortcutSvc)
 	shortcutSvc.PluginTargets = func() []shortcut.PluginTarget {
 		targets := plugin.ShortcutTargets(pluginSvc)
@@ -309,6 +325,11 @@ func main() {
 			// 等窗口子系统与显示器缓存就绪后再重建面板窗口。
 			time.Sleep(300 * time.Millisecond)
 			winSvc.RestoreWindows()
+		}()
+		go func() {
+			// 启动后延迟自动检查更新：默认开启、每 24 小时最多一次，失败静默。
+			time.Sleep(5 * time.Second)
+			updateSvc.AutoCheck()
 		}()
 	})
 

@@ -180,10 +180,27 @@ jobs:
     needs: [build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: go.sum
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
+
+      # 每个版本的中英更新说明只在 release-notes/vX.Y.Z.json 维护；
+      # 同一份说明生成 GitHub Release 正文和 latest.json 的 notes，避免两处漂移。
+      - name: Generate latest.json and release body
+        run: |
+          go run ./cmd/release-manifest \
+            -tag "${{ github.ref_name }}" \
+            -dir artifacts \
+            -notes "release-notes/${{ github.ref_name }}.json" \
+            -body-out release-body.md
 
       - name: List release assets
         run: ls -lh artifacts
@@ -194,20 +211,5 @@ jobs:
           tag_name: ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, '-') }}
           fail_on_unmatched_files: true
-          body: |
-            ## NowQsVRMCompanion ${{ github.ref_name }}
-
-            ### 更新内容 / What's New
-            - **VRM 待机与动作**：`motions/idle.vrma` 作为常驻待机循环播放（没有该文件时回退程序化待机）；点头/摇头/挥手/欢呼改为叠加在 VRMA 动画之上，动作结束后交叉淡回常驻循环，不再打断站姿；兼容 VRM 0.x / 1.0 左右臂朝向，并去除 `.vrma` 水平根位移，避免带位移的动作把角色带出画面；程序化动作不再逐帧累积旋转。
-            - **插件子页拖动（Linux / macOS）**：宿主新增无边框插件子页原生拖动桥（`{ type: 'drag' }` → Linux GTK `gtk_window_begin_move_drag` / macOS `performWindowDragWithEvent`），修复 `nowqs.newsnow` 数据源弹窗在 Linux/macOS 无法拖动；Windows 继续使用插件自带的 Win32 拖动与圆角裁剪。配套插件 `nowqs.newsnow` 1.0.29 同步修复 Linux/macOS 数据源弹窗圆角显示（透明窗口底 + 16px 圆角卡片）。
-            - **插件管理窗口偶发打不开（Windows）**：不再把最小化窗口的 Windows 屏幕外停靠坐标（如 `-21333,-21333`）写入配置；重建窗口时校验保存位置与显示器是否仍有足够重叠，屏幕外坐标自动作废并回落默认居中与默认尺寸，已受影响的配置无需手动修改。
-            - **插件开发文档**：中英 `PLUGINS.md` 补充宿主 `drag` 桥消息说明（插件仓库）。
-
-            ### 下载 / Downloads
-            - **Windows**: `NowQsVRMCompanion.exe`（便携版）或 `NowQsVRMCompanion-portable.zip`（含图标与说明）
-            - **Linux x86_64**（GTK4 / WebKitGTK 6.0）: `NowQsVRMCompanion-linux-amd64`、`NowQsVRMCompanion.deb`、`NowQsVRMCompanion.rpm`、`NowQsVRMCompanion.pkg.tar.zst`、`nowqsvrmcompanion-x86_64.AppImage`
-            - **Linux armhf**（Debian 10 / TinkerBoard，GTK3）: `NowQsVRMCompanion_<version>-1_armhf.deb`（目标机本地构建后手动上传 / built on TinkerBoard and uploaded manually）
-            - **macOS**: `NowQsVRMCompanion-macos-universal.zip`（universal arm64 + amd64，ad-hoc 签名 / ad-hoc signed）
-
-            > 安装包未做代码签名；rpm/Arch 包、AppImage、NSIS/MSIX 尚未做实机验证，详见 README。
+          body_path: release-body.md
           files: artifacts/*
