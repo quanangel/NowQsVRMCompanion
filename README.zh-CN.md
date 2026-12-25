@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/版本-v0.111-blue?style=flat-square" alt="版本" />
+  <img src="https://img.shields.io/badge/版本-v0.112-blue?style=flat-square" alt="版本" />
   <img src="https://img.shields.io/badge/平台-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey?style=flat-square" alt="平台" />
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue" />
@@ -153,7 +153,9 @@ wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
 
 ### 发布
 
-发布使用「Gitea 推送镜像 → GitHub」流程：在本地创建 `v*` 标签并推送到 Gitea（`git tag -a v0.111.0 -m "..." && git push origin v0.111.0`）。Gitea 将标签同步到 GitHub 后，`.github/workflows/release.yml` 自动在 Windows / Linux / macOS 构建并创建 GitHub Release，上传 exe、便携 zip、Linux 四格式与 universal macOS 包（`NowQsVRMCompanion-macos-universal.zip`，ad-hoc 签名）。TinkerBoard 的 armhf GTK3 `.deb` 需在目标机构建后手动上传到 Release 附件。CI 构建与测试由 `.github/workflows/build.yml` 在 push/PR 时运行。
+发布使用「Gitea 推送镜像 → GitHub」流程：在本地创建 `v*` 标签并推送到 Gitea（`git tag -a v0.112.0 -m "..." && git push origin v0.112.0`）。打标签前先添加 `release-notes/vX.Y.Z.json` 维护中英双语（`zh` / `en`）更新说明；它是 GitHub Release 正文与 `latest.json` 更新清单的共同来源。Gitea 将标签同步到 GitHub 后，`.github/workflows/release.yml` 自动在 Windows / Linux / macOS 构建，根据发布产物生成含大小与 SHA-256 的 `latest.json`，并创建 GitHub Release，上传 exe、便携 zip、Linux 四格式、universal macOS 包（`NowQsVRMCompanion-macos-universal.zip`，ad-hoc 签名）与 `latest.json`。TinkerBoard 的 armhf GTK3 `.deb` 需在目标机构建后手动上传到 Release 附件。CI 构建与测试由 `.github/workflows/build.yml` 在 push/PR 时运行。
+
+应用内更新位于 **设置 → 关于 → 软件更新**：读取 `https://github.com/quanangel/NowQsVRMCompanion/releases/latest/download/latest.json`，启动时自动检查默认开启、每 24 小时最多一次，可自行关闭，并随时支持手动检查。Windows 便携 exe、macOS `.app` 与 Linux AppImage（以及用户可写裸二进制）下载并校验大小与 SHA-256 后，由独立辅助进程在退出后替换并重启，保留 `.old` 旧版备份、失败自动回滚。Linux `.deb` / `.rpm` / `.pkg.tar.zst` 与 armhf `.deb` 仅下载校验，界面显示安装命令并引导手动安装，不在应用内提权。macOS 更新前会提示 ad-hoc 签名变化可能导致屏幕录制授权需要重新授权。
 
 ## 🖥️ 平台支持
 
@@ -167,6 +169,7 @@ wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
 | 截屏/录屏/识字插件（`nowqs.screen`） | ✅ | ✅ 核心链路（截屏/标注/OCR/翻译/录屏；摄像头/光标击键提示/滚动截屏待移植） | ✅ 截屏核心链路（截屏/标注/贴图/OCR/翻译/搜图；录屏/摄像头/滚动截屏待移植；首次需屏幕录制授权） |
 | API Key 存储 | DPAPI | AES-GCM 密钥文件 | AES-GCM 密钥文件 |
 | 开机自启 | 注册表 Run | XDG `.desktop` | LaunchAgent |
+| 应用内更新 | ✅ 便携 exe（自动替换并重启） | ✅ AppImage / 可写裸二进制自动替换；`.deb` / `.rpm` / Arch 包下载后手动安装 | ✅ `.app` 自动替换并重启（ad-hoc 签名提示） |
 
 CI 工作流：`.github/workflows/build.yml` 在 push/PR 时运行三平台构建 + 测试矩阵；`.github/workflows/release.yml` 在推送 `v*` 标签时自动构建并发布 GitHub Release。Linux/macOS 支持为新增（v0.106+），欢迎反馈问题。
 

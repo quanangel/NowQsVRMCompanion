@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v0.111-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/version-v0.112-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue" />
@@ -153,7 +153,9 @@ Formal distribution requires Developer ID signing: `wails3 task darwin:sign` / `
 
 ### Releases
 
-Releases follow the Gitea push-mirror → GitHub flow: create a `v*` tag locally and push it to Gitea (`git tag -a v0.111.0 -m "..." && git push origin v0.111.0`). Once Gitea mirrors the tag to GitHub, `.github/workflows/release.yml` builds Windows / Linux / macOS artifacts and creates the GitHub Release, uploading the exe, portable zip, four Linux formats and the universal macOS zip (`NowQsVRMCompanion-macos-universal.zip`, ad-hoc signed). The TinkerBoard armhf GTK3 `.deb` is built on the target device and uploaded manually as a Release asset. CI builds and tests run via `.github/workflows/build.yml` on push/PR.
+Releases follow the Gitea push-mirror → GitHub flow: create a `v*` tag locally and push it to Gitea (`git tag -a v0.112.0 -m "..." && git push origin v0.112.0`). Before tagging, add `release-notes/vX.Y.Z.json` with the bilingual (`zh` / `en`) notes; it is the single source for both the GitHub Release body and the `latest.json` update manifest. Once Gitea mirrors the tag to GitHub, `.github/workflows/release.yml` builds Windows / Linux / macOS artifacts, generates `latest.json` with sizes and SHA-256 hashes from the artifacts, and creates the GitHub Release, uploading the exe, portable zip, four Linux formats, the universal macOS zip (`NowQsVRMCompanion-macos-universal.zip`, ad-hoc signed) and `latest.json`. The TinkerBoard armhf GTK3 `.deb` is built on the target device and uploaded manually as a Release asset. CI builds and tests run via `.github/workflows/build.yml` on push/PR.
+
+In-app updates live under **Settings → About → Software update**. The app reads `https://github.com/quanangel/NowQsVRMCompanion/releases/latest/download/latest.json`, checks at most once every 24 hours on startup (enabled by default, can be turned off), and always supports manual checks. Windows portable exe, macOS `.app` and Linux AppImage (plus user-writable bare binaries) download and verify size + SHA-256, then replace the app through a helper process after exit and restart, keeping a `.old` backup and rolling back on failure. Linux `.deb` / `.rpm` / `.pkg.tar.zst` and armhf `.deb` are downloaded and verified only; the app shows the install command and guides manual installation without privilege escalation. On macOS the UI warns that ad-hoc signature changes may require re-granting Screen Recording permission.
 
 ## 🖥️ Platform Support
 
@@ -167,6 +169,7 @@ Releases follow the Gitea push-mirror → GitHub flow: create a `v*` tag locally
 | Screen capture/recording/OCR plugin (`nowqs.screen`) | ✅ | ✅ Core pipeline (screenshot/annotation/OCR/translation/recording; camera/key-press overlay/scrolling capture pending port) | ✅ Capture core chain (screenshot/annotation/pinning/OCR/translation/image search; recording/camera/scrolling capture pending port; Screen Recording permission required on first use) |
 | API key storage | DPAPI | AES-GCM key file | AES-GCM key file |
 | Launch at login | Registry Run | XDG `.desktop` | LaunchAgent |
+| In-app update | ✅ Portable exe (auto replace + restart) | ✅ AppImage / writable binary auto replace; `.deb` / `.rpm` / Arch package download + manual install | ✅ `.app` auto replace + restart (ad-hoc signature warning) |
 
 CI workflows: `.github/workflows/build.yml` runs the three-platform build + test matrix on push/PR; `.github/workflows/release.yml` builds and publishes a GitHub Release when a `v*` tag is pushed. Linux/macOS support is new (v0.106+); bug reports are welcome.
 

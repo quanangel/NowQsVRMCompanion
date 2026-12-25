@@ -17,7 +17,7 @@
         PackageDisplayName="NowQsVRMCompanion"
         PublisherName="CN=NowQs"
         PublisherDisplayName="NowQs"
-        Version="0.111.0.0"
+        Version="0.112.0.0"
         PackageDescription="NowQsVRMCompanion application">
         <Capabilities>
             <Capability Name="runFullTrust" />
