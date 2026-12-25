@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/版本-v0.110-blue?style=flat-square" alt="版本" />
+  <img src="https://img.shields.io/badge/版本-v0.111-blue?style=flat-square" alt="版本" />
   <img src="https://img.shields.io/badge/平台-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey?style=flat-square" alt="平台" />
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue" />
@@ -28,7 +28,7 @@ NowQsVRMCompanion 把一个有生命的 3D 角色放上你的桌面：她会待�
 
 ## ✨ 功能特性
 
-- **3D VRM 形象**——透明无边框置顶窗口，支持拖拽摆放；透明区域自动鼠标穿透（仅模型可见像素与工具栏/气泡/提示等可见控件响应鼠标），并保留整窗点击穿透开关（`Ctrl+Alt+T`）；待机时会呼吸、眨眼、打盹，视线跟随鼠标；模型输出的情绪标签驱动表情，说话时按音频共振峰估算元音口型；还可选用 `.vrma` 动作片段替换内置的 nod/shake/wave/cheer；任意 `.vrm` 模型放入 `models` 目录即可使用。
+- **3D VRM 形象**——透明无边框置顶窗口，支持拖拽摆放；透明区域自动鼠标穿透（仅模型可见像素与工具栏/气泡/提示等可见控件响应鼠标），并保留整窗点击穿透开关（`Ctrl+Alt+T`）；待机时会呼吸、眨眼、打盹，视线跟随鼠标；模型输出的情绪标签驱动表情，说话时按音频共振峰估算元音口型；还可选用 `.vrma` 动作片段替换内置的 nod/shake/wave/cheer，或以 `idle.vrma` 作为常驻待机循环；任意 `.vrm` 模型放入 `models` 目录即可使用。
 - **双通道 LLM**——[Ollama](https://ollama.com)（本地）与任意 OpenAI 兼容端点（云端），运行时可切换并支持自动回退；**「仅本地」隐私锁**把全部流量锁定在本地通道；支持流式回复、联网搜索增强与工具调用（插件命令可作为 LLM 工具暴露给模型）。
 - **对话**——多会话历史、Markdown 渲染、图片附件、人设、命令面板（`Ctrl+Shift+Space`）与 `/` 斜杠命令。
 - **语音**——TTS：系统语音（Windows SAPI / macOS `say` / Linux `espeak-ng`）、OpenAI 兼容或 VOICEVOX；ASR：Windows SAPI 或云端 Whisper（全平台）；支持全局语音输入热键。
@@ -83,14 +83,14 @@ wails3 generate bindings -clean=true -ts -i
 ├── config.json     # 设置（API Key 加密落盘）
 ├── sessions.json   # 多会话对话历史
 ├── models\         # .vrm 模型
-├── motions\        # .vrma 动作片段（nod/shake/wave/cheer 同名会替换内置动作）
+├── motions\        # .vrma 动作片段（nod/shake/wave/cheer 同名会替换内置动作；idle.vrma 为常驻待机循环）
 ├── plugins\        # 插件（开发指南见插件仓库 PLUGINS.md）
 └── skills\         # 技能（见 SKILLS.md）
 ```
 
 Linux 下目录为 `~/.config/NowQsVRMCompanion/`；macOS 下为 `~/Library/Application Support/NowQsVRMCompanion/`。
 
-可选：把 `.vrma` 动作片段放入 `motions/` 目录（可在 **设置 → 形象 → 动作目录** 直接打开）。命名为 `nod.vrma`、`shake.vrma`、`wave.vrma` 或 `cheer.vrma` 会替换同名内置动作；其余文件名会作为 `[motion:名称]` 提供给模型（系统提示词最多列出前 8 个自定义动作；名称须 ≤48 个字符且不含方括号），并可在设置列表中点击试播。
+可选：把 `.vrma` 动作片段放入 `motions/` 目录（可在 **设置 → 形象 → 动作目录** 直接打开）。`idle.vrma` 会作为常驻待机循环播放（缺少该文件时回退程序化待机），触发动作会叠加播放并在结束后淡回常驻循环。命名为 `nod.vrma`、`shake.vrma`、`wave.vrma` 或 `cheer.vrma` 会替换同名内置动作；其余文件名会作为 `[motion:名称]` 提供给模型（系统提示词最多列出前 8 个自定义动作；名称须 ≤48 个字符且不含方括号），并可在设置列表中点击试播。
 
 默认全局热键（可在 **设置 → 快捷键** 中修改）：
 
@@ -153,7 +153,7 @@ wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
 
 ### 发布
 
-发布使用「Gitea 推送镜像 → GitHub」流程：在本地创建 `v*` 标签并推送到 Gitea（`git tag -a v0.110.0 -m "..." && git push origin v0.110.0`）。Gitea 将标签同步到 GitHub 后，`.github/workflows/release.yml` 自动在 Windows / Linux / macOS 构建并创建 GitHub Release，上传 exe、便携 zip、Linux 四格式与 universal macOS 包（`NowQsVRMCompanion-macos-universal.zip`，ad-hoc 签名）。TinkerBoard 的 armhf GTK3 `.deb` 需在目标机构建后手动上传到 Release 附件。CI 构建与测试由 `.github/workflows/build.yml` 在 push/PR 时运行。
+发布使用「Gitea 推送镜像 → GitHub」流程：在本地创建 `v*` 标签并推送到 Gitea（`git tag -a v0.111.0 -m "..." && git push origin v0.111.0`）。Gitea 将标签同步到 GitHub 后，`.github/workflows/release.yml` 自动在 Windows / Linux / macOS 构建并创建 GitHub Release，上传 exe、便携 zip、Linux 四格式与 universal macOS 包（`NowQsVRMCompanion-macos-universal.zip`，ad-hoc 签名）。TinkerBoard 的 armhf GTK3 `.deb` 需在目标机构建后手动上传到 Release 附件。CI 构建与测试由 `.github/workflows/build.yml` 在 push/PR 时运行。
 
 ## 🖥️ 平台支持
 

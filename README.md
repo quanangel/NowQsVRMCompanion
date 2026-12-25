@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v0.110-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/version-v0.111-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue" />
@@ -28,7 +28,7 @@ NowQsVRMCompanion puts a living 3D character on your desktop: she breathes, blin
 
 ## ✨ Features
 
-- **3D VRM avatar** — Transparent, borderless, always-on-top window with drag-to-position and automatic click-through on transparent areas (only visible model pixels and visible toolbar/bubble/toast controls receive the mouse), plus a full-window click-through toggle (`Ctrl+Alt+T`); idle breathing/blinking/dozing and mouse-following gaze; emotion tags emitted by the model drive facial expressions, and vowel mouth shapes are estimated from audio formants while speaking; optional `.vrma` motion clips can replace the built-in nod/shake/wave/cheer; drop any `.vrm` model into the `models` directory to use it.
+- **3D VRM avatar** — Transparent, borderless, always-on-top window with drag-to-position and automatic click-through on transparent areas (only visible model pixels and visible toolbar/bubble/toast controls receive the mouse), plus a full-window click-through toggle (`Ctrl+Alt+T`); idle breathing/blinking/dozing and mouse-following gaze; emotion tags emitted by the model drive facial expressions, and vowel mouth shapes are estimated from audio formants while speaking; optional `.vrma` motion clips can replace the built-in nod/shake/wave/cheer or provide `idle.vrma` as the ambient standby loop; drop any `.vrm` model into the `models` directory to use it.
 - **Dual-channel LLM** — [Ollama](https://ollama.com) (local) and any OpenAI-compatible endpoint (cloud), switchable at runtime with automatic fallback; the **"Local only" privacy lock** confines all traffic to the local channel; streaming replies, web-search augmentation, and tool calling (plugin commands can be exposed to the model as LLM tools).
 - **Chat** — Multi-session history, Markdown rendering, image attachments, personas, command palette (`Ctrl+Shift+Space`), and `/` slash commands.
 - **Voice** — TTS: system voices (Windows SAPI / macOS `say` / Linux `espeak-ng`), OpenAI-compatible endpoints, or VOICEVOX; ASR: Windows SAPI or cloud Whisper (all platforms); global voice-input hotkey.
@@ -83,14 +83,14 @@ Run `bin/NowQsVRMCompanion.exe` (Windows) or `bin/NowQsVRMCompanion` (Linux/macO
 ├── config.json     # Settings (API keys encrypted at rest)
 ├── sessions.json   # Multi-session chat history
 ├── models\         # .vrm models
-├── motions\        # .vrma motion clips (nod/shake/wave/cheer override built-ins)
+├── motions\        # .vrma motion clips (nod/shake/wave/cheer override built-ins; idle.vrma = ambient loop)
 ├── plugins\        # Plugins (see PLUGINS.md in the plugin repository)
 └── skills\         # Skills (see SKILLS.md)
 ```
 
 On Linux the directory is `~/.config/NowQsVRMCompanion/`; on macOS it is `~/Library/Application Support/NowQsVRMCompanion/`.
 
-Optional: place `.vrma` motion clips in the `motions/` directory (open it via **Settings → Avatar → Motions folder**). Files named `nod.vrma`, `shake.vrma`, `wave.vrma`, or `cheer.vrma` replace the corresponding built-in motions; other filenames are exposed to the model as `[motion:name]` (the system prompt lists up to the first 8 custom motions; names must be ≤48 characters and contain no square brackets), and can be click-tested from the settings list.
+Optional: place `.vrma` motion clips in the `motions/` directory (open it via **Settings → Avatar → Motions folder**). `idle.vrma` plays as the ambient standby loop (procedural idle is used when it is absent); triggered motions cross-fade over it and fade back when finished. Files named `nod.vrma`, `shake.vrma`, `wave.vrma`, or `cheer.vrma` replace the corresponding built-in motions; other filenames are exposed to the model as `[motion:name]` (the system prompt lists up to the first 8 custom motions; names must be ≤48 characters and contain no square brackets), and can be click-tested from the settings list.
 
 Default global hotkeys (editable in **Settings → Shortcuts**):
 
@@ -153,7 +153,7 @@ Formal distribution requires Developer ID signing: `wails3 task darwin:sign` / `
 
 ### Releases
 
-Releases follow the Gitea push-mirror → GitHub flow: create a `v*` tag locally and push it to Gitea (`git tag -a v0.110.0 -m "..." && git push origin v0.110.0`). Once Gitea mirrors the tag to GitHub, `.github/workflows/release.yml` builds Windows / Linux / macOS artifacts and creates the GitHub Release, uploading the exe, portable zip, four Linux formats and the universal macOS zip (`NowQsVRMCompanion-macos-universal.zip`, ad-hoc signed). The TinkerBoard armhf GTK3 `.deb` is built on the target device and uploaded manually as a Release asset. CI builds and tests run via `.github/workflows/build.yml` on push/PR.
+Releases follow the Gitea push-mirror → GitHub flow: create a `v*` tag locally and push it to Gitea (`git tag -a v0.111.0 -m "..." && git push origin v0.111.0`). Once Gitea mirrors the tag to GitHub, `.github/workflows/release.yml` builds Windows / Linux / macOS artifacts and creates the GitHub Release, uploading the exe, portable zip, four Linux formats and the universal macOS zip (`NowQsVRMCompanion-macos-universal.zip`, ad-hoc signed). The TinkerBoard armhf GTK3 `.deb` is built on the target device and uploaded manually as a Release asset. CI builds and tests run via `.github/workflows/build.yml` on push/PR.
 
 ## 🖥️ Platform Support
 
