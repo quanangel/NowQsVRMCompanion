@@ -13,6 +13,8 @@ import { HIT_CELL, maskBytes, setMaskBit, type HitMaskData } from '../hitMask'
 const TARGET_FPS = 30
 const HIT_MASK_INTERVAL = 200
 const HIT_MASK_ALPHA = 12
+/** motions 目录里同名的 idle.vrma 作为常驻循环播放，代替僵硬的静止站姿。 */
+const AMBIENT_MOTION = 'idle'
 
 export class VRMStage {
   readonly renderer: THREE.WebGLRenderer
@@ -33,6 +35,8 @@ export class VRMStage {
   private motionGen = 0
   // 播放请求序号：异步读取/解析期间来了更新的动作请求时，丢弃旧请求。
   private motionSeq = 0
+  // 常驻循环（idle.vrma）加载序号：动作库刷新/换模型时丢弃过期加载。
+  private ambientSeq = 0
 
   private clock = new THREE.Clock()
   private lookTarget = new THREE.Object3D()
@@ -143,12 +147,10 @@ export class VRMStage {
     this.expr = new ExpressionCtrl(vrm)
     this.motion = new MotionPlayer(vrm)
     this.anim = new AnimationPlayer(vrm)
-    this.idle = new IdleDriver(
-      vrm,
-      () => (this.motion?.isBusy() ?? false) || (this.anim?.isBusy() ?? false),
-    )
+    this.idle = new IdleDriver(vrm)
     this.lip = new LipSync(this.expr)
     this.motionClips.clear()
+    this.ensureAmbient()
 
     if (vrm.lookAt) {
       vrm.lookAt.target = this.lookTarget
@@ -231,6 +233,49 @@ export class VRMStage {
     this.motionLoader = loader
     this.motionClips.clear()
     this.motionSeq++
+    if (!this.anim || !this.vrm) return
+    if (this.motionFiles.has(AMBIENT_MOTION)) {
+      // 旧循环继续播放直到新文件加载完成再交叉替换，避免刷新时闪回静止姿态
+      this.ensureAmbient()
+    } else if (this.anim.hasAmbient()) {
+      this.dropAmbient()
+    }
+  }
+
+  /** 把 motions 里的 idle.vrma 加载为常驻循环动作；失败时静默回退到程序化待机。 */
+  private ensureAmbient() {
+    const file = this.motionFiles.get(AMBIENT_MOTION)
+    const anim = this.anim
+    const loader = this.motionLoader
+    if (!file || !anim || !loader) return
+    const gen = this.motionGen
+    const req = ++this.ambientSeq
+    void (async () => {
+      let clip = this.motionClips.get(AMBIENT_MOTION)
+      if (!clip) {
+        const buffer = await loader(file)
+        if (!buffer || gen !== this.motionGen || req !== this.ambientSeq) return
+        clip = await anim.load(buffer)
+        if (gen !== this.motionGen || req !== this.ambientSeq) return
+        this.motionClips.set(AMBIENT_MOTION, clip)
+      }
+      if (gen !== this.motionGen || req !== this.ambientSeq || this.anim !== anim) return
+      anim.setAmbient(clip)
+      this.idle?.setClipHead(true)
+    })().catch((e) => {
+      console.warn(`vrma ambient ${file} failed, fallback to procedural idle:`, e)
+    })
+  }
+
+  /** 移除常驻循环并回到程序化待机姿态。 */
+  private dropAmbient() {
+    this.ambientSeq++
+    this.anim?.clearAmbient()
+    this.idle?.setClipHead(false)
+    if (this.vrm && !(this.anim?.isBusy() ?? false)) {
+      this.vrm.humanoid?.resetNormalizedPose()
+      this.applyRestPose(this.vrm)
+    }
   }
 
   /**
@@ -240,6 +285,16 @@ export class VRMStage {
   playMotion(name: string) {
     const n = name.toLowerCase().replace(/\.vrma$/i, '').trim()
     if (!n) return
+    if (n === AMBIENT_MOTION && this.anim) {
+      // idle 由常驻循环承担：触发 idle 只是结束当前动作、淡回常驻循环
+      if (this.anim.hasAmbient()) {
+        this.motionSeq++
+        this.anim.stopActive()
+      } else if (this.motionFiles.has(AMBIENT_MOTION)) {
+        this.ensureAmbient()
+      }
+      return
+    }
     const req = ++this.motionSeq
     const file = this.motionFiles.get(n)
     if (file && this.anim && this.motionLoader) {
@@ -338,6 +393,10 @@ export class VRMStage {
     this.idle?.update(dt, t)
     this.motion?.update(dt)
     this.anim?.update(dt)
+    // 头部跟随/打盹低头叠加在常驻循环的动画结果上；程序化动作（点头/挥手等）也叠加在最上层
+    const procBusy = this.motion?.isBusy() ?? false
+    if (this.anim?.isAmbientVisible() && !procBusy) this.idle?.applyLookOffset()
+    this.motion?.apply()
     this.lip?.update(dt)
     this.expr?.update(dt)
     this.vrm?.update(dt)
@@ -514,6 +573,7 @@ export class VRMStage {
     this.lastMaskAt = 0
     this.motionGen++
     this.motionSeq++
+    this.ambientSeq++
     this.anim?.dispose()
     this.scene.remove(this.vrm.scene)
     this.vrm.scene.traverse((obj) => {

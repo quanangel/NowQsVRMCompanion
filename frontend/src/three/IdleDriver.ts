@@ -2,16 +2,20 @@ import type { VRM } from '@pixiv/three-vrm'
 import * as THREE from 'three'
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+const _euler = new THREE.Euler()
+const _quat = new THREE.Quaternion()
 
 /**
  * 待机驱动：呼吸 / 身体摆动 / 头部跟随鼠标 / 眨眼。
  * 动作播放期间（MotionPlayer 忙）让出头颈部控制权。
+ * 常驻 VRMA 循环（idle.vrma）播放时由 setClipHead(true) 接管头颈，
+ * 鼠标跟随改为 applyLookOffset() 在动画结果上叠加。
  */
 export class IdleDriver {
   private nextBlink = 1.5 + Math.random() * 3
   private blinkTime = -1
   private blinkQueue = 0
-
+  private clipHead = false
   private chest: THREE.Object3D | null
   private spine: THREE.Object3D | null
   private hips: THREE.Object3D | null
@@ -38,10 +42,7 @@ export class IdleDriver {
   private headPitch = 0
   private sleeping = false
 
-  constructor(
-    private readonly vrm: VRM,
-    private readonly motionActive: () => boolean = () => false,
-  ) {
+  constructor(private readonly vrm: VRM) {
     const bones = vrm.humanoid
     this.chest = bones?.getNormalizedBoneNode('chest') ?? null
     this.spine = bones?.getNormalizedBoneNode('spine') ?? null
@@ -82,6 +83,27 @@ export class IdleDriver {
     return this.sleeping
   }
 
+  /**
+   * 由常驻 VRMA 循环接管头颈（及手臂）姿态时置 true：
+   * update() 只计算跟随量，不再直接写骨骼，改用 applyLookOffset() 在动画结果上叠加。
+   */
+  setClipHead(on: boolean) {
+    this.clipHead = on
+  }
+
+  /** 在动画结果上叠加头部跟随/打盹低头的旋转（需在 mixer.update 之后、vrm.update 之前调用）。 */
+  applyLookOffset() {
+    if (!this.clipHead) return
+    if (this.neck) {
+      _euler.set(this.headPitch * 0.5, this.headYaw * 0.55, 0, 'YXZ')
+      this.neck.quaternion.multiply(_quat.setFromEuler(_euler))
+    }
+    if (this.head) {
+      _euler.set(this.headPitch * 0.5, this.headYaw * 0.45, 0, 'YXZ')
+      this.head.quaternion.multiply(_quat.setFromEuler(_euler))
+    }
+  }
+
   update(dt: number, t: number) {
     if (this.sleeping) {
       this.updateSleep(dt, t)
@@ -100,18 +122,20 @@ export class IdleDriver {
       this.hips.rotation.z = this.hipsBase.z + Math.sin(t * 0.45) * 0.02
     }
 
-    if (!this.motionActive()) {
+    if (!this.clipHead) {
       const sway = Math.sin(t * 0.5) * 0.02
       if (this.leftUpperArm) this.leftUpperArm.rotation.z = this.leftUpperBase.z + sway
       if (this.rightUpperArm) this.rightUpperArm.rotation.z = this.rightUpperBase.z - sway
       if (this.leftLowerArm) this.leftLowerArm.rotation.z = this.leftLowerBase.z + Math.sin(t * 0.5 + 0.4) * 0.015
       if (this.rightLowerArm) this.rightLowerArm.rotation.z = this.rightLowerBase.z - Math.sin(t * 0.5 + 0.4) * 0.015
+    }
 
-      const k = 1 - Math.exp(-dt * 5)
-      const targetYaw = this.lookX * 0.42 + Math.sin(t * 0.33) * 0.05
-      const targetPitch = -this.lookY * 0.16
-      this.headYaw = lerp(this.headYaw, targetYaw, k)
-      this.headPitch = lerp(this.headPitch, targetPitch, k)
+    const k = 1 - Math.exp(-dt * 5)
+    const targetYaw = this.lookX * 0.42 + Math.sin(t * 0.33) * 0.05
+    const targetPitch = -this.lookY * 0.16
+    this.headYaw = lerp(this.headYaw, targetYaw, k)
+    this.headPitch = lerp(this.headPitch, targetPitch, k)
+    if (!this.clipHead) {
       if (this.neck) {
         this.neck.rotation.y = this.neckBase.y + this.headYaw * 0.55
         this.neck.rotation.x = this.neckBase.x + this.headPitch * 0.5
@@ -145,13 +169,15 @@ export class IdleDriver {
     this.headPitch += (droopPitch - this.headPitch) * k
     this.headYaw += (swayYaw - this.headYaw) * k
 
-    if (this.neck) {
-      this.neck.rotation.y = this.neckBase.y + this.headYaw * 0.55
-      this.neck.rotation.x = this.neckBase.x + this.headPitch * 0.5
-    }
-    if (this.head) {
-      this.head.rotation.y = this.headBase.y + this.headYaw * 0.45
-      this.head.rotation.x = this.headBase.x + this.headPitch * 0.55
+    if (!this.clipHead) {
+      if (this.neck) {
+        this.neck.rotation.y = this.neckBase.y + this.headYaw * 0.55
+        this.neck.rotation.x = this.neckBase.x + this.headPitch * 0.5
+      }
+      if (this.head) {
+        this.head.rotation.y = this.headBase.y + this.headYaw * 0.45
+        this.head.rotation.x = this.headBase.x + this.headPitch * 0.55
+      }
     }
 
     const em = this.vrm.expressionManager
