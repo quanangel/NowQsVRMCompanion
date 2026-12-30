@@ -542,6 +542,7 @@ export default {
     hideHelp: 'Hide help',
     showHelp: 'Show help',
     resize: 'Drag to resize',
+    minimize: 'Minimize',
   },
   agent: {
     head: 'You are "{name}", a 3D virtual companion living on the user\'s desktop. {personality}',

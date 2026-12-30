@@ -542,6 +542,7 @@ export default {
     hideHelp: '隐藏说明',
     showHelp: '显示说明',
     resize: '拖拽调整大小',
+    minimize: '最小化',
   },
   agent: {
     head: '你是「{name}」，一只住在用户桌面上的 3D 虚拟伙伴。{personality}',

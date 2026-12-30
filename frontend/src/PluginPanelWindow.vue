@@ -25,6 +25,11 @@ const pinOn = ref(false)
 // 说明开关按钮（置顶旁「?」）：插件 UI 经 help 消息声明可见/状态，点击经 help-toggle 下发
 const helpVisible = ref(false)
 const helpOn = ref(false)
+// 标题栏自定义动作（插件经 titlebar 消息声明，如视频工厂的「设置」）：点击经 titlebar-action 回传插件
+type TitlebarAction = { id: string; icon: string; title: string }
+const titlebarActions = ref<TitlebarAction[]>([])
+// 标题栏最小化按钮（插件经 titlebar 消息声明 minimize=true 时显示）
+const minimizeVisible = ref(false)
 // 窗口可见度（插件 UI 滑杆下发）：窗口背景透明，根节点 CSS opacity 即整窗透显程度
 const opacity = ref(1)
 // 主题（设置→通用）：light 白底玻璃 / dark 深色；宿主与插件 UI 同步跟随
@@ -57,6 +62,14 @@ let titleFromPlugin = false
 function closeSelf() {
   if (page) void WindowService.ClosePluginPage(pluginId, page, kind, itemId)
   else void WindowService.HidePluginPanel(pluginId)
+}
+
+function triggerTitlebarAction(a: TitlebarAction) {
+  post({ vrc: true, type: 'titlebar-action', id: a.id })
+}
+
+function minimizeSelf() {
+  void Window.Minimise()
 }
 
 // 右下拖角调整窗口大小：pointermove 实时 SetSize，pointerup 经 size-save 交插件持久化
@@ -142,6 +155,8 @@ async function reloadPlugin() {
   pinOn.value = false
   helpVisible.value = false
   helpOn.value = false
+  titlebarActions.value = []
+  minimizeVisible.value = false
   opacity.value = 1
   html.value = ''
   frameKey.value++
@@ -203,6 +218,17 @@ async function onMessage(e: MessageEvent) {
       pinVisible.value = true
       pinOn.value = !!d.on
       break
+    case 'titlebar': {
+      const list = Array.isArray(d.actions) ? (d.actions as Array<Record<string, unknown>>) : []
+      titlebarActions.value = list
+        .filter((a) => a && typeof a.id === 'string' && a.id)
+        .map((a) => ({ id: String(a.id), icon: String(a.icon ?? ''), title: String(a.title ?? a.id) }))
+        .slice(0, 4)
+      minimizeVisible.value = d.minimize === true
+      // 告知插件标题栏已接管按钮（插件据此隐藏面板内自带的设置/最小化/置顶按钮）
+      post({ vrc: true, type: 'titlebar-ack' })
+      break
+    }
     case 'help':
       helpVisible.value = d.visible !== false
       helpOn.value = !!d.on
@@ -290,6 +316,14 @@ onBeforeUnmount(() => {
     <div v-if="chrome" class="plugin-titlebar">
       <span class="plugin-title">{{ title }}</span>
       <button
+        v-for="a in titlebarActions"
+        :key="'act-' + a.id"
+        class="icon-btn"
+        :aria-label="a.title"
+        :title="a.title"
+        @click="triggerTitlebarAction(a)"
+      ><svg v-if="a.icon === 'settings'" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg><svg v-else width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg></button>
+      <button
         v-if="pinVisible"
         class="icon-btn pin-btn"
         :class="{ on: pinOn }"
@@ -305,6 +339,13 @@ onBeforeUnmount(() => {
         :title="helpOn ? t('pp.hideHelp') : t('pp.showHelp')"
         @click="post({ vrc: true, type: 'help-toggle' })"
       ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><path d="M9.3 9a2.8 2.8 0 0 1 5.4 1c0 1.8-2.7 2.2-2.7 3.5" /><path d="M12 17h.01" /></svg></button>
+      <button
+        v-if="minimizeVisible"
+        class="icon-btn"
+        :aria-label="t('pp.minimize')"
+        :title="t('pp.minimize')"
+        @click="minimizeSelf"
+      ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14" /></svg></button>
       <button class="icon-btn" :title="t('common.close')" @click="closeSelf">×</button>
     </div>
     <iframe
