@@ -57,6 +57,66 @@ async function refreshMeta() {
   }
 }
 
+// 插件更新后按新清单重建配置表单：保留仍然存在字段的未保存输入，
+// 新增字段填默认值，已移除字段丢弃。
+async function reloadConfig() {
+  const prevValues = { ...values }
+  const prevActions = { ...actionValues }
+  try {
+    const list = (await PluginService.ListPlugins()) ?? []
+    const p = list.find((x) => x.id === pluginId) ?? null
+    if (!p) {
+      plugin.value = null
+      error.value = t('plugins.ps.notFound')
+      return
+    }
+    plugin.value = p
+    error.value = ''
+    const keys = new Set((p.configFields ?? []).map((f) => f.key))
+    for (const k of Object.keys(values)) {
+      if (!keys.has(k)) delete values[k]
+    }
+    for (const f of p.configFields ?? []) {
+      if (Object.prototype.hasOwnProperty.call(prevValues, f.key)) {
+        values[f.key] = prevValues[f.key]
+      } else {
+        const current = p.config?.[f.key] ?? ''
+        values[f.key] = f.secret && current === 'encrypted' ? '' : current
+      }
+    }
+    const actionIds = new Set((p.shortcutActions ?? []).map((a) => a.id))
+    for (const k of Object.keys(actionValues)) {
+      if (!actionIds.has(k)) delete actionValues[k]
+    }
+    for (const a of p.shortcutActions ?? []) {
+      if (Object.prototype.hasOwnProperty.call(prevActions, a.id)) {
+        actionValues[a.id] = prevActions[a.id]
+      } else {
+        actionValues[a.id] = a.accelerator ?? ''
+      }
+    }
+  } catch (e) {
+    error.value = t('plugins.readFailed', { err: e })
+  }
+}
+
+type PluginChange = { id?: string; action?: string; version?: string }
+
+function onPluginsChanged(ev: unknown) {
+  const d = (((ev as { data?: PluginChange } | null)?.data) ?? {}) as PluginChange
+  if (d.id && d.id !== pluginId) return
+  if (d.action === 'uninstalled' && d.id === pluginId) {
+    plugin.value = null
+    void WindowService.HidePluginSettings(pluginId)
+    return
+  }
+  if (d.action === 'updated' || d.action === 'installed') {
+    void reloadConfig()
+    return
+  }
+  void refreshMeta()
+}
+
 async function toggleEnabled() {
   if (!plugin.value) return
   const target = plugin.value.enabled
@@ -113,7 +173,7 @@ function close() {
 
 onMounted(() => {
   void load()
-  unsubs.push(Events.On('plugins:changed', () => void refreshMeta()))
+  unsubs.push(Events.On('plugins:changed', onPluginsChanged))
   unsubs.push(Events.On('config:changed', () => void refreshMeta()))
 })
 

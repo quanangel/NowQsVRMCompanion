@@ -432,6 +432,8 @@ export default {
     tabMarket: '插件市场',
     tabInstalled: '已安装',
     confirmUninstall: '确定卸载插件「{name}」？将删除插件程序文件；插件配置与 plugin-data 用户数据会保留。',
+    confirmUninstallRunning: '插件「{name}」正在运行，卸载会立即停止它并中断正在执行的任务（如转码、录屏）。确定继续？插件配置与 plugin-data 用户数据会保留。',
+    confirmUpdateRunning: '插件「{name}」正在运行，更新会重启它并中断正在执行的任务（如转码、录屏），已打开的面板会自动重载并丢失未提交状态。确定继续？',
     market: {
       officialName: '官方插件市场',
       searchPlaceholder: '搜索插件名称、ID、描述或标签…',

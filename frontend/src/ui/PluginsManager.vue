@@ -230,7 +230,8 @@ async function installMarket(p: MarketPlugin) {
   marketError.value = ''
   try {
     const res = await PluginService.InstallFromMarket(p.sourceId, p.id)
-    await Promise.all([loadPlugins(true), loadMarket(false)])
+    // 后端已按目标插件增量重载并广播 plugins:changed；这里只重取列表，不再调 Reload() 停掉全部插件
+    await Promise.all([loadPlugins(), loadMarket(false)])
     flash(t('plugins.market.installedToast', { name: p.name || p.id, version: res.version }))
   } catch (e) {
     marketError.value = t('plugins.market.actionFailed', { err: e })
@@ -241,11 +242,13 @@ async function installMarket(p: MarketPlugin) {
 
 async function updateMarket(p: MarketPlugin) {
   if (marketBusyId.value) return
+  const inst = plugins.value.find((x) => x.id === p.id)
+  if (inst?.running && !window.confirm(t('plugins.confirmUpdateRunning', { name: p.name || p.id }))) return
   marketBusyId.value = marketKey(p)
   marketError.value = ''
   try {
     const res = await PluginService.UpdatePlugin(p.sourceId, p.id)
-    await Promise.all([loadPlugins(true), loadMarket(false)])
+    await Promise.all([loadPlugins(), loadMarket(false)])
     flash(t('plugins.market.updatedToast', { name: p.name || p.id, version: res.version }))
   } catch (e) {
     marketError.value = t('plugins.market.actionFailed', { err: e })
@@ -256,7 +259,8 @@ async function updateMarket(p: MarketPlugin) {
 
 async function uninstallPlugin(p: PluginInfo) {
   if (busy.value || marketBusyId.value) return
-  if (!window.confirm(t('plugins.confirmUninstall', { name: p.name || p.id }))) return
+  const confirmKey = p.running ? 'plugins.confirmUninstallRunning' : 'plugins.confirmUninstall'
+  if (!window.confirm(t(confirmKey, { name: p.name || p.id }))) return
   busy.value = true
   pluginError.value = ''
   try {
@@ -326,7 +330,7 @@ async function installPluginZip(e: Event) {
       bin += String.fromCharCode(...buf.subarray(i, i + step))
     }
     const id = await PluginService.InstallZipBase64(file.name, btoa(bin))
-    await loadPlugins(true)
+    await loadPlugins()
     await loadMarket(false)
     flash(t('plugins.installed', { id }))
   } catch (err) {

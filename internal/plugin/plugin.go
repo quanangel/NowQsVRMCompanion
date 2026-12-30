@@ -45,6 +45,7 @@ type PluginInfo struct {
 	Version         string                   `json:"version"`
 	Description     string                   `json:"description"`
 	Enabled         bool                     `json:"enabled"`
+	Running         bool                     `json:"running"`
 	ShowInToolbar   bool                     `json:"showInToolbar"`
 	Shortcut        string                   `json:"shortcut"`
 	ShortcutActions []PluginShortcutAction   `json:"shortcutActions"`
@@ -54,6 +55,14 @@ type PluginInfo struct {
 	ConfigFields    []PluginConfigFieldEntry `json:"configFields"`
 	Config          map[string]string        `json:"config"`
 	Error           string                   `json:"error"`
+}
+
+// PluginChangeEvent 是 plugins:changed 事件的载荷：区分安装/更新/卸载目标插件，
+// 供插件窗口与前端按需刷新。字段为空表示语言刷新或手动重载等全量刷新。
+type PluginChangeEvent struct {
+	ID      string `json:"id,omitempty"`
+	Action  string `json:"action,omitempty"` // installed / updated / uninstalled
+	Version string `json:"version,omitempty"`
 }
 
 // PluginCommandEntry 供命令面板/Agent 使用的扁平化命令。
@@ -450,7 +459,8 @@ type PluginService struct {
 	save func()
 	dir  string
 
-	shortcuts *shortcut.ShortcutService
+	shortcuts ShortcutRefresher
+	winHooks  PluginWindowHooks
 
 	mu      sync.Mutex
 	plugins map[string]*loadedPlugin
@@ -479,7 +489,16 @@ func NewPluginService(cfg *settings.Config, save func(), dir string) *PluginServ
 func Attach(s *PluginService, app *application.App, win *window.WindowService, shortcuts *shortcut.ShortcutService) {
 	s.app = app
 	s.win = win
-	s.shortcuts = shortcuts
+	if win != nil {
+		s.winHooks = win
+	} else {
+		s.winHooks = nil
+	}
+	if shortcuts != nil {
+		s.shortcuts = shortcuts
+	} else {
+		s.shortcuts = nil
+	}
 }
 
 // discover 扫描插件目录（锁内调用）。
@@ -493,11 +512,13 @@ func (s *PluginService) discoverLocked() {
 	// 停止已有运行时
 	for _, pl := range s.plugins {
 		if pl.rt != nil {
-			pl.rt.stop()
+			_ = pl.rt.stopChecked()
 		}
 	}
 	s.plugins = map[string]*loadedPlugin{}
 	s.order = nil
+	// 清理上次安装/更新/卸载中断遗留的 .install/.old 临时目录（.old 在目标缺失时先恢复）。
+	s.sweepPluginTempDirs()
 
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
@@ -513,133 +534,141 @@ func (s *PluginService) discoverLocked() {
 			continue
 		}
 		pluginDir := filepath.Join(s.dir, entry.Name())
-		data, err := os.ReadFile(filepath.Join(pluginDir, "manifest.json"))
-		if err != nil {
-			continue
+		if pl := s.loadPluginDirLocked(entry.Name(), pluginDir, seenCommands); pl != nil {
+			s.plugins[pl.info.ID] = pl
+			s.order = append(s.order, pl.info.ID)
 		}
-		var m pluginManifest
-		if err := json.Unmarshal(data, &m); err != nil {
-			log.Printf("[plugin] %s manifest parse failed: %v", entry.Name(), err)
-			continue
-		}
-		var errKey string
-		var errArgs []any
-		info := PluginInfo{
-			ID:            m.ID,
-			Version:       m.Version,
-			Enabled:       !s.cfg.Plugins.IsDisabled(m.ID),
-			ShowInToolbar: s.cfg.Plugins.ShowInToolbar(m.ID),
-			Shortcut:      s.cfg.Plugins.Shortcut(m.ID),
-		}
-		if info.ID == "" || m.Entry.Command == "" || m.APIVersion == "" || m.APIVersion != "1" {
-			errKey = "plugin.errManifest"
-			if info.ID == "" {
-				info.ID = entry.Name()
-			}
-		}
-		if errKey == "" && !platformSupported(m.Platforms, runtime.GOOS) {
-			errKey, errArgs = "plugin.errPlatform", []any{strings.Join(m.Platforms, "/")}
-		}
-		for _, cmd := range m.Contributes.Commands {
-			if other, ok := seenCommands[cmd.Name]; ok {
-				errKey, errArgs = "plugin.errCmdConflict", []any{cmd.Name, other}
-				break
-			}
-			seenCommands[cmd.Name] = info.ID
-		}
+	}
+	sort.Strings(s.order)
+}
 
-		if m.Contributes.UI.Panel != nil {
-			p := m.Contributes.UI.Panel
-			entry := strings.TrimSpace(p.Entry)
-			if entry == "" {
-				entry = "ui/index.html"
-			}
-			w, h := p.Width, p.Height
-			if w < 260 {
-				w = 420
-			}
-			if h < 260 {
-				h = 520
-			}
-			info.Panel = &PluginPanelInfo{
-				PluginID: info.ID,
-				Entry:    entry,
-				Width:    w,
-				Height:   h,
-			}
+// loadPluginDirLocked 读取单个插件目录并构建登记对象（不修改 s.plugins/s.order）。
+// seenCommands 跨插件累计命令归属用于冲突检测；返回 nil 表示目录不是有效插件。
+func (s *PluginService) loadPluginDirLocked(dirName, pluginDir string, seenCommands map[string]string) *loadedPlugin {
+	data, err := os.ReadFile(filepath.Join(pluginDir, "manifest.json"))
+	if err != nil {
+		return nil
+	}
+	var m pluginManifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		log.Printf("[plugin] %s manifest parse failed: %v", dirName, err)
+		return nil
+	}
+	var errKey string
+	var errArgs []any
+	info := PluginInfo{
+		ID:            m.ID,
+		Version:       m.Version,
+		Enabled:       !s.cfg.Plugins.IsDisabled(m.ID),
+		ShowInToolbar: s.cfg.Plugins.ShowInToolbar(m.ID),
+		Shortcut:      s.cfg.Plugins.Shortcut(m.ID),
+	}
+	if info.ID == "" || m.Entry.Command == "" || m.APIVersion == "" || m.APIVersion != "1" {
+		errKey = "plugin.errManifest"
+		if info.ID == "" {
+			info.ID = dirName
 		}
+	}
+	if errKey == "" && !platformSupported(m.Platforms, runtime.GOOS) {
+		errKey, errArgs = "plugin.errPlatform", []any{strings.Join(m.Platforms, "/")}
+	}
+	for _, cmd := range m.Contributes.Commands {
+		if other, ok := seenCommands[cmd.Name]; ok {
+			errKey, errArgs = "plugin.errCmdConflict", []any{cmd.Name, other}
+			break
+		}
+		seenCommands[cmd.Name] = info.ID
+	}
 
-		seenActions := map[string]bool{}
-		for _, sc := range m.Contributes.Shortcuts {
-			if strings.TrimSpace(sc.ID) == "" || strings.TrimSpace(sc.Name.Base()) == "" {
-				errKey = "plugin.errShortcutDecl"
-				break
-			}
-			if seenActions[sc.ID] {
-				errKey, errArgs = "plugin.errShortcutDup", []any{sc.ID}
-				break
-			}
-			seenActions[sc.ID] = true
-			if sc.Panel && info.Panel == nil {
-				errKey, errArgs = "plugin.errShortcutNoPanel", []any{sc.ID}
-				break
-			}
-			if cmd := strings.TrimSpace(sc.Command); cmd != "" {
-				found := false
-				for _, c := range m.Contributes.Commands {
-					if c.Name == cmd {
-						found = true
-						break
-					}
-				}
-				if !found {
-					errKey, errArgs = "plugin.errShortcutUnknownCmd", []any{sc.ID, cmd}
+	if m.Contributes.UI.Panel != nil {
+		p := m.Contributes.UI.Panel
+		entry := strings.TrimSpace(p.Entry)
+		if entry == "" {
+			entry = "ui/index.html"
+		}
+		w, h := p.Width, p.Height
+		if w < 260 {
+			w = 420
+		}
+		if h < 260 {
+			h = 520
+		}
+		info.Panel = &PluginPanelInfo{
+			PluginID: info.ID,
+			Entry:    entry,
+			Width:    w,
+			Height:   h,
+		}
+	}
+
+	seenActions := map[string]bool{}
+	for _, sc := range m.Contributes.Shortcuts {
+		if strings.TrimSpace(sc.ID) == "" || strings.TrimSpace(sc.Name.Base()) == "" {
+			errKey = "plugin.errShortcutDecl"
+			break
+		}
+		if seenActions[sc.ID] {
+			errKey, errArgs = "plugin.errShortcutDup", []any{sc.ID}
+			break
+		}
+		seenActions[sc.ID] = true
+		if sc.Panel && info.Panel == nil {
+			errKey, errArgs = "plugin.errShortcutNoPanel", []any{sc.ID}
+			break
+		}
+		if cmd := strings.TrimSpace(sc.Command); cmd != "" {
+			found := false
+			for _, c := range m.Contributes.Commands {
+				if c.Name == cmd {
+					found = true
 					break
 				}
 			}
-			accel := sc.Default
-			if v, ok := s.cfg.Plugins.ActionShortcut(m.ID, sc.ID); ok {
-				accel = v
+			if !found {
+				errKey, errArgs = "plugin.errShortcutUnknownCmd", []any{sc.ID, cmd}
+				break
 			}
-			info.ShortcutActions = append(info.ShortcutActions, PluginShortcutAction{
-				ID: sc.ID, Accelerator: accel, Default: sc.Default,
-			})
 		}
-
-		saved := s.cfg.Plugins.Values(info.ID)
-		keys := make([]string, 0, len(m.Config))
-		for k := range m.Config {
-			keys = append(keys, k)
+		accel := sc.Default
+		if v, ok := s.cfg.Plugins.ActionShortcut(m.ID, sc.ID); ok {
+			accel = v
 		}
-		sort.Strings(keys)
-		info.Config = map[string]string{}
-		for _, k := range keys {
-			f := m.Config[k]
-			info.ConfigFields = append(info.ConfigFields, PluginConfigFieldEntry{
-				Key:     k,
-				Type:    f.Type,
-				Default: f.Default,
-				Secret:  f.Secret,
-				Options: f.Options,
-			})
-			v := ""
-			if saved != nil {
-				v = saved[k]
-			}
-			if v == "" {
-				v = f.Default
-			}
-			if f.Secret && v != "" {
-				v = "encrypted"
-			}
-			info.Config[k] = v
-		}
-
-		fillDisplay(&info, &m, i18n.Lang())
-		s.plugins[info.ID] = &loadedPlugin{info: info, manifest: &m, dir: pluginDir, errKey: errKey, errArgs: errArgs}
-		s.order = append(s.order, info.ID)
+		info.ShortcutActions = append(info.ShortcutActions, PluginShortcutAction{
+			ID: sc.ID, Accelerator: accel, Default: sc.Default,
+		})
 	}
-	sort.Strings(s.order)
+
+	saved := s.cfg.Plugins.Values(info.ID)
+	keys := make([]string, 0, len(m.Config))
+	for k := range m.Config {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	info.Config = map[string]string{}
+	for _, k := range keys {
+		f := m.Config[k]
+		info.ConfigFields = append(info.ConfigFields, PluginConfigFieldEntry{
+			Key:     k,
+			Type:    f.Type,
+			Default: f.Default,
+			Secret:  f.Secret,
+			Options: f.Options,
+		})
+		v := ""
+		if saved != nil {
+			v = saved[k]
+		}
+		if v == "" {
+			v = f.Default
+		}
+		if f.Secret && v != "" {
+			v = "encrypted"
+		}
+		info.Config[k] = v
+	}
+
+	fillDisplay(&info, &m, i18n.Lang())
+	return &loadedPlugin{info: info, manifest: &m, dir: pluginDir, errKey: errKey, errArgs: errArgs}
 }
 
 // ListPlugins 返回插件列表（含启用状态与错误信息）。
@@ -652,6 +681,7 @@ func (s *PluginService) ListPlugins() []PluginInfo {
 		info := pl.info
 		info.Error = pl.errText()
 		info.Enabled = !s.cfg.Plugins.IsDisabled(id) && !pl.hasError()
+		info.Running = pl.rt != nil && pl.rt.isAlive()
 		info.ShowInToolbar = s.cfg.Plugins.ShowInToolbar(id)
 		info.Shortcut = s.cfg.Plugins.Shortcut(id)
 		info.ShortcutActions = append(info.ShortcutActions[:0:0], info.ShortcutActions...) // 克隆 backing 数组：Wails 在锁外 marshal，免与并发写共享数组竞态
@@ -1500,8 +1530,13 @@ func (s *PluginService) ensureRunning(pl *loadedPlugin) error {
 }
 
 func (s *PluginService) emitChanged() {
+	s.emitPluginChanged(PluginChangeEvent{})
+}
+
+// emitPluginChanged 发送插件变更事件；空载荷表示全量刷新（语言切换/手动重载）。
+func (s *PluginService) emitPluginChanged(ev PluginChangeEvent) {
 	if s.app != nil {
-		s.app.Event.Emit("plugins:changed", struct{}{})
+		s.app.Event.Emit("plugins:changed", ev)
 	}
 }
 
@@ -1619,7 +1654,7 @@ func (r *pluginRuntime) ensure() error {
 	}
 	// 旧进程已判死但未收尸（readLoop 只标 alive=false，不 Kill/Wait/关句柄）：先停旧收尸，
 	// 免崩溃重启循环泄漏 job/进程/管道句柄；ErrTooLong 误判时旧进程仍活，同样强杀收尸。
-	r.stopLocked()
+	_ = r.stopLocked()
 	r.stderr.Reset()
 	r.gen++
 	myGen := r.gen
@@ -1685,7 +1720,7 @@ func (r *pluginRuntime) ensure() error {
 		"config":      r.config,
 		"language":    i18n.Lang(),
 	}, 5*time.Second); err != nil {
-		r.stopLocked()
+		_ = r.stopLocked()
 		detail := strings.TrimSpace(r.stderr.String())
 		if runes := []rune(detail); len(runes) > 400 {
 			detail = string(runes[:400])
@@ -1812,9 +1847,14 @@ func (r *pluginRuntime) callLocked(method string, params any, timeout time.Durat
 }
 
 func (r *pluginRuntime) stop() {
+	_ = r.stopChecked()
+}
+
+// stopChecked 停止插件进程并等待其退出；超时返回错误（更新/卸载据此中止文件替换）。
+func (r *pluginRuntime) stopChecked() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.stopLocked()
+	return r.stopLocked()
 }
 
 func (r *pluginRuntime) isAlive() bool {
@@ -1823,13 +1863,33 @@ func (r *pluginRuntime) isAlive() bool {
 	return r.alive
 }
 
-func (r *pluginRuntime) stopLocked() {
+// waitRuntimeExit 等待进程退出，返回是否在超时前退出（测试可替换以模拟超时）。
+var waitRuntimeExit = func(done <-chan struct{}, timeout time.Duration) bool {
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
+}
+
+func (r *pluginRuntime) stopLocked() error {
 	if !r.alive && r.cmd == nil {
-		return
+		return nil
 	}
 	r.alive = false
 	if r.stdin != nil {
 		_ = r.stdin.Close()
+	}
+	var done chan struct{}
+	if r.cmd != nil {
+		done = make(chan struct{})
+		go func(c *exec.Cmd) {
+			_ = c.Wait()
+			close(done)
+		}(r.cmd)
+		// 关闭 stdin 后给插件短暂优雅退出机会（刷新状态、释放文件句柄）。
+		_ = waitRuntimeExit(done, 200*time.Millisecond)
 	}
 	if r.job.empty() {
 		if r.cmd != nil && r.cmd.Process != nil {
@@ -1838,15 +1898,10 @@ func (r *pluginRuntime) stopLocked() {
 	} else {
 		r.job.close() // KILL_ON_JOB_CLOSE：连同子进程一起结束
 	}
-	if r.cmd != nil {
-		done := make(chan struct{})
-		go func(c *exec.Cmd) {
-			_ = c.Wait()
-			close(done)
-		}(r.cmd)
-		select {
-		case <-done:
-		case <-time.After(3 * time.Second):
+	var stopErr error
+	if done != nil {
+		if !waitRuntimeExit(done, 3*time.Second) {
+			stopErr = i18n.E("err.pluginStopTimeout", r.manifest.ID)
 		}
 	}
 	r.cmd = nil
@@ -1859,4 +1914,5 @@ func (r *pluginRuntime) stopLocked() {
 		}
 	}
 	r.pending = nil
+	return stopErr
 }

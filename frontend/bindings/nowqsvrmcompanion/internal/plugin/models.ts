@@ -132,6 +132,7 @@ export interface PluginInfo {
     "version": string;
     "description": string;
     "enabled": boolean;
+    "running": boolean;
     "showInToolbar": boolean;
     "shortcut": string;
     "shortcutActions": PluginShortcutAction[] | null;

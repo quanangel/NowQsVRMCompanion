@@ -1341,6 +1341,126 @@ func (s *WindowService) HidePluginSettings(id string) {
 	})
 }
 
+// closePluginPages 关闭并销毁某插件的全部子页面窗口（更新/卸载时旧版编辑状态不可复用）。
+func (s *WindowService) closePluginPages(pluginID string) {
+	prefix := pluginID + "|"
+	type pageWin struct {
+		key string
+		win *application.WebviewWindow
+	}
+	var list []pageWin
+	s.mu.Lock()
+	for key, w := range s.pluginPages {
+		if strings.HasPrefix(key, prefix) {
+			list = append(list, pageWin{key, w})
+			delete(s.pluginPages, key)
+			delete(s.pluginPageDefault, key)
+		}
+	}
+	s.mu.Unlock()
+	for _, pw := range list {
+		s.stopGeometryTimer("plugin-page:" + pw.key)
+		if pw.win != nil {
+			pw.win.Close()
+			pw.win.Hide()
+		}
+		key := pw.key
+		s.persistState(func(cfg *settings.Config) {
+			if st, ok := cfg.Windows.PluginPages[key]; ok {
+				st.Open = false
+				cfg.Windows.PluginPages[key] = st
+			}
+		})
+		s.emitPanel("plugin:"+key, false)
+	}
+}
+
+// NotifyPluginUpdated 插件安装/更新后联动已打开的插件窗口（由 plugin 包经接口调用，不持 plugin 锁）：
+// 子页面窗口（可能携带旧版编辑状态）全部关闭销毁；面板与设置窗保留，由前端收到
+// plugins:changed 载荷后自行重载内容；新版本不再声明面板时关闭面板窗口；标题按新清单刷新。
+func (s *WindowService) NotifyPluginUpdated(id, title string, hasPanel bool) {
+	if id == "" {
+		return
+	}
+	s.closePluginPages(id)
+	s.mu.Lock()
+	panelWin := s.pluginPanels[id]
+	settingsWin := s.pluginSettings[id]
+	if title != "" {
+		if s.pluginSettingsBase == nil {
+			s.pluginSettingsBase = map[string]string{}
+		}
+		s.pluginSettingsBase[id] = title
+	}
+	if !hasPanel && panelWin != nil {
+		delete(s.pluginPanels, id)
+	}
+	s.mu.Unlock()
+	if !hasPanel && panelWin != nil {
+		s.stopGeometryTimer("plugin-panel:" + id)
+		panelWin.Close()
+		panelWin.Hide()
+		s.emitPanel("plugin:"+id, false)
+	}
+	if settingsWin != nil && title != "" {
+		settingsWin.SetTitle(i18n.T("win.pluginSettings", title))
+	}
+	s.persistState(func(cfg *settings.Config) {
+		if st, ok := cfg.Windows.PluginPanels[id]; ok {
+			if title != "" {
+				st.Title = title
+			}
+			if !hasPanel {
+				st.Open = false
+			}
+			cfg.Windows.PluginPanels[id] = st
+		}
+		if st, ok := cfg.Windows.PluginSettings[id]; ok {
+			if title != "" {
+				st.Title = title
+			}
+			cfg.Windows.PluginSettings[id] = st
+		}
+	})
+}
+
+// NotifyPluginRemoved 插件卸载后销毁其面板、全部子页面与设置窗口，并持久化 Open=false
+// （保留几何位置便于重装后回到原处）。
+func (s *WindowService) NotifyPluginRemoved(id string) {
+	if id == "" {
+		return
+	}
+	s.closePluginPages(id)
+	s.mu.Lock()
+	panelWin := s.pluginPanels[id]
+	delete(s.pluginPanels, id)
+	settingsWin := s.pluginSettings[id]
+	delete(s.pluginSettings, id)
+	delete(s.pluginSettingsBase, id)
+	s.mu.Unlock()
+	if panelWin != nil {
+		s.stopGeometryTimer("plugin-panel:" + id)
+		panelWin.Close()
+		panelWin.Hide()
+		s.emitPanel("plugin:"+id, false)
+	}
+	if settingsWin != nil {
+		s.stopGeometryTimer("plugin-settings:" + id)
+		settingsWin.Close()
+		settingsWin.Hide()
+	}
+	s.persistState(func(cfg *settings.Config) {
+		if st, ok := cfg.Windows.PluginPanels[id]; ok {
+			st.Open = false
+			cfg.Windows.PluginPanels[id] = st
+		}
+		if st, ok := cfg.Windows.PluginSettings[id]; ok {
+			st.Open = false
+			cfg.Windows.PluginSettings[id] = st
+		}
+	})
+}
+
 // ShowPalette 打开命令面板（鼠标所在屏幕居中）。
 func (s *WindowService) ShowPalette() {
 	w := s.ensureWindow("palette")

@@ -61,12 +61,19 @@ async function runPlugin(item: PluginToolbarItem) {
   }
 }
 
+// 窗口重新获焦时兜底对账：事件在后台窗口偶发漏收时也能恢复插件按钮
+function refreshPluginButtons() {
+  void loadPluginButtons()
+}
+
 onMounted(() => {
   void loadPluginButtons()
+  window.addEventListener('focus', refreshPluginButtons)
   unsubs.push(Events.On('plugins:changed', () => void loadPluginButtons()))
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('focus', refreshPluginButtons)
   for (const off of unsubs) off()
 })
 </script>

@@ -68,34 +68,46 @@ func (s *PluginService) InstallZipBase64(fileName string, b64 string) (string, e
 		base = ""
 	}
 
-	s.mu.Lock()
-	if old, ok := s.plugins[m.ID]; ok && old.rt != nil {
-		old.rt.stop()
-	}
-	s.mu.Unlock()
+	// 与市场安装/更新/卸载串行，避免并发操作同一插件目录。
+	s.marketMu.Lock()
+	defer s.marketMu.Unlock()
 
-	target := filepath.Join(s.dir, m.ID)
-	// 先解压到临时目录再交换：解压失败（磁盘满/超限/IO 错误）不得毁掉已装版本、留下失效登记。
+	// 先解压到临时目录再原子交换：解压失败（磁盘满/超限/IO 错误）不得毁掉已装版本、留下失效登记。
 	// 临时目录以 "." 开头，discover 跳过，免安装中途被当作同 ID 插件扫到。
 	staging := filepath.Join(s.dir, "."+m.ID+".install")
-	_ = os.RemoveAll(staging)
-	if err := os.MkdirAll(staging, 0o755); err != nil {
-		return "", err
-	}
-	if err := zipx.Extract(zr, base, staging); err != nil {
-		_ = os.RemoveAll(staging)
-		return "", err
-	}
-	if err := os.RemoveAll(target); err != nil {
-		_ = os.RemoveAll(staging)
-		return "", err
-	}
-	if err := os.Rename(staging, target); err != nil {
-		_ = os.RemoveAll(staging)
+	if err := extractPluginStaging(func(dst string) error { return zipx.Extract(zr, base, dst) }, staging); err != nil {
 		return "", err
 	}
 
-	s.discover()
-	s.emitChanged()
+	// 停止旧运行时 → 交换目录 → 重读登记 全程持 s.mu：期间其他调用不会在旧目录上重新拉起进程。
+	s.mu.Lock()
+	_, hadOld := s.plugins[m.ID]
+	wasRunning, stopErr := s.stopPluginRuntimeLocked(m.ID)
+	if stopErr != nil {
+		s.mu.Unlock()
+		_ = fsRemoveAll(staging)
+		return "", stopErr
+	}
+	target := filepath.Join(s.dir, m.ID)
+	_, statErr := os.Stat(target)
+	dirExists := statErr == nil
+	if err := swapPluginDir(s.dir, m.ID, staging); err != nil {
+		s.mu.Unlock()
+		return "", err
+	}
+	pl := s.reloadPluginEntryLocked(m.ID)
+	s.mu.Unlock()
+	if pl == nil {
+		return "", i18n.E("plugin.errManifest")
+	}
+	action := "installed"
+	if hadOld || dirExists {
+		action = "updated"
+	}
+	s.emitPluginChanged(PluginChangeEvent{ID: m.ID, Action: action, Version: m.Version})
+	if s.shortcuts != nil {
+		s.shortcuts.ApplyShortcuts()
+	}
+	s.afterPluginChange(pl, wasRunning, action == "installed")
 	return m.ID, nil
 }

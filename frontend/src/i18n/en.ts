@@ -432,6 +432,8 @@ export default {
     tabMarket: 'Plugin Market',
     tabInstalled: 'Installed',
     confirmUninstall: 'Uninstall plugin "{name}"? Program files will be deleted; plugin config and plugin-data user data will be kept.',
+    confirmUninstallRunning: 'Plugin "{name}" is running. Uninstalling stops it immediately and interrupts active tasks (e.g. transcoding, recording). Continue? Plugin config and plugin-data user data will be kept.',
+    confirmUpdateRunning: 'Plugin "{name}" is running. Updating restarts it and interrupts active tasks (e.g. transcoding, recording); open panels reload automatically and lose uncommitted state. Continue?',
     market: {
       officialName: 'Official Plugin Market',
       searchPlaceholder: 'Search plugin name, ID, description or tags…',

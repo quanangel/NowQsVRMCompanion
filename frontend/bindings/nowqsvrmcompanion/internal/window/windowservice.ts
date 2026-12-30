@@ -100,6 +100,23 @@ export function IsClickThrough(): $CancellablePromise<boolean> {
 }
 
 /**
+ * NotifyPluginRemoved 插件卸载后销毁其面板、全部子页面与设置窗口，并持久化 Open=false
+ * （保留几何位置便于重装后回到原处）。
+ */
+export function NotifyPluginRemoved(id: string): $CancellablePromise<void> {
+    return $Call.ByID(490926320, id);
+}
+
+/**
+ * NotifyPluginUpdated 插件安装/更新后联动已打开的插件窗口（由 plugin 包经接口调用，不持 plugin 锁）：
+ * 子页面窗口（可能携带旧版编辑状态）全部关闭销毁；面板与设置窗保留，由前端收到
+ * plugins:changed 载荷后自行重载内容；新版本不再声明面板时关闭面板窗口；标题按新清单刷新。
+ */
+export function NotifyPluginUpdated(id: string, title: string, hasPanel: boolean): $CancellablePromise<void> {
+    return $Call.ByID(425246515, id, title, hasPanel);
+}
+
+/**
  * RefreshPluginSettingsTitle 语言切换时更新已打开插件设置窗的标题基底（插件名双语跟随）。
  * 窗口未创建过则不动（下次 ShowPluginSettings 会传入当前语言的名称）。
  */

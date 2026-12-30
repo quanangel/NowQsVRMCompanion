@@ -48,6 +48,8 @@ async function loadTheme() {
   }
 }
 const iframeEl = ref<HTMLIFrameElement | null>(null)
+// iframe 重建键：插件更新时递增，强制丢弃旧 srcdoc/JS 上下文并加载新版本页面
+const frameKey = ref(0)
 let plugin: PluginInfo | null = null
 // 主面板标题是否被插件经桥 title 消息接管（接管后宿主不重解析，插件语言切换时自行重发）
 let titleFromPlugin = false
@@ -125,6 +127,43 @@ async function refreshMeta() {
   if (!page && !titleFromPlugin && plugin) {
     title.value = plugin.panel?.title || plugin.name || t('pp.panel')
     void Window.SetTitle(title.value)
+  }
+}
+
+// 更新/重装本插件：重置标题栏接管状态并按新版本 HTML 重建 iframe（强制重载页面与脚本）。
+async function reloadPlugin() {
+  if (page) {
+    // 子页面由宿主在更新时关闭；若事件先到，这里兜底关闭自身
+    closeSelf()
+    return
+  }
+  titleFromPlugin = false
+  pinVisible.value = false
+  pinOn.value = false
+  helpVisible.value = false
+  helpOn.value = false
+  opacity.value = 1
+  html.value = ''
+  frameKey.value++
+  await init()
+}
+
+type PluginChange = { id?: string; action?: string; version?: string }
+
+function onPluginsChanged(ev: unknown) {
+  const d = (((ev as { data?: PluginChange } | null)?.data) ?? {}) as PluginChange
+  if (!d.id) {
+    // 语言切换/手动重载等全量刷新：只更新元数据，不重载 iframe（保留插件状态）
+    void refreshMeta()
+    return
+  }
+  if (d.id !== pluginId) return
+  if (d.action === 'uninstalled') {
+    closeSelf()
+    return
+  }
+  if (d.action === 'updated' || d.action === 'installed') {
+    void reloadPlugin()
   }
 }
 
@@ -235,7 +274,7 @@ onMounted(() => {
   WindowService.DebugLog('mounted page=' + page + ' chrome=' + chrome + ' plugin=' + pluginId)
   window.addEventListener('message', onMessage)
   unsubs.push(Events.On('config:changed', () => void loadTheme()))
-  unsubs.push(Events.On('plugins:changed', () => void refreshMeta()))
+  unsubs.push(Events.On('plugins:changed', onPluginsChanged))
   void loadTheme()
   void init()
 })
@@ -269,6 +308,7 @@ onBeforeUnmount(() => {
       <button class="icon-btn" :title="t('common.close')" @click="closeSelf">×</button>
     </div>
     <iframe
+      :key="frameKey"
       ref="iframeEl"
       class="plugin-frame"
       :srcdoc="html"

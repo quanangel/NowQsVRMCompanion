@@ -850,36 +850,42 @@ func (s *PluginService) installPluginZipBytes(raw []byte, entry marketIndexPlugi
 		return "", "", i18n.E("err.marketNoManifest")
 	}
 
-	s.mu.Lock()
-	if old, ok := s.plugins[m.ID]; ok && old.rt != nil {
-		old.rt.stop()
-	}
-	s.mu.Unlock()
-
-	target := filepath.Join(s.dir, m.ID)
+	// 解压到临时目录（锁外，不触碰现有插件目录）；随后持 s.mu 完成
+	// 停止旧运行时 → 交换目录 → 重读登记，期间其他调用不会在旧目录上重新拉起进程。
 	staging := filepath.Join(s.dir, "."+m.ID+".install")
-	_ = os.RemoveAll(staging)
-	if err := os.MkdirAll(staging, 0o755); err != nil {
-		return "", "", err
-	}
-	if err := zipx.Extract(zr, base, staging); err != nil {
-		_ = os.RemoveAll(staging)
-		return "", "", err
-	}
-	if err := os.RemoveAll(target); err != nil {
-		_ = os.RemoveAll(staging)
-		return "", "", err
-	}
-	if err := os.Rename(staging, target); err != nil {
-		_ = os.RemoveAll(staging)
+	if err := extractPluginStaging(func(dst string) error { return zipx.Extract(zr, base, dst) }, staging); err != nil {
 		return "", "", err
 	}
 
-	s.discover()
-	s.emitChanged()
+	s.mu.Lock()
+	_, hadOld := s.plugins[m.ID]
+	wasRunning, stopErr := s.stopPluginRuntimeLocked(m.ID)
+	if stopErr != nil {
+		s.mu.Unlock()
+		_ = fsRemoveAll(staging)
+		return "", "", stopErr
+	}
+	target := filepath.Join(s.dir, m.ID)
+	_, statErr := os.Stat(target)
+	dirExists := statErr == nil
+	if err := swapPluginDir(s.dir, m.ID, staging); err != nil {
+		s.mu.Unlock()
+		return "", "", err
+	}
+	pl := s.reloadPluginEntryLocked(m.ID)
+	s.mu.Unlock()
+	if pl == nil {
+		return "", "", i18n.E("plugin.errManifest")
+	}
+	action := "installed"
+	if hadOld || dirExists {
+		action = "updated"
+	}
+	s.emitPluginChanged(PluginChangeEvent{ID: m.ID, Action: action, Version: m.Version})
 	if s.shortcuts != nil {
 		s.shortcuts.ApplyShortcuts()
 	}
+	s.afterPluginChange(pl, wasRunning, action == "installed")
 	return m.ID, m.Version, nil
 }
 
@@ -948,6 +954,7 @@ func (s *PluginService) UninstallPlugin(id string) error {
 	s.marketMu.Lock()
 	defer s.marketMu.Unlock()
 
+	// 停止运行时 → 原子改名 全程持 s.mu：期间其他调用不会在待删目录上重新拉起进程。
 	s.mu.Lock()
 	pl, ok := s.plugins[id]
 	if !ok {
@@ -955,23 +962,35 @@ func (s *PluginService) UninstallPlugin(id string) error {
 		return i18n.E("err.pluginNotFound", id)
 	}
 	pluginDir := pl.dir
-	if pl.rt != nil {
-		pl.rt.stop()
+	if _, stopErr := s.stopPluginRuntimeLocked(id); stopErr != nil {
+		s.mu.Unlock()
+		return stopErr
 	}
-	s.mu.Unlock()
-
 	root := filepath.Clean(s.dir)
 	target := filepath.Clean(pluginDir)
 	if target == root || !strings.HasPrefix(target, root+string(os.PathSeparator)) {
+		s.mu.Unlock()
 		return i18n.E("err.pluginNotFound", id)
 	}
-	if err := os.RemoveAll(target); err != nil {
-		return err
+	// 先原子改名再删除：改名失败（句柄占用/权限）时旧插件保持原样并报错，不留半删目录。
+	trash := filepath.Join(s.dir, "."+id+".old")
+	_ = retryFS(func() error { return fsRemoveAll(trash) })
+	if err := retryFS(func() error { return fsRename(target, trash) }); err != nil {
+		s.mu.Unlock()
+		return i18n.E("err.pluginRemove", err)
 	}
-	s.discover()
-	s.emitChanged()
+	delete(s.plugins, id)
+	s.removeOrderLocked(id)
+	s.mu.Unlock()
+	if err := retryFS(func() error { return fsRemoveAll(trash) }); err != nil {
+		log.Printf("[plugin] cleanup removed dir failed id=%s: %v", id, err)
+	}
+	s.emitPluginChanged(PluginChangeEvent{ID: id, Action: "uninstalled"})
 	if s.shortcuts != nil {
 		s.shortcuts.ApplyShortcuts()
+	}
+	if s.winHooks != nil {
+		s.winHooks.NotifyPluginRemoved(id)
 	}
 	return nil
 }
