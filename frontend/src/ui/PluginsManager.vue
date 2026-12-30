@@ -411,73 +411,76 @@ onBeforeUnmount(() => {
     </div>
     <div v-if="marketError" class="hint market-warning">{{ marketError }}</div>
 
-    <div v-if="marketLoading" class="hint">{{ t('plugins.market.loading') }}</div>
-    <div v-else-if="filteredMarketPlugins.length === 0" class="hint">
-      {{ marketPlugins.length === 0 ? t('plugins.market.empty') : t('plugins.market.noMatch') }}
-    </div>
-    <div
-      v-for="p in filteredMarketPlugins"
-      :key="marketKey(p)"
-      class="plugin-card market-card"
-      :class="{ incompatible: !p.compatible }"
-    >
-      <div class="market-card-head">
-        <div class="market-card-title">
-          <span class="market-card-name">{{ p.name || p.id }}</span>
-          <span class="p-fb">v{{ p.version }}</span>
-          <span class="market-badge source">{{ p.sourceName }}</span>
-          <span v-if="p.installed" class="market-badge installed">{{ t('plugins.market.installed') }}</span>
-          <span v-if="p.compatible && p.updateAvailable" class="market-badge update">
-            {{ t('plugins.market.updateAvailable', { version: p.version }) }}
-          </span>
-          <span v-if="!p.compatible" class="market-badge danger">{{ t('plugins.market.incompatible') }}</span>
-        </div>
-        <div class="market-card-actions">
-          <button
-            v-if="p.compatible && p.updateAvailable"
-            class="mini-btn update-btn"
-            :disabled="!!marketBusyId"
-            @click="updateMarket(p)"
-          >
-            {{ marketBusyId === marketKey(p) ? t('plugins.market.updating') : t('plugins.market.update') }}
-          </button>
-          <button
-            v-else-if="p.compatible && !p.installed"
-            class="mini-btn primary"
-            :disabled="!!marketBusyId"
-            @click="installMarket(p)"
-          >
-            {{ marketBusyId === marketKey(p) ? t('plugins.market.installing') : t('plugins.market.install') }}
-          </button>
-          <button class="mini-btn" @click="expandedMarketId = expandedMarketId === marketKey(p) ? '' : marketKey(p)">
-            {{ expandedMarketId === marketKey(p) ? t('plugins.market.hideDetails') : t('plugins.market.details') }}
-          </button>
-        </div>
+    <!-- 仅列表区域滚动：搜索/筛选/操作按钮固定在顶部，标签页与底部状态栏不动 -->
+    <div class="plugins-scroll market-list">
+      <div v-if="marketLoading" class="hint">{{ t('plugins.market.loading') }}</div>
+      <div v-else-if="filteredMarketPlugins.length === 0" class="hint">
+        {{ marketPlugins.length === 0 ? t('plugins.market.empty') : t('plugins.market.noMatch') }}
       </div>
-      <div v-if="!p.compatible && p.incompatibleReason" class="hint market-warning">{{ p.incompatibleReason }}</div>
-      <div v-if="expandedMarketId === marketKey(p)" class="market-details">
-        <div v-if="p.description" class="market-card-desc">{{ p.description }}</div>
-        <div class="market-card-meta">
-          <span v-if="p.author">{{ t('plugins.market.author') }}: {{ p.author }}</span>
-          <span>{{ t('plugins.market.platforms') }}: {{ platformsLabel(p) }}</span>
-          <span v-if="(p.tags ?? []).length">{{ (p.tags ?? []).join(' · ') }}</span>
+      <div
+        v-for="p in filteredMarketPlugins"
+        :key="marketKey(p)"
+        class="plugin-card market-card"
+        :class="{ incompatible: !p.compatible }"
+      >
+        <div class="market-card-head">
+          <div class="market-card-title">
+            <span class="market-card-name">{{ p.name || p.id }}</span>
+            <span class="p-fb">v{{ p.version }}</span>
+            <span class="market-badge source">{{ p.sourceName }}</span>
+            <span v-if="p.installed" class="market-badge installed">{{ t('plugins.market.installed') }}</span>
+            <span v-if="p.compatible && p.updateAvailable" class="market-badge update">
+              {{ t('plugins.market.updateAvailable', { version: p.version }) }}
+            </span>
+            <span v-if="!p.compatible" class="market-badge danger">{{ t('plugins.market.incompatible') }}</span>
+          </div>
+          <div class="market-card-actions">
+            <button
+              v-if="p.compatible && p.updateAvailable"
+              class="mini-btn update-btn"
+              :disabled="!!marketBusyId"
+              @click="updateMarket(p)"
+            >
+              {{ marketBusyId === marketKey(p) ? t('plugins.market.updating') : t('plugins.market.update') }}
+            </button>
+            <button
+              v-else-if="p.compatible && !p.installed"
+              class="mini-btn primary"
+              :disabled="!!marketBusyId"
+              @click="installMarket(p)"
+            >
+              {{ marketBusyId === marketKey(p) ? t('plugins.market.installing') : t('plugins.market.install') }}
+            </button>
+            <button class="mini-btn" @click="expandedMarketId = expandedMarketId === marketKey(p) ? '' : marketKey(p)">
+              {{ expandedMarketId === marketKey(p) ? t('plugins.market.hideDetails') : t('plugins.market.details') }}
+            </button>
+          </div>
         </div>
-        <div v-if="p.changelog"><b>{{ t('plugins.market.changelog') }}</b>: {{ p.changelog }}</div>
-        <div v-if="(p.commands ?? []).length">
-          <b>{{ t('plugins.market.commands') }}</b>: {{ (p.commands ?? []).map((c) => '/' + c).join(' ') }}
-        </div>
-        <div v-if="(p.permissions ?? []).length">
-          <b>{{ t('plugins.market.permissions') }}</b>: {{ (p.permissions ?? []).join(', ') }}
-        </div>
-        <div class="hint">
-          ID: {{ p.id }} · {{ t('plugins.market.source') }}: {{ p.sourceName }}
-          <span v-if="p.minAppVersion"> · {{ t('plugins.market.minAppVersion', { version: p.minAppVersion }) }}</span>
+        <div v-if="!p.compatible && p.incompatibleReason" class="hint market-warning">{{ p.incompatibleReason }}</div>
+        <div v-if="expandedMarketId === marketKey(p)" class="market-details">
+          <div v-if="p.description" class="market-card-desc">{{ p.description }}</div>
+          <div class="market-card-meta">
+            <span v-if="p.author">{{ t('plugins.market.author') }}: {{ p.author }}</span>
+            <span>{{ t('plugins.market.platforms') }}: {{ platformsLabel(p) }}</span>
+            <span v-if="(p.tags ?? []).length">{{ (p.tags ?? []).join(' · ') }}</span>
+          </div>
+          <div v-if="p.changelog"><b>{{ t('plugins.market.changelog') }}</b>: {{ p.changelog }}</div>
+          <div v-if="(p.commands ?? []).length">
+            <b>{{ t('plugins.market.commands') }}</b>: {{ (p.commands ?? []).map((c) => '/' + c).join(' ') }}
+          </div>
+          <div v-if="(p.permissions ?? []).length">
+            <b>{{ t('plugins.market.permissions') }}</b>: {{ (p.permissions ?? []).join(', ') }}
+          </div>
+          <div class="hint">
+            ID: {{ p.id }} · {{ t('plugins.market.source') }}: {{ p.sourceName }}
+            <span v-if="p.minAppVersion"> · {{ t('plugins.market.minAppVersion', { version: p.minAppVersion }) }}</span>
+          </div>
         </div>
       </div>
     </div>
   </section>
 
-  <section v-else class="sec">
+  <section v-else class="sec installed-panel">
     <h3>{{ t('plugins.section') }}</h3>
     <div class="row">
       <label class="check">
@@ -494,51 +497,52 @@ onBeforeUnmount(() => {
         <input type="file" accept=".zip" style="display: none" :disabled="busy" @change="installPluginZip" />
       </label>
     </div>
-    <div v-if="plugins.length === 0" class="hint">{{ t('plugins.empty') }}</div>
-    <div v-for="p in plugins" :key="p.id" class="plugin-card">
-      <div class="provider-item" :class="{ on: p.enabled }">
-        <label class="check">
-          <input
-            type="checkbox"
-            :checked="p.enabled"
-            :disabled="busy || !!p.error"
-            @change="togglePlugin(p, ($event.target as HTMLInputElement).checked)"
-          />
-          {{ p.name }}
-          <span class="p-fb">v{{ p.version }}</span>
-        </label>
-        <span class="p-fb plugin-commands">{{ (p.commands ?? []).map((c) => '/' + c.name).join(' ') }}</span>
-        <button
-          v-if="updatesById[p.id]"
-          class="mini-btn update-btn"
-          :disabled="busy || !!marketBusyId"
-          @click="updateMarket(updatesById[p.id])"
-        >
-          {{
-            marketBusyId === marketKey(updatesById[p.id])
-              ? t('plugins.market.updating')
-              : t('plugins.market.update')
-          }}
-        </button>
-        <button v-if="p.panel" class="mini-btn" :disabled="busy" @click="togglePluginPanel(p)">{{ t('plugins.panel') }}</button>
-        <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="togglePluginSettings(p)">
-          {{ t('plugins.settings') }}
-        </button>
-        <button class="mini-btn danger" :disabled="busy || !!marketBusyId" @click="uninstallPlugin(p)">
-          {{ t('plugins.market.uninstall') }}
-        </button>
+    <div class="plugins-scroll installed-list">
+      <div v-if="plugins.length === 0" class="hint">{{ t('plugins.empty') }}</div>
+      <div v-for="p in plugins" :key="p.id" class="plugin-card">
+        <div class="provider-item" :class="{ on: p.enabled }">
+          <label class="check">
+            <input
+              type="checkbox"
+              :checked="p.enabled"
+              :disabled="busy || !!p.error"
+              @change="togglePlugin(p, ($event.target as HTMLInputElement).checked)"
+            />
+            {{ p.name }}
+            <span class="p-fb">v{{ p.version }}</span>
+          </label>
+          <span class="p-fb plugin-commands">{{ (p.commands ?? []).map((c) => '/' + c.name).join(' ') }}</span>
+          <button
+            v-if="updatesById[p.id]"
+            class="mini-btn update-btn"
+            :disabled="busy || !!marketBusyId"
+            @click="updateMarket(updatesById[p.id])"
+          >
+            {{
+              marketBusyId === marketKey(updatesById[p.id])
+                ? t('plugins.market.updating')
+                : t('plugins.market.update')
+            }}
+          </button>
+          <button v-if="p.panel" class="mini-btn" :disabled="busy" @click="togglePluginPanel(p)">{{ t('plugins.panel') }}</button>
+          <button class="mini-btn plugin-settings-btn" :disabled="busy" @click="togglePluginSettings(p)">
+            {{ t('plugins.settings') }}
+          </button>
+          <button class="mini-btn danger" :disabled="busy || !!marketBusyId" @click="uninstallPlugin(p)">
+            {{ t('plugins.market.uninstall') }}
+          </button>
+        </div>
+        <div v-if="updatesById[p.id]" class="hint">
+          {{ t('plugins.market.updateHint', { version: updatesById[p.id].version }) }}
+        </div>
       </div>
-      <div v-if="updatesById[p.id]" class="hint">
-        {{ t('plugins.market.updateHint', { version: updatesById[p.id].version }) }}
+      <div v-if="pluginError" class="hint market-warning">{{ pluginError }}</div>
+      <div v-for="p in plugins.filter((x) => x.error)" :key="p.id + '-err'" class="hint market-warning">
+        {{ t('common.itemError', { name: p.name || p.id, err: p.error }) }}
       </div>
-    </div>
-    <div v-if="pluginError" class="hint market-warning">{{ pluginError }}</div>
-    <div v-for="p in plugins.filter((x) => x.error)" :key="p.id + '-err'" class="hint market-warning">
-      {{ t('common.itemError', { name: p.name || p.id, err: p.error }) }}
     </div>
     <div class="hint">{{ t('plugins.footerHint') }}</div>
   </section>
-
   <Teleport to="body">
     <div v-if="sourcesOpen" class="modal-backdrop" @click.self="closeSources">
       <div class="modal sources-modal" role="dialog" aria-modal="true">

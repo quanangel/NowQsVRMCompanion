@@ -1,0 +1,7 @@
+{
+  "version": "0.113.1",
+  "notes": {
+    "zh": "- **插件管理窗口列表滚动修复**：插件市场与已安装页改为仅插件列表区域内部滚动，顶部标签页、搜索/筛选/操作按钮与底部状态栏保持固定，不再整个窗口一起滚动。",
+    "en": "- **Plugin manager scroll fix**: in both the Plugin Market and Installed tabs only the plugin list scrolls; the top tabs, search/filter/action buttons and the bottom status bar stay fixed instead of the whole window scrolling."
+  }
+}

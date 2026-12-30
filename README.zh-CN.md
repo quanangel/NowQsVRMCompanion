@@ -153,7 +153,7 @@ wails3 task darwin:package:universal   # universal .app（arm64 + amd64）
 
 ### 发布
 
-发布使用「Gitea 推送镜像 → GitHub」流程：在本地创建 `v*` 标签并推送到 Gitea（`git tag -a v0.113.0 -m "..." && git push origin v0.113.0`）。打标签前先添加 `release-notes/vX.Y.Z.json` 维护中英双语（`zh` / `en`）更新说明；它是 GitHub Release 正文与 `latest.json` 更新清单的共同来源。Gitea 将标签同步到 GitHub 后，`.github/workflows/release.yml` 自动在 Windows / Linux / macOS 构建，根据发布产物生成含大小与 SHA-256 的 `latest.json`，并创建 GitHub Release，上传 exe、便携 zip、Linux 四格式、universal macOS 包（`NowQsVRMCompanion-macos-universal.zip`，ad-hoc 签名）与 `latest.json`。TinkerBoard 的 armhf GTK3 `.deb` 需在目标机构建后手动上传到 Release 附件。CI 构建与测试由 `.github/workflows/build.yml` 在 push/PR 时运行。
+发布使用「Gitea 推送镜像 → GitHub」流程：在本地创建 `v*` 标签并推送到 Gitea（`git tag -a v0.113.1 -m "..." && git push origin v0.113.1`）。打标签前先添加 `release-notes/vX.Y.Z.json` 维护中英双语（`zh` / `en`）更新说明；它是 GitHub Release 正文与 `latest.json` 更新清单的共同来源。Gitea 将标签同步到 GitHub 后，`.github/workflows/release.yml` 自动在 Windows / Linux / macOS 构建，根据发布产物生成含大小与 SHA-256 的 `latest.json`，并创建 GitHub Release，上传 exe、便携 zip、Linux 四格式、universal macOS 包（`NowQsVRMCompanion-macos-universal.zip`，ad-hoc 签名）与 `latest.json`。TinkerBoard 的 armhf GTK3 `.deb` 需在目标机构建后手动上传到 Release 附件。CI 构建与测试由 `.github/workflows/build.yml` 在 push/PR 时运行。
 
 应用内更新位于 **设置 → 关于 → 软件更新**：读取 `https://github.com/quanangel/NowQsVRMCompanion/releases/latest/download/latest.json`，启动时自动检查默认开启、每 24 小时最多一次，可自行关闭，并随时支持手动检查。Windows 便携 exe、macOS `.app` 与 Linux AppImage（以及用户可写裸二进制）下载并校验大小与 SHA-256 后，由独立辅助进程在退出后替换并重启，保留 `.old` 旧版备份、失败自动回滚。Linux `.deb` / `.rpm` / `.pkg.tar.zst` 与 armhf `.deb` 仅下载校验，界面显示安装命令并引导手动安装，不在应用内提权。macOS 更新前会提示 ad-hoc 签名变化可能导致屏幕录制授权需要重新授权。
 

@@ -2248,6 +2248,38 @@ select option {
   gap: 8px;
 }
 
+/* 记录 231：插件管理只滚动列表区域；标签页、市场搜索/筛选/操作按钮与底部状态栏固定 */
+.plugins-window .settings-body {
+  overflow: hidden;
+}
+
+.plugins-window .settings-body > .plugins-tabs {
+  flex: none;
+}
+
+.plugins-window .settings-body > .sec {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.plugins-window .sec > :not(.plugins-scroll) {
+  flex: none;
+}
+
+.plugins-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+  overscroll-behavior: contain;
+  cursor: default;
+}
+
 .market-toolbar .market-search {
   flex: 1;
   min-width: 120px;
